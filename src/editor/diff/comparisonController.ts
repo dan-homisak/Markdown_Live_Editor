@@ -18,13 +18,13 @@ import { ComparisonSide, ComparisonValue, Filler, HiddenLines, sameRegions, Side
 import { ActionItem, ComparisonActions } from "./comparisonActions";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
-import { drawnRegions, findRegions } from "./comparisonRegions";
+import { cutRegions, drawnRegions, findRegions } from "./comparisonRegions";
 import { ComparisonTables } from "./comparisonTables";
 import { ViewMode } from "./inlineLayout";
 import { InlineView, inlineView } from "./inlineView";
 import { REGION_BAR_CLASS, REGION_BAR_HEIGHT } from "./regionBar";
 import { listenToRegionBars, RegionRequest } from "./regionHandles";
-import { collapse, hiddenLines, Region, showAll, showLine, showMore } from "./regions";
+import { hiddenLines, Region, showAll, showLine, showMore } from "./regions";
 import { selectedSource } from "./selectedSource";
 import { DrawnPair, TableLeveler } from "./tableLeveling";
 
@@ -153,7 +153,7 @@ export class ComparisonController {
     page.addEventListener(TABLE_SELECTION_CHANGE_EVENT, () => this.queueActions(), true);
     panes.root.addEventListener("wheel", event => this.scrollBoth(event), { passive: false });
     panes.overview.addEventListener("pointerdown", event => this.dragViewport(event));
-    listenToRegionBars(panes.root, () => modified.view.defaultLineHeight, region => this.regions?.[region], (region, request) => this.reshape(region, request));
+    listenToRegionBars(panes.root, () => modified.view.defaultLineHeight, () => this.regions && this.segments && { regions: this.regions, diff: this.segments }, (region, request) => this.reshape(region, request));
     // A key in a table can lead to a row that is hidden.
     panes.root.addEventListener("focusin", event => {
       if (event.target instanceof Element && event.target.closest(`.${TABLE_HIDDEN_ROW_CLASS}`)) this.revealCaret();
@@ -189,6 +189,8 @@ export class ComparisonController {
     }
     this.showWaiting();
   }
+
+  private get views(): Record<ComparisonSide, EditorView> { return { original: this.sides.original.view, modified: this.sides.modified.view }; }
 
   private sideOf(view: EditorView): Side | undefined {
     return Object.values(this.sides).find(side => side.view === view);
@@ -268,7 +270,7 @@ export class ComparisonController {
       return;
     }
     if (command === "collapseAllRegions" || command === "showAllRegions") {
-      this.changeRegions(command === "showAllRegions" ? showAll : collapse);
+      this.changeRegions(regions => command === "showAllRegions" ? regions.map(showAll) : findRegions(this.views, this.latest!.diff.blocks, this.latest!.options.regions, null));
       return;
     }
     // Text that is being composed keeps its caret.
@@ -347,7 +349,7 @@ export class ComparisonController {
     this.showsArrows = waiting.options.arrows;
     this.chosen = null;
     this.current = { modified: text, reverts: new Reverts(old, text, waiting.diff, () => getParsedTables(modified.view.state.doc)) };
-    const regions = findRegions({ original: original.view, modified: modified.view }, diff.blocks, waiting.options.regions, this.regions && modified.view.state.field(modified.field).hidden);
+    const regions = findRegions(this.views, diff.blocks, waiting.options.regions, this.regions && modified.view.state.field(modified.field).hidden);
     const collapses = !this.regions, place = untouched ? null : this.placeInView();
     this.regions = waiting.options.regions.enabled ? regions : null;
     // Whoever reads the first line below hidden ones gets the bar as well.
@@ -362,6 +364,12 @@ export class ComparisonController {
   private placeInView(line?: number): { side: ComparisonSide; line: number; offset: number } {
     const side = this.leader, { view } = this.sides[side], place = line === undefined ? this.topLine(side) : { line, offset: view.scrollDOM.scrollTop - textTop(view, this.fillers(side), line) };
     return { side, ...place };
+  }
+
+  /** This offset of the modified side, or that of the bar right above it: whoever reads the first line below hidden ones gets the bar as well. */
+  public withBarAbove(offset: number): number {
+    const { view, field } = this.sides.modified;
+    return view.state.field(field).hidden.find(({ to, inTable }) => !inTable && to + 1 === offset)?.from ?? offset;
   }
 
   /** Has both sides leave out what these regions hide, with this place where it is. */
@@ -379,7 +387,7 @@ export class ComparisonController {
   }
 
   private drawRegions(regions: readonly Region[]): boolean {
-    const { original, modified } = this.sides, next = drawnRegions({ original: original.view, modified: modified.view }, regions);
+    const next = drawnRegions(this.views, regions);
     this.headingsComplete = next.complete;
     let changed = false;
     for (const name of ["original", "modified"] as const) {
@@ -398,28 +406,25 @@ export class ComparisonController {
   }
 
   /** `keep` is the line of the modified side that stays where it is on screen. */
-  private changeRegions(change: (region: Region, index: number) => Region, keep?: number): void {
+  private changeRegions(change: (regions: readonly Region[]) => readonly Region[], keep?: number): void {
     // Until the next diff is there, nobody knows which lines are the same.
     if (!this.regions || !this.segments || this.isBusy()) return;
     if (keep !== undefined) this.leader = "modified";
     const place = this.placeInView(keep);
-    this.regions = this.regions.map(change);
+    this.regions = cutRegions(this.views, change(this.regions), this.latest!.options.regions);
     this.showRegions(this.regions, place);
   }
 
   private reshape(index: number, request: RegionRequest): void {
-    const region = this.regions?.[index], lines = region && hiddenLines(region)?.modified;
-    if (!region) return;
-    const next = (): Region => {
-      if (request.kind === "all" || !lines && request.kind === "heading") return showAll(region);
-      if (request.kind === "heading") return showMore(region, "below", lines!.to - request.line);
-      // The diff can be another one since the press.
-      const since = request.since as Region, start = since.modified === region.modified && since.length === region.length ? { ...region, [request.side]: since[request.side] } : region;
-      return showMore(start, request.side, request.lines === "step" ? this.latest!.options.regions.revealLines : request.lines);
-    };
+    const regions = request.kind === "more" ? request.since.regions : this.regions, region = regions?.[index];
+    // Another diff can have come since the press.
+    if (!regions || !region || (request.kind === "more" && request.since.diff !== this.segments)) return;
+    const lines = hiddenLines(region)?.modified;
+    const next = request.kind === "more" ? showMore(region, request.side, request.lines === "step" ? this.latest!.options.regions.revealLines : request.lines)
+      : request.kind === "heading" && lines ? showMore(region, "below", lines.to - request.line) : showAll(region);
     // What comes in from below comes in above the lines that show there.
     const end = region.modified + region.length, below = request.kind === "more" && request.side === "below" && end <= this.sides.modified.view.state.doc.lines;
-    this.changeRegions((each, at) => at === index ? next() : each, below ? end : undefined);
+    this.changeRegions(() => regions.map((each, at) => at === index ? next : each), below ? end : undefined);
   }
 
   /** Shows the lines up to the caret when it got into hidden ones, or up to a match that find goes to. Waits for the input that led there. */
@@ -451,7 +456,7 @@ export class ComparisonController {
     } else {
       const { view } = this.sides[name], own = this.regions![region], line = view.state.doc.lineAt(at).number - own[name] + own.modified;
       this.leader = name;
-      this.changeRegions((each, index) => index === region ? showLine(each, line) : each);
+      this.changeRegions(regions => regions.map((each, index) => index === region ? showLine(each, line) : each));
     }
     const { view, tables } = this.sides[name], [row] = tables.rowsOf(at, at, false);
     if (row) row.scrollIntoView({ block: "nearest" });

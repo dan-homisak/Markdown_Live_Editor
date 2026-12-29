@@ -20,7 +20,12 @@ export function findRegions(views: Views, blocks: readonly DiffBlock[], options:
   const { original, modified } = views, { doc } = modified.state;
   const found = unchangedRegions(blocks, [original.state.doc.lines + 1, doc.lines + 1], options);
   const kept = hidden ? carryOver(found, hidden.map(({ from, to }) => ({ start: doc.lineAt(from).number, end: doc.lineAt(to).number + 1 }))) : found;
-  return cutAtTables(kept, tableLines(original), tableLines(modified), options.minimumLines);
+  return cutRegions(views, kept, options);
+}
+
+/** Cuts regions of which so much shows now that they end in the middle of a table. */
+export function cutRegions({ original, modified }: Views, regions: readonly Region[], { minimumLines }: RegionOptions): Region[] {
+  return cutAtTables(regions, tableLines(original), tableLines(modified), minimumLines);
 }
 
 /** What each side draws for these regions. `complete` is false while the headings below what is parsed are missing. */

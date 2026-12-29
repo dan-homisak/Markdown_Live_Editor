@@ -462,7 +462,8 @@ try {
     // Let the table selection guard park a source caret outside a replacement
     // first. Its microtask must not override the restored reading position.
     queueMicrotask(() => {
-      view.dispatch({ effects: EditorView.scrollIntoView(offset(initialViewState.top), { y: "start", yMargin: 0 }) });
+      const top = offset(initialViewState.top);
+      view.dispatch({ effects: EditorView.scrollIntoView(comparison?.controller.withBarAbove(top) ?? top, { y: "start", yMargin: 0 }) });
       restoreInitialTableRow(initialViewState.top.line);
     });
   }

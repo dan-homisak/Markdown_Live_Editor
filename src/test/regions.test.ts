@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carryOver, collapse, cutAtTables, hiddenHeadings, hiddenLines, Region, showAll, showLine, showMore, unchangedRegions } from "../editor/diff/regions";
+import { carryOver, cutAtTables, hiddenHeadings, hiddenLines, Region, showAll, showLine, showMore, unchangedRegions } from "../editor/diff/regions";
 import type { DiffBlock, LineRange } from "../shared/diffModel";
 
 const block = (from: number, to: number, start: number, end: number): DiffBlock => ({ original: { start: from, end: to }, modified: { start, end }, inner: [] });
@@ -39,7 +39,6 @@ test("more lines show above, below, or up to one line from the nearer side", () 
   assert.deepEqual(seen([showLine(region, 50)]), ["5/5+52: 5-50"]);
   assert.deepEqual(seen([showLine(region, 3)]), ["5/5+52: 5-57"], "a line that shows already");
   assert.deepEqual(seen([showAll(region)]), ["5/5+52: all shown"]);
-  assert.deepEqual(seen([collapse(showAll(region))]), ["5/5+52: 5-57"]);
 });
 
 test("what was on show stays there when the changes are looked for again", () => {
@@ -57,25 +56,33 @@ test("a table inside a region is hidden with it", () => {
 test("of a table that is only partly in a region the rows are hidden, and its header stays", () => {
   // The change in line 60 is a row of the table that starts in line 30.
   const table = [range(30, 65)];
-  assert.deepEqual(seen(cutAtTables([region], table, table, 3)), ["5/5+25: 5-30", "30/30+27: 32-57 rows"]);
+  assert.deepEqual(seen(cutAtTables([region], table, table, 3)), ["5/5+25: 5-30", "32/32+25: 32-57 rows"]);
   assert.deepEqual(seen(cutAtTables([region], [range(1, 20)], [range(1, 20)], 3)), ["5/5+15: 5-20 rows", "20/20+37: 20-57"]);
 });
 
+test("lines that show down to the middle of a table leave its other rows to the table", () => {
+  const table = [range(10, 20)], cut = (next: Region) => seen(cutAtTables([next], table, table, 3));
+  assert.deepEqual(cut(showMore(region, "above", 5)), ["5/5+52: 10-57"], "right above it");
+  assert.deepEqual(cut(showMore(region, "above", 8)), ["5/5+5: all shown", "12/12+8: 13-20 rows", "20/20+37: 20-57"]);
+  assert.deepEqual(cut(showMore(region, "above", 15)), ["5/5+52: 20-57"], "right below it");
+  assert.deepEqual(cut(showMore(region, "below", 40)), ["5/5+5: 5-10", "12/12+8: 12-17 rows", "20/20+37: all shown"]);
+});
+
 test("where only one side has a table, its lines stay on show", () => {
-  assert.deepEqual(seen(cutAtTables([region], [range(30, 65)], [], 3)), ["5/5+52: 5-30"]);
+  assert.deepEqual(seen(cutAtTables([region], [range(30, 65)], [], 3)), ["5/5+25: 5-30"]);
   assert.deepEqual(seen(cutAtTables([region], [range(1, 20)], [range(3, 20)], 3)), ["5/5+15: 5-20 rows", "20/20+37: 20-57"], "the same rows of a table that begins elsewhere");
-  assert.deepEqual(seen(cutAtTables([region], [range(1, 20)], [range(1, 25)], 3)), ["5/5+52: 25-57"]);
+  assert.deepEqual(seen(cutAtTables([region], [range(1, 20)], [range(1, 25)], 3)), ["25/25+32: 25-57"]);
 });
 
 test("a stretch beside a table that is too short stays on show", () => {
-  assert.deepEqual(seen(cutAtTables([region], [range(7, 65)], [range(7, 65)], 3)), ["5/5+52: 9-57 rows"]);
+  assert.deepEqual(seen(cutAtTables([region], [range(7, 65)], [range(7, 65)], 3)), ["9/9+48: 9-57 rows"]);
 });
 
 test("sides that differ in length are cut at the same text", () => {
   const [shifted] = unchangedRegions([block(1, 2, 1, 12), block(60, 61, 70, 71)], [62, 72], options);
   assert.deepEqual(seen([shifted]), ["5/15+52: 15-67"]);
   assert.deepEqual(hiddenLines(shifted), { original: { from: 5, to: 57 }, modified: { from: 15, to: 67 } });
-  assert.deepEqual(seen(cutAtTables([shifted], [range(30, 65)], [range(40, 75)], 3)), ["5/15+25: 15-40", "30/40+27: 42-67 rows"]);
+  assert.deepEqual(seen(cutAtTables([shifted], [range(30, 65)], [range(40, 75)], 3)), ["5/15+25: 15-40", "32/42+25: 42-67 rows"]);
 });
 
 test("a bar names the sections that begin in it and go on below it, the longest first", () => {

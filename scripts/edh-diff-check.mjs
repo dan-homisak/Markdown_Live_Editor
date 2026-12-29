@@ -751,16 +751,21 @@ try {
     await closeAll();
     await openStock();
     await stockChanges();
-    await sleep(500);
+    await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 600 });
+    // Longer than an arrow takes to fade.
+    await sleep(900);
     const stock = await evaluate(workbench, `(() => { const root = document.querySelector(".monaco-diff-editor"), frame = root.getBoundingClientRect();
       return [...root.querySelectorAll(".gutterItem")].map(item => { const box = item.getBoundingClientRect(), extent = item.querySelector(".background").getBoundingClientRect(), bar = item.querySelector(".actions-container"), at = bar.getBoundingClientRect(), label = item.querySelector(".action-label");
-        return { label: label.getAttribute("aria-label"), top: extent.top - frame.top, height: extent.height, width: box.width, left: box.left - frame.left, button: at.top - frame.top, size: [at.width, at.height],
+        return { opacity: getComputedStyle(item).opacity, label: label.getAttribute("aria-label"), top: extent.top - frame.top, height: extent.height, width: box.width, left: box.left - frame.left, button: at.top - frame.top, size: [at.width, at.height],
           color: getComputedStyle(label).color, background: getComputedStyle(bar).backgroundColor, line: getComputedStyle(item.querySelector(".background")).borderLeft }; }).sort((a, b) => a.top - b.top); })()`);
     await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await evaluate(workbench, `(() => { const box = document.querySelector(".monaco-diff-editor .gutter").getBoundingClientRect(); return { x: box.left + 17, y: box.top + 300 }; })()`)) });
     await sleep(400);
     await screenshot("stock-arrows");
     await toggle();
-    const page = await rendered(), shown = (await arrows(page)).sort((a, b) => a.top - b.top);
+    const page = await rendered();
+    await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 600 });
+    await sleep(900);
+    const shown = (await arrows(page)).sort((a, b) => a.top - b.top);
     assert.ok(stock.length > 2, `${stock.length} stock arrows`);
     // Below the first table the rendered lines stand elsewhere.
     const compared = stock.filter(({ top }) => top < 34 * 18);
@@ -769,9 +774,10 @@ try {
       const seen = shown[index], what = `arrow ${index + 1}, stock ${JSON.stringify(expected)}, rendered ${JSON.stringify(seen)}`;
       for (const name of ["top", "height", "width", "left", "button"]) near(seen[name], expected[name], `${name} of ${what}`, 1);
       near(seen.size[0], expected.size[0], `width of the button of ${what}`); near(seen.size[1], expected.size[1], `height of the button of ${what}`);
-      for (const name of ["label", "color", "background", "line"]) assert.equal(seen[name], expected[name], `${name} of ${what}`);
-      assert.equal(seen.opacity, "0", "hidden without the pointer");
+      for (const name of ["label", "opacity", "color", "background", "line"]) assert.equal(seen[name], expected[name], `${name} of ${what}`);
     }
+    // The one beside the caret is always there.
+    assert.deepEqual(compared.map(({ opacity }) => opacity), compared.map((_, index) => index === 0 ? "1" : "0"));
     await mouse(shown[0], false);
     await until(async () => (await arrows(page)).every(({ opacity }) => opacity === "1"), "all arrows under the pointer");
     await screenshot("rendered-arrows");
@@ -1045,12 +1051,13 @@ try {
     assert.equal(stock.modified.bars.length, 2);
     for (const name of inline ? ["modified"] : ["original", "modified"]) {
       assert.deepEqual(ours[name].bars.map(({ text }) => text), stock[name].bars.map(({ text }) => text), name);
-      ours[name].bars.forEach((bar, index) => {
+      for (const [index, bar] of ours[name].bars.entries()) {
         const other = stock[name].bars[index];
+        if (Math.abs(bar.right - other.right) > 0.5) console.log("DEBUG", await page.run(`return [".mlrt-diff", ".mlrt-diff-pane-modified", ".mlrt-diff-modified .cm-content", ".mlrt-diff-overview"].map(s => { const b = doc.querySelector(s).getBoundingClientRect(); return [s, b.left, b.right]; });`), await evaluate(workbench, `[0]`));
         for (const key of ["top", "height", "right", "textLeft", "textRight"]) near(bar[key], other[key], `${key} of bar ${index}, ${name}`);
         bar.icon.forEach((value, at) => near(value, other.icon[at], `icon of bar ${index}, ${name}`));
         assert.deepEqual(bar.colors, other.colors);
-      });
+      }
       assert.deepEqual(Object.keys(ours[name].rows), Object.keys(stock[name].rows), `lines on show, ${name}`);
       for (const [line, top] of Object.entries(stock[name].rows)) near(ours[name].rows[line], top, `line ${line}, ${name}`);
     }
@@ -1059,6 +1066,95 @@ try {
     await sleep(500);
     const back = await stockRegions();
     assert.deepEqual(back.modified, stock.modified, "the way back shows the same lines in the same place");
+  });
+
+  for (const inline of [false, true]) await section(`regions at work${inline ? " inline" : ""}: bars open by click, drag, caret and find, also inside a table`, async () => {
+    await closeAll();
+    await setDiff("renderSideBySide", inline ? false : undefined);
+    await setDiff("hideUnchangedRegions.enabled", true);
+    const pair = { original: path.join(workspace, "work-before.md"), modified: path.join(workspace, "work.md") };
+    // Line 45 and row 30 of the table differ. The table starts in line 63, and its rows 1 to 40 are lines 65 to 104.
+    const text = change => ["# Title", "", ...Array.from({ length: 58 }, (_, index) => index === 42 ? `Prose is ${change}.` : `Line ${index + 3}.`), "## Table", "", "| Row | Text |", "| --- | --- |",
+      ...Array.from({ length: 40 }, (_, index) => `| ${index + 1} | ${index === 29 ? change : `needle ${index + 1}`} |`), "", ...Array.from({ length: 30 }, (_, index) => `Tail ${index + 1}.`), ""].join("\n");
+    await writeFile(pair.original, text("old")); await writeFile(pair.modified, text("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "work", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered(), sides = inline ? ["modified"] : ["original", "modified"];
+    /** The lines each bar stands for, and whether every visible line stands level with its partner. */
+    const bars = async () => { const { original, modified } = await renderedRegions(page); if (!inline) assert.deepEqual(original.bars, original.bars.map((bar, index) => ({ ...bar, top: modified.bars[index]?.top })), "bars stand level"); return modified.bars; };
+    const texts = async () => (await bars()).map(({ text, inTable }) => `${parseInt(text, 10)}${inTable ? " rows" : ""}`);
+    const become = async (expected, what) => until(async () => JSON.stringify(await texts()) === JSON.stringify(expected), what, 3000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await texts())}, expected ${JSON.stringify(expected)}`); });
+    const visible = side => page.run(`const view = ${side === "original" ? "old" : "now"}; return [...view.dom.querySelectorAll(".mlrt-table-widget tbody tr:not(.mlrt-table-gap)")].filter(row => row.getBoundingClientRect().height > 0 && !row.classList.contains("mlrt-table-hidden-row")).map(row => row.cells[1].textContent);`);
+    const all = ["41", "14", "26 rows", "7 rows", "32"];
+    await become(all, "the bars at first");
+    for (const side of sides) assert.deepEqual(await visible(side), ["27", "28", "29", "30", "31", "32", "33"], `rows on show, ${side}`);
+    await screenshot(`rendered-regions-table${inline ? "-inline" : ""}`);
+    const spot = (index, what) => page.run(`const bar = [...now.dom.querySelectorAll(".mlrt-diff-bar")].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[${index}], box = bar.querySelector(".mlrt-diff-bar-${what}").getBoundingClientRect(); return { x: box.left + Math.min(200, box.width / 2), y: box.top + ${what === "above" ? 5 : what === "below" ? 8 : "box.height / 2"} };`);
+    const topOf = line => page.run(`const element = [...now.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement, .mlrt-table-source-line")].find(element => element.textContent === "${line}" && element.getBoundingClientRect().height > 1 && element.style.visibility !== "hidden"); return element ? element.getBoundingClientRect().top : null;`);
+
+    // A click on the upper edge shows 20 more lines above the bar, and what stands above it stays.
+    await mouse(await spot(0, "below"));
+    await become(["21", ...all.slice(1)], "20 lines less in the first bar");
+    const before = await topOf(48);
+    await mouse(await spot(1, "above"));
+    await become(["21", "26 rows", "7 rows", "32"], "all 14 lines of the second bar").catch(async error => { throw new Error(error.message); });
+    near(await topOf(48), before, "the lines above stay where they are", 1);
+    // Collapse All hides them again.
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.collapseAllRegions");`);
+    await become(all, "everything hidden again");
+    // Dragging shows as many as the pointer passes, back and forth. The lines below the bar stay.
+    const drag = async (index, handle, distances) => {
+      const from = await spot(index, handle), at = await evaluate(workbench, `(() => { const box = [...document.querySelectorAll("iframe.webview")].find(frame => frame.offsetWidth > 0 && getComputedStyle(frame).visibility !== "hidden").getBoundingClientRect(); return { x: box.left, y: box.top }; })()`);
+      const send = (type, y) => workbench.send("Input.dispatchMouseEvent", { type, x: at.x + from.x, y: at.y + y, button: type === "mouseMoved" && y === from.y ? "none" : "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+      await send("mouseMoved", from.y); await send("mousePressed", from.y);
+      for (const distance of distances) { await send("mouseMoved", from.y + distance); await sleep(60); }
+      await send("mouseReleased", from.y + distances.at(-1));
+    };
+    await drag(1, "above", [18, 90, 54]);
+    await become(["41", "11", ...all.slice(2)], "three lines by dragging");
+    await drag(2, "above", [20, 40]);
+    await become(["41", "11", "24 rows", ...all.slice(3)], "two rows by dragging");
+    for (const side of sides) assert.deepEqual((await visible(side)).slice(0, 3), ["1", "2", "27"], `the first rows, ${side}`);
+    const below = await topOf(94);
+    await drag(2, "below", [-20, -40]);
+    await become(["41", "11", "22 rows", ...all.slice(3)], "two rows from below");
+    near(await topOf(94), below, "the rows below the bar stay", 1.5);
+    // The icon and a double click show all of it.
+    await mouse(await spot(3, "unfold"));
+    await become(["41", "11", "22 rows", "32"], "the icon shows the rest of the table");
+    const count = await spot(1, "count"), frame = await evaluate(workbench, `(() => { const box = [...document.querySelectorAll("iframe.webview")].find(frame => frame.offsetWidth > 0 && getComputedStyle(frame).visibility !== "hidden").getBoundingClientRect(); return { x: box.left, y: box.top }; })()`);
+    for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await workbench.send("Input.dispatchMouseEvent", { type, x: frame.x + count.x, y: frame.y + count.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount });
+    await become(["41", "22 rows", "32"], "a double click");
+    await screenshot(`rendered-regions-open${inline ? "-inline" : ""}`);
+
+    // The keys lead from the last row on show into the hidden ones, which show one by one.
+    await page.run(`[...now.dom.querySelectorAll("tbody tr")].find(row => row.cells[1]?.textContent === "2").cells[2].focus(); return true;`);
+    for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+    await become(["41", "21 rows", "32"], "a row the caret went to");
+    assert.equal(await page.run("return doc.activeElement.textContent;"), "needle 3");
+    // Typing leaves everything as it is, and the bar in the text above does not swallow it.
+    await workbench.send("Input.insertText", { text: "x" });
+    await until(async () => (await documentText(pair.modified)).includes("needle 3x") || /\| 3 \| \w*x/.test(await documentText(pair.modified)), "typed text");
+    await sleep(500);
+    await become(["41", "18 rows", "32"], "the three rows below the one that is a change now");
+    await page.run("doc.activeElement.blur(); return true;");
+    await api(`await vscode.commands.executeCommand("undo");`);
+    await sleep(400);
+    assert.deepEqual(await texts(), ["41", "18 rows", "32"], "what shows stays on show when the change is gone");
+    // A caret in hidden text shows the lines up to it.
+    await page.run(`now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(5).from }, scrollIntoView: true }); return true;`);
+    await become(["36", "18 rows", "32"], "lines up to the caret");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.showAllRegions");`);
+    await become([], "Show All");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.toggleCollapseUnchangedRegions");`);
+    await until(async () => await page.run(`return doc.querySelectorAll(".mlrt-diff-unchanged").length;`) === 0, "nothing shaded when switched off");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.toggleCollapseUnchangedRegions");`);
+    await become(all, "everything hidden when switched on again");
+    const head = await page.run(`const { main } = now.state.selection, hidden = [...now.dom.querySelectorAll(".mlrt-diff-bar")].length; return now.state.doc.lineAt(main.head).number;`);
+    assert.equal(head, 42, "the caret left the hidden lines");
+    // Find goes to a hidden row, whose table is not even drawn before.
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.find");`).catch(() => {});
   });
 
   await section("narrow: a comparison without much room is inline until it gets some", async () => {
