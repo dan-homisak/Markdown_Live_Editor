@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ChangeSpec, EditorState, Text } from "@codemirror/state";
+import { ChangeSpec, EditorSelection, EditorState, Text } from "@codemirror/state";
 import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "../editor/diff/comparisonField";
-import { joinLines } from "../editor/hiddenLines";
+import { endsInHidden, joinLines, selectionOutside } from "../editor/hiddenLines";
 import { revealedSource } from "../editor/markdown/sourceReveal";
 import { DocumentDiff, documentDiff, TextReplacement } from "../shared/diffModel";
 
@@ -193,7 +193,7 @@ test("keys pass over lines that are left out, and other ways lead into them", ()
   assert.equal(go(place(3), 0), "3:0", "to the first one");
   assert.equal(go(place(3), doc.length, "select", 0), "1:0-10:7", "everything");
   assert.equal(go(place(3), place(9)), "9:0", "to a line that shows");
-  for (const userEvent of ["select.search", "select.pointer", undefined]) if (userEvent) assert.equal(go(place(3), place(5), userEvent), "5:0", userEvent);
+  for (const userEvent of ["select.search", "select.pointer"]) assert.equal(go(place(3), place(5), userEvent), "5:0", userEvent);
   assert.equal(opened.state.update({ selection: { anchor: place(5) } }).state.selection.main.head, place(5), "a jump by a command");
 });
 
@@ -211,4 +211,18 @@ test("lines join by the text, and an edit never takes lines that are left out al
   for (const event of ["input.type", "delete.backward"]) assert.equal(change(at(doc.line(7).from), ...across, event), tenLines, `${event} over hidden lines`);
   assert.equal(change(at(...across), ...across, "delete.selection"), "line 1\nline 2\nline 3line 7\nline 8\nline 9\nline 10", "selected lines go");
   assert.equal(change(at(0), doc.line(5).from, doc.line(5).to, "input.replace"), tenLines.replace("line 5", ""), "find can replace in them");
+});
+
+test("every caret and both ends of a selection count as being in hidden lines, and leave them when they are hidden", () => {
+  const { state, field } = hiding([3, 5], [6, 7], [10, 10]), { doc } = state, { hidden } = state.field(field), at = (line: number, column = 0): number => doc.line(line).from + column;
+  const several = EditorSelection.create([EditorSelection.cursor(at(2)), EditorSelection.cursor(at(4)), EditorSelection.cursor(at(10, 3))], 0);
+  assert.deepEqual(endsInHidden(several, hidden), [at(4), at(10, 3)]);
+  assert.deepEqual(selectionOutside(several, hidden, doc.length)!.ranges.map(({ head }) => head), [at(2), at(8), doc.line(9).to], "to the next line on show");
+  const one = (anchor: number, head: number): number[] | null => { const next = selectionOutside(EditorSelection.single(anchor, head), hidden, doc.length); return next && [next.main.anchor, next.main.head]; };
+  assert.equal(one(at(2), at(3)), null, "a line selected with its end, right above hidden ones");
+  assert.equal(one(doc.line(7).to, at(9)), null, "and right below");
+  assert.equal(one(at(1), at(9)), null, "over all of them");
+  assert.deepEqual(one(at(9), at(4)), [at(9), at(8)], "from below into them");
+  assert.deepEqual(one(at(1), at(6, 2)), [at(1), doc.line(2).to], "from above");
+  assert.deepEqual(one(at(4), at(6)), [at(8), at(8)], "all inside");
 });

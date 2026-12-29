@@ -55,14 +55,26 @@ test("where several changes share one piece, each arrow stays beside the new lin
   assert.ok(shown.above.every(range => range === null));
 });
 
+test("a table only one side has is one piece with all changes in it, and no line around it", () => {
+  const broken = ["| Key | Text |", "| -- | -- |", "| a | 1 |", "| b | 2 |"], whole = ["| Key | Text |", "| --- | --- |", "| a | 1 |", "| b | 2 |", "| c | 3 |", "| d | 4 |"];
+  for (const below of [[""], ["", "text", "more", "text", "end"]]) {
+    const small = [...broken, ...below], large = [...whole, ...below];
+    const grows = view(small.join("\n"), large.join("\n"));
+    assert.deepEqual(grows.segments.filter(({ changed }) => changed).map(({ original, modified }) => [original, modified]), [[{ from: 1, to: 5 }, { from: 1, to: 7 }]]);
+    const shrinks = view(large.join("\n"), small.join("\n"));
+    assert.deepEqual(shrinks.segments.filter(({ changed }) => changed).map(({ original, modified }) => [original, modified]), [[{ from: 1, to: 7 }, { from: 1, to: 5 }]]);
+  }
+});
+
 test("everything of the original that is not in the modified text is shown somewhere", () => {
   const random = ((seed: number) => () => (seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0) >>> 0)(7);
   const word = (): string => ["alpha", "beta", "gamma", "delta", "eps"][random() % 5];
   const row = (): string => `| ${word()} | ${word()} |`;
   const piece = (): string => random() % 3 === 0 ? `\n${table(...Array.from({ length: 1 + random() % 5 }, row))}\n` : Array.from({ length: 1 + random() % 4 }, word).join("\n");
-  for (let round = 0; round < 400; round++) {
-    const pieces = Array.from({ length: 5 }, piece), old = pieces.join("\n");
-    const lines = pieces.map(text => random() % 3 === 0 ? piece() : text).join("\n").split("\n").filter(() => random() % 12 !== 0);
+  for (let round = 0; round < 1200; round++) {
+    const pieces = Array.from({ length: 5 }, piece), old = pieces.map(text => random() % 6 === 0 ? text.replace("| --- | --- |", "| -- | -- |") : text).join("\n");
+    const lines = pieces.map(text => random() % 3 === 0 ? piece() : text).join("\n").split("\n").filter(() => random() % 12 !== 0)
+      .map(line => line.startsWith("| ---") && random() % 4 === 0 ? "| -- | -- |" : line);
     const now = lines.join("\n"), diff = compare(old, now), before = Text.of(old.split("\n")), shown = inlineView(before, Text.of(lines), diff);
     const visible = new Set<number>(shown.modified.woven.flatMap(({ rows }) => rows.map(({ line }) => line)));
     for (const { from, to } of shown.original.shown) for (let line = before.lineAt(from).number; line <= before.lineAt(to).number; line++) visible.add(line);
@@ -71,7 +83,9 @@ test("everything of the original that is not in the modified text is shown somew
     for (const { original } of diff.blocks) for (let line = original.start; line < original.end; line++)
       assert.ok(visible.has(line) || heads.has(line), `round ${round}: line ${line} (${before.line(line).text}) of\n${old}\n--- against\n${now}`);
     let end = { original: 1, modified: 1 };
-    for (const { original, modified } of shown.segments) {
+    for (const { original, modified, changed } of shown.segments) {
+      const text = (doc: Text, { from, to }: { from: number; to: number }) => Array.from({ length: to - from }, (_, index) => doc.line(from + index).text.trim());
+      if (!changed) assert.deepEqual(text(before, original), text(Text.of(lines), modified), `round ${round}: lines that are the same on both sides, of\n${old}\n--- against\n${now}`);
       assert.deepEqual([original.from, modified.from], [end.original, end.modified], `round ${round}`);
       end = { original: original.to, modified: modified.to };
     }

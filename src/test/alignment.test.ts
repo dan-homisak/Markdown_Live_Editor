@@ -53,7 +53,7 @@ test("sides that differ inside a rendered block meet again below it", () => {
       ({ original: { start: from, end: to }, modified: { start: from, end: to }, inner: [] })));
   };
   assert.deepEqual(levelSides(whole([{ from: 4, to: 5 }]), lines([20, 30, 30, 30, 30, 20, 20], table), lines([20, 30, 30, 45, 30, 20, 20], table)),
-    { original: [{ line: 4, height: 15 }], modified: [] }, "one filler, for a line of the block, so it goes below it");
+    { original: [{ line: 3, height: 15 }], modified: [] }, "one filler, for a line of the block, so it goes below it");
   assert.deepEqual(levelSides(whole([{ from: 2, to: 4 }, { from: 4, to: 6 }]), lines([20, 30, 30, 30, 30, 20, 20], table), lines(spread(7))),
     { original: [], modified: [{ line: 6, height: 40 }] }, "no gap in the middle of text that a table replaced");
 });

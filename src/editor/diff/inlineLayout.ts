@@ -27,18 +27,36 @@ export function inlinePieces(blocks: readonly DiffBlock[], tables: readonly Tabl
     const taken = new Set(woven.map(table => table[side].start));
     return ranges.filter(({ start }) => !taken.has(start));
   };
-  const old = own(originalTables, "original"), now = own(modifiedTables, "modified"), result: InlinePiece[] = [];
-  for (const raw of cut(blocks, woven)) {
-    let piece = raw.table ? raw : grown(raw, old, now);
-    // A piece that grew over earlier ones takes them in. Between them both sides have the same lines, so it starts where the first did.
-    for (let last = result.at(-1); last && !last.table && !piece.table && (piece.original.from < last.original.to || piece.modified.from < last.modified.to); last = result.at(-1)) {
-      result.pop();
-      const to = { original: Math.max(last.original.to, piece.original.to), modified: Math.max(last.modified.to, piece.modified.to) };
-      piece = grown({ original: { from: last.original.from, to: to.original }, modified: { from: last.modified.from, to: to.modified } }, old, now);
+  const old = own(originalTables, "original"), now = own(modifiedTables, "modified"), result: InlinePiece[] = [], parts = cut(blocks, woven);
+  for (let index = 0; index < parts.length; index++) {
+    let piece = parts[index];
+    while (!piece.table) {
+      const last = result.at(-1), next = parts[index + 1], tables = { original: withTables(piece.original, old), modified: withTables(piece.modified, now) };
+      const up = Math.max(piece.original.from - tables.original.from, piece.modified.from - tables.modified.from);
+      const down = Math.max(tables.original.to - piece.original.to, tables.modified.to - piece.modified.to);
+      if (up === 0 && down === 0) break;
+      // Only as far as the next change both sides have the same lines. Beyond it that change belongs to the piece.
+      if (last && !last.table && up > piece.original.from - last.original.to) {
+        result.pop();
+        piece = joined(last, piece);
+      } else if (next && !next.table && down > next.original.from - piece.original.to) {
+        index++;
+        piece = joined(piece, next);
+      } else {
+        const above = last ? Math.min(up, piece.original.from - last.original.to) : up, below = next ? Math.min(down, next.original.from - piece.original.to) : down;
+        if (above === 0 && below === 0) break;
+        const wider = ({ from, to }: LineSpan): LineSpan => ({ from: Math.max(1, from - above), to: to + below });
+        piece = { original: wider(piece.original), modified: wider(piece.modified) };
+      }
     }
     result.push(piece);
   }
   return result;
+}
+
+/** Two pieces and what is between them. */
+function joined(first: InlinePiece, second: InlinePiece): InlinePiece {
+  return { original: { from: first.original.from, to: second.original.to }, modified: { from: first.modified.from, to: second.modified.to } };
 }
 
 /** The stretches of the whole document. `end` is the line after the last one of each side. */
@@ -84,18 +102,7 @@ function cut(blocks: readonly DiffBlock[], woven: readonly TableDiff[]): InlineP
   return result;
 }
 
-/** The piece with every table it touches on either side as a whole. Around a change both sides have the same lines. */
-function grown(piece: InlinePiece, originalTables: readonly LineRange[], modifiedTables: readonly LineRange[]): InlinePiece {
-  let { original, modified } = piece;
-  for (;;) {
-    const old = withTables(original, originalTables), now = withTables(modified, modifiedTables);
-    const up = Math.max(original.from - old.from, modified.from - now.from), down = Math.max(old.to - original.to, now.to - modified.to);
-    if (up === 0 && down === 0) return { original, modified };
-    original = { from: Math.max(1, original.from - up), to: original.to + down };
-    modified = { from: Math.max(1, modified.from - up), to: modified.to + down };
-  }
-}
-
+/** The lines with every table they touch as a whole. */
 function withTables(span: LineSpan, tables: readonly LineRange[]): LineSpan {
   let low = 0, high = tables.length;
   while (low < high) {

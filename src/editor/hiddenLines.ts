@@ -7,14 +7,39 @@ export const hiddenLines = Facet.define<readonly TextRange[], readonly TextRange
 
 /** The first place that shows on the way on from here, which is this one unless it is hidden. Null when nothing more shows. */
 export function pastHidden(state: EditorState, position: number, forward: boolean): number | null {
-  const ranges = state.facet(hiddenLines);
+  return past(state.facet(hiddenLines), state.doc.length, position, forward);
+}
+
+function past(ranges: readonly TextRange[], length: number, position: number, forward: boolean): number | null {
   for (let index = forward ? 0 : ranges.length - 1; index >= 0 && index < ranges.length; index += forward ? 1 : -1) {
     const { from, to } = ranges[index];
     if (position < from || position > to) continue;
     position = forward ? to + 1 : from - 1;
-    if (position < 0 || position > state.doc.length) return null;
+    if (position < 0 || position > length) return null;
   }
   return position;
+}
+
+/** Whether the end of a selection, or a caret, is in these lines. A selection that only reaches up to them is not. */
+function isWithin({ from, to }: TextRange, position: number, { empty }: SelectionRange, start: boolean): boolean {
+  return position >= from && position <= to && (empty || (start ? position < to : position > from));
+}
+
+/** The carets and the ends of selections that are in hidden lines. */
+export function endsInHidden({ ranges }: EditorSelection, hidden: readonly TextRange[]): number[] {
+  const ends = (range: SelectionRange): [number, boolean][] => range.empty ? [[range.head, true]] : [[range.from, true], [range.to, false]];
+  return hidden.length === 0 ? [] : ranges.flatMap(range => ends(range).filter(([position, start]) => hidden.some(lines => isWithin(lines, position, range, start))).map(([position]) => position));
+}
+
+/** The selection for when these lines are hidden: each of its ends goes to the next place that shows. Null when none of them has to. */
+export function selectionOutside(selection: EditorSelection, hidden: readonly TextRange[], length: number): EditorSelection | null {
+  if (endsInHidden(selection, hidden).length === 0) return null;
+  const move = (range: SelectionRange, position: number, start: boolean): number => !hidden.some(lines => isWithin(lines, position, range, start)) ? position
+    : past(hidden, length, position, start) ?? past(hidden, length, position, !start) ?? position;
+  return EditorSelection.create(selection.ranges.map(range => {
+    const from = move(range, range.from, true), to = range.empty ? from : move(range, range.to, false);
+    return from >= to ? EditorSelection.cursor(from) : range.anchor <= range.head ? EditorSelection.range(from, to) : EditorSelection.range(to, from);
+  }), selection.mainIndex);
 }
 
 /** Keys pass over hidden lines, as in the stock diff. Other ways into them, such as a jump or a search, have them show. */

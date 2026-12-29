@@ -14,7 +14,8 @@ import { TABLE_SELECTION_CHANGE_EVENT } from "../table/tableRangeSelection";
 import { goesToCell } from "../find/findState";
 import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_HIDDEN_ROW_CLASS, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
 import { comparisonSegments, counterpart, drawnTop, editorLines, fillerBefore, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
-import { ComparisonSide, ComparisonValue, Filler, HiddenLines, sameRegions, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "./comparisonField";
+import { endsInHidden, selectionOutside } from "../hiddenLines";
+import { ComparisonSide, ComparisonValue, Filler, sameRegions, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "./comparisonField";
 import { ActionItem, ComparisonActions } from "./comparisonActions";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
@@ -274,6 +275,7 @@ export class ComparisonController {
     if (command === "collapseAllRegions" || command === "showAllRegions") {
       // Right after an edit it waits for the diff of the new text.
       if (!this.segments) this.regionsNext = command;
+      else if (this.isBusy()) setTimeout(() => this.run(command), RETRY_MS);
       else this.changeRegions(regions => command === "showAllRegions" ? regions.map(showAll) : findRegions(this.views, this.latest!.diff.blocks, this.latest!.options.regions, null));
       return;
     }
@@ -403,10 +405,10 @@ export class ComparisonController {
       // How high a line is that was hidden is not known yet.
       side.measured = value.hidden.reduce((spans, lines) => without(spans, lines), side.measured);
       // No caret stays in lines that nobody sees.
-      const { main } = view.state.selection, over = next[name].hidden.find(({ from, to, inTable }) => !inTable && main.head >= from && main.head <= to);
-      const row = over ? null : focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell[data-source-from]"), at = Number(row?.dataset.sourceFrom ?? "NaN");
+      const outside = selectionOutside(view.state.selection, next[name].hidden.filter(({ inTable }) => !inTable), view.state.doc.length);
+      const row = focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell[data-source-from]"), at = Number(row?.dataset.sourceFrom ?? "NaN");
       if (row && next[name].hidden.some(({ from, to }) => at >= from && at <= to)) row.blur();
-      view.dispatch({ effects: setComparisonRegions.of(next[name]), selection: over ? EditorSelection.cursor(over.to < view.state.doc.length ? over.to + 1 : Math.max(0, over.from - 1)) : undefined });
+      view.dispatch({ effects: setComparisonRegions.of(next[name]), selection: outside ?? undefined });
     }
     return changed;
   }
@@ -444,29 +446,35 @@ export class ComparisonController {
         return;
       }
       for (const name of ["original", "modified"] as const) {
-        const { view, field } = this.sides[name], cell = focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell[data-source-from]");
-        const at = name === "modified" && sought !== undefined ? sought : cell ? Number(cell.dataset.sourceFrom) : view.state.selection.main.head;
-        const hidden = view.state.field(field).hidden.find(({ from, to }) => at >= from && at <= to);
-        if (hidden) this.revealAt(name, at, hidden);
+        const { view, field } = this.sides[name], { hidden } = view.state.field(field), cell = focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell[data-source-from]");
+        const place = name === "modified" && sought !== undefined ? sought : cell ? Number(cell.dataset.sourceFrom) : null;
+        const all = place === null ? endsInHidden(view.state.selection, hidden) : hidden.some(({ from, to }) => place >= from && place <= to) ? [place] : [];
+        if (all.length > 0) this.revealAt(name, all, place ?? view.state.selection.main.head);
       }
     });
   }
 
-  private revealAt(name: ComparisonSide, at: number, { bar: { region } }: HiddenLines): void {
+  /** Shows the hidden lines up to each of these places, and goes to `main` if it is one of them. */
+  private revealAt(name: ComparisonSide, places: readonly number[], main: number): void {
+    const lines = new Map<number, number[]>(), { hidden: before } = this.sides[name].view.state.field(this.sides[name].field);
+    for (const place of places) {
+      const region = before.find(({ from, to }) => place >= from && place <= to)!.bar.region;
+      lines.set(region, [...lines.get(region) ?? [], this.sides[name].view.state.doc.lineAt(place).number]);
+    }
     if (!this.segments) {
       // The text is newer than the diff. The whole region shows until the next one.
       for (const { view, field } of Object.values(this.sides)) {
         const { hidden, regions } = view.state.field(field);
-        view.dispatch({ effects: setComparisonRegions.of({ regions, hidden: hidden.filter(({ bar }) => bar.region !== region) }) });
+        view.dispatch({ effects: setComparisonRegions.of({ regions, hidden: hidden.filter(({ bar }) => !lines.has(bar.region)) }) });
       }
     } else {
-      const { view } = this.sides[name], own = this.regions![region], line = view.state.doc.lineAt(at).number - own[name] + own.modified;
       this.leader = name;
-      this.changeRegions(regions => regions.map((each, index) => index === region ? showLine(each, line) : each));
+      this.changeRegions(regions => regions.map((region, index) => (lines.get(index) ?? []).reduce((next, line) => showLine(next, line - region[name] + region.modified), region)));
     }
-    const { view, tables } = this.sides[name], [row] = tables.rowsOf(at, at, false);
+    if (!places.includes(main)) return;
+    const { view, tables } = this.sides[name], [row] = tables.rowsOf(main, main, false);
     if (row) row.scrollIntoView({ block: "nearest" });
-    else view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "nearest", yMargin: view.defaultLineHeight }) });
+    else view.dispatch({ effects: EditorView.scrollIntoView(main, { y: "nearest", yMargin: view.defaultLineHeight }) });
   }
 
   private setInline(next: InlineView | null): void {

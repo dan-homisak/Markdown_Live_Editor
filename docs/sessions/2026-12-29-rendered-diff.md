@@ -6,10 +6,10 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: regions are drawn and pass their window checks; all themes, the whole comparison check, the
-  other host checks, `--measure`, review, documents, merge
+- Next step: fix the review's findings (checkpoint 23), rerun the checks named there, finish PROGRESS milestone 19
+  (18 belongs to pull request 7), merge, install; then step 5
 - Waiting on a decision: nothing
-- Uncommitted: nothing after the commit that adds this journal
+- Uncommitted: see checkpoint 23
 - Installed: 0.1.259, with steps 1 to 3
 
 ## Direction
@@ -55,26 +55,14 @@ Status: open · Updated: 2026-12-29
   table has. The section `tables:` compares painted colors (OKLab); `--colors` prints them.
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
 
-### 12. and 13. Design of step 2, written
+### 12. to 14. Step 2: tables
 
-- The worker does all of it: `tableMatch.ts` pairs columns, then rows; `tableDiff.ts` replaces the engine's
-  blocks around paired tables, because the engine merges an edited cell with a row inserted after it.
-- Property tested and verified at run time, with the engine's blocks as the way back: without the lines in
-  blocks, both sides are the same lines. 6,000 random pairs of documents: none fell back.
-- Page: `comparisonTables.ts` draws into the mounted tables; `tableLeveling.ts` finds the heights. A natural
-  height cannot be read while a least height is set, so only the lower row of a pair ever gets one.
-- Rows for gaps have the class `mlrt-table-gap`; code that counts rows uses `tableBodyRows`.
+- The worker pairs columns, then rows (`tableMatch.ts`, `tableDiff.ts`), and verifies: without the lines in blocks,
+  both sides are the same lines. 6,000 random pairs of documents: none fell back to the engine's blocks.
+- A natural row height cannot be read while a least height is set, so only the lower row of a pair ever gets one.
 - Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
-
-### 14. Seen in the window: rows, gaps, cells
-
-- New sections `rows:`, `wrap:` and `tall:`; `--only` takes several names with commas. `rows:` and `tables:`
-  pass; the picture shows gaps, colors and numbers level on both sides.
-- Undo by key failed whenever the test window had no focus, also in a stock editor. Its trace log says why:
-  the chat input that VS Code opens at first start still counted as focused after the check had closed
-  its panel, and took the command. The check starts without that panel and emulates the focus when the
-  window has none. 20 of 20 sections pass so, behind a locked screen. No product failure.
-- The caret's guard scrolls as well, so a changed row is centered after the guard has run.
+- Undo by key failed whenever the test window had no focus, also in a stock editor: the chat input counted as focused.
+  The check starts without that panel and emulates the focus.
 
 ### 15. Review of step 2, fixed
 
@@ -197,3 +185,16 @@ Status: open · Updated: 2026-12-29
   the browser deletes in ordinary text. Below a bar it would have deleted all hidden lines. `hiddenLines.ts` now joins
   by the text and refuses typed edits over hidden lines nobody selected.
 - Collapse All and Show All right after an edit wait for the diff of the new text; before, they did nothing.
+
+### 23. The review of step 4
+
+- Fixed, each with a test that failed first: the inline view threw, or paired wrong lines, when only one side has a
+  table with several changes (`inlinePieces` now grows a piece only to the next change and takes that in); a changed
+  `[toc]` had no line to carry a color, so its source shows; every caret and both ends of selections leave hidden
+  lines, not only the main one (`endsInHidden`, `selectionOutside`).
+- Collapse All while text is composed waits. A selection that ends right above a bar opens nothing.
+- Kept: a paste or Replace All can write into hidden rows, which then show as changes; A44 has to say so.
+- To do: window checks for several carets and `[toc]` inline; measure typing inline in a table of 2,000 rows (old rows
+  are rebuilt on every key); all sections of `edh-diff-check.mjs` in three themes, the ten other host checks,
+  `--measure`. Before these fixes all of them passed.
+- Step 5, to find out first: where the focus goes when `openWith` runs with `preserveFocus` over a focused diff.

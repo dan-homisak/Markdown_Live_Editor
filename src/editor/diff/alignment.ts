@@ -76,7 +76,8 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
     if (length <= 0) return;
     const difference = height(original, old, old + length) - height(modified, now, now + length);
     const hidden = now >= modified.visible.to || now + length <= modified.visible.from;
-    if (length === 1 || (original.together(old, length) && modified.together(now, length)) || (hidden && Math.abs(difference) < TOLERANCE && Math.abs(owed) < TOLERANCE)) {
+    const even = Math.abs(difference) < TOLERANCE && Math.abs(owed) < TOLERANCE;
+    if (length === 1 || (even && (hidden || (original.together(old, length) && modified.together(now, length))))) {
       if (Math.abs(difference) >= TOLERANCE) owed += difference;
       settle(old + length, now + length);
       return;
