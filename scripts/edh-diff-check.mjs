@@ -982,9 +982,15 @@ try {
     await until(async () => (await api("return vscode.env.clipboard.readText();")).replace(/\r\n/g, "\n").trimEnd() === "Removed bold line.\nRemoved as well.", "the removed lines in the clipboard, readable as in any live editor", 3000)
       .catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await api("return vscode.env.clipboard.readText();"))}`); });
     // Keys on a removed line change nothing and leave the caret where it can be seen.
-    for (const key of ["ArrowDown", "ArrowDown", "ArrowDown"]) for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: 40 });
-    const caret = await page.run("return old.state.selection.main.head;");
-    assert.ok(caret >= selected.text.length && caret <= "# Title\n\nSame line.\n".length + selected.text.length, `the caret stays in the removed lines: ${caret}`);
+    const heads = [], head = () => page.run("return old.state.selection.main.head;"), first = "# Title\n\nSame line.\n".length, last = first + selected.text.length;
+    for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowDown"]) {
+      for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "ArrowDown" ? 40 : 38 });
+      await sleep(60);
+      heads.push(await head());
+    }
+    const second = first + "Removed **bold** line.\n".length;
+    assert.ok(heads.every(at => at >= first && at <= last), `the caret stays in the removed lines: ${heads}`);
+    assert.deepEqual(heads.map(at => at >= second ? 2 : 1), [2, 2, 1, 1, 1, 2], `each key goes to the line above or below, or nowhere: ${heads}`);
 
     // The menu of the table's first column opens over the lines above the table.
     const cell = await place(`now.dom.querySelector("tbody .mlrt-table-cell")`);

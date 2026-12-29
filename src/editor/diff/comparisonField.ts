@@ -1,5 +1,5 @@
-import { ChangeDesc, EditorSelection, EditorState, Extension, Range, RangeSet, SelectionRange, StateEffect, StateField, Text } from "@codemirror/state";
-import { Decoration, DecorationSet, EditorView, GutterMarker, gutterLineClass, WidgetType } from "@codemirror/view";
+import { ChangeDesc, EditorSelection, EditorState, Extension, Prec, Range, RangeSet, SelectionRange, StateEffect, StateField, Text } from "@codemirror/state";
+import { Command, Decoration, DecorationSet, EditorView, GutterMarker, gutterLineClass, WidgetType, keymap } from "@codemirror/view";
 import { DocumentDiff, TextRange } from "../../shared/diffModel";
 import type { TableDiff } from "../../shared/tableDiff";
 import { getParsedTables } from "../../shared/tableModel";
@@ -308,7 +308,22 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
     if (ranges.every((range, index) => range.eq(selection.ranges[index]))) return transaction;
     return [transaction, { selection: EditorSelection.create(ranges, selection.mainIndex), sequential: true }];
   });
-  return { field, extension: [field, keepInView, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
+  /** Up and down go to the next line that shows. Left to the browser, the caret would look for one anywhere in the page. */
+  const vertical = (forward: boolean, extend: boolean): Command => view => {
+    const inline = view.state.field(field, false)?.inline;
+    if (side !== "original" || !inline) return false;
+    const { main } = view.state.selection, place = inline.shown.find(({ from, to }) => from <= main.head && to >= main.head);
+    if (!place) return true;
+    const moved = view.moveVertically(main, forward), beyond = forward ? moved.head <= main.head || moved.head > place.to : moved.head >= main.head || moved.head < place.from;
+    const head = beyond ? forward ? place.to : place.from : moved.head;
+    view.dispatch({ selection: EditorSelection.single(extend ? main.anchor : head, head), scrollIntoView: true, userEvent: "select" });
+    return true;
+  };
+  const keys = Prec.highest(keymap.of([
+    { key: "ArrowUp", run: vertical(false, false), shift: vertical(false, true) },
+    { key: "ArrowDown", run: vertical(true, false), shift: vertical(true, true) },
+  ]));
+  return { field, extension: [field, keepInView, keys, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
 }
 
 /** In the inline view most of the original does not show. What is selected in it stays within lines that do. */
