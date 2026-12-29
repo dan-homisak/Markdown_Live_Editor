@@ -1107,7 +1107,9 @@ a paragraph with strong text, code and a link, a list of two items and a table o
 The builds ran alternately, without a profiler, before milestone 15 was merged in; the third run
 and the second row include the change to reference links. In plain Node, on 18,337 lines of such
 blocks, the index went from 116 to 4 ms and the lists from 204 to 4 ms, and both now grow in
-proportion to the length.
+proportion to the length. After the merge, `node scripts/edh-diff-check.mjs --only=measure --measure`
+gives 31.7 ms a key in the live editor alone and 33.1 ms in a comparison, against the 254 and
+262 ms of milestone 15.
 
 - Red first: `src/test/markdownClassificationWork.test.ts` counts how often a table's position is
   read. The old code failed it for the index, the markers and the reference link, for example
@@ -1118,17 +1120,17 @@ proportion to the length.
   the fixtures, with the plain parser and the editor's language, at two tab sizes; links and the
   whole preview and presentation as well, except the two whole projections on the documents over
   200,000 characters. No difference.
-- `npm test`: exit 0, 54 of 54 test files and both bundle checks.
-- In a real window, each on the final build: the visual check with both screenshots opened,
-  the rendering check (25 of 25), the whole-surface release check (17 of 17), the structure
-  controls and the wikilinks (18 of 18), exit 0 each. The preview-only run passes 15 of 15 and
-  exits 1 on the console warning of Q10, as before.
+- With milestone 15 merged in: `npm test` exit 0, 109 of 109 and both bundle checks;
+  `npm run test:agent` 50 of 50. In a real window, exit 0 each: the visual check with its live
+  screenshot opened, the rendering check (25 of 25), the whole-surface release check (17 of 17), the
+  structure controls, the comparisons and the wikilinks (18 of 18). The preview-only run passes 15
+  of 15 and exits 1 on the console warning of Q10 and nothing else, as before.
 
 An independent review of the change found no input that alters a result. It found that no test
 gave the marker lookup more than one table, and the reference link; both are in this milestone.
 
-Not exercised: Windows and Linux outside GitHub's checks, and typing at 100,000 lines on the old
-build.
+Not exercised: the toggle, save, editing-surface, editor-state, find and code-highlighting host
+checks; Windows and Linux outside GitHub's checks; typing at 100,000 lines on the old build.
 
 ## Known gaps and findings
 
