@@ -5,9 +5,9 @@ Status: open · Updated: 2026-12-29
 ## State now
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
-  over, on branch `live-diff-changes`. Step 2 is merged (7a27a87)
-- Next step: arrows and reverts work in the window (`arrows:`, `bring:`); left are
-  documents, review and all checks
+  over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
+- Next step: the review's findings, the remaining host checks, milestone 17 in PROGRESS (the plan already
+  names it), then the pull request, the merge and the install; then step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.258, with steps 1 and 2
@@ -187,3 +187,13 @@ Status: open · Updated: 2026-12-29
   extension's own tab is in front; so it does not from the rendered one.
 - Fixed on the way: the line with the caret lost the color of its change while text or cells were selected.
 - A rendered tab beside another extension's comparison now closes with it, unless there is something to save.
+
+### 17. Stock facts for step 4
+
+- Settings: `diffEditor.renderSideBySide`, `useInlineViewWhenSpaceIsLimited` (on),
+  `renderSideBySideInlineBreakpoint` (900 px), `hideUnchangedRegions.enabled` (off), `.contextLineCount` 3,
+  `.minimumLineCount` 3, `.revealLineCount` 20. Commands: `toggle.diff.renderSideBySide`,
+  `diffEditor.setViewMode.inline`, `.sideBySide`, `.automatic`; `diffEditor.toggleCollapseUnchangedRegions` (icon `map`).
+- A collapsed region is a bar of 24 px in `diffEditor.unchangedRegionBackground` and `...Foreground`, 13 px text, with
+  4 px handles above and below that turn `focusBorder` under the pointer and can be dragged.
+- In the inline view the arrows have the `discard` icon in place of the arrow.
