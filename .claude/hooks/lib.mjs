@@ -8,6 +8,7 @@ import {
   openSync,
   readFileSync,
   readSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -24,6 +25,29 @@ export async function readInput(stream = process.stdin) {
 
 export function projectRoot(input = {}) {
   return resolve(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
+}
+
+// The checkout that holds `dir`, and the main checkout it belongs to; null outside a repository.
+// In a linked worktree .git is a file that names <main checkout>/.git/worktrees/<name>.
+function checkoutOf(dir) {
+  for (let path = resolve(dir); ; path = dirname(path)) {
+    try {
+      const link = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/.exec(readFileSync(join(path, '.git'), 'utf8'));
+      return link && { path, main: realpathSync(link[1]) };
+    } catch (error) {
+      if (error.code === 'EISDIR' || error.code === 'EPERM') return { path, main: realpathSync(path) };
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return null;
+    }
+    if (dirname(path) === path) return null;
+  }
+}
+
+// Where the session is working: the worktree of this project it is in, or the project itself. The
+// project directory stays the one the session was started in, also after it moves to a worktree.
+export function workingRoot(input = {}) {
+  const root = projectRoot(input);
+  const current = input.cwd ? checkoutOf(input.cwd) : null;
+  return current && current.main === checkoutOf(root)?.main ? current.path : root;
 }
 
 export const toPosix = (path) => path.split(sep).join('/');

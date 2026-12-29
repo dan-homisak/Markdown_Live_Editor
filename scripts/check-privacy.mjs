@@ -39,17 +39,26 @@ export function listCandidateFiles(root) {
   return [...new Set(result.stdout.split('\0').filter(Boolean))].sort();
 }
 
+// The list is ignored by git, so a worktree does not have it. It is read from the main checkout too.
+function mainCheckout(root) {
+  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root, encoding: 'utf8' });
+  return result.status === 0 ? dirname(result.stdout.trim()) : root;
+}
+
 export function loadPrivateTerms(root) {
-  let text;
-  try {
-    text = readFileSync(join(root, '.local', 'private-terms.txt'), 'utf8');
-  } catch {
-    return [];
+  const terms = new Set();
+  for (const checkout of new Set([root, mainCheckout(root)])) {
+    let text;
+    try {
+      text = readFileSync(join(checkout, '.local', 'private-terms.txt'), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const line of text.split(/\r?\n/)) {
+      if (line.trim() && !line.trim().startsWith('#')) terms.add(line.trim());
+    }
   }
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#'));
+  return [...terms];
 }
 
 function termPattern(term) {

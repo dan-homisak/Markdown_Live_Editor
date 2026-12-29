@@ -11,14 +11,14 @@ with coding agents.** Current state, evidence and known gaps are in [PROGRESS](d
 
 ## Standing rules
 
-These apply to every change (A01-A04):
+These apply to every change (A01, A03, A04, A36):
 
 - Before finishing any code change, run the type check or compile command and resolve every
   reported error.
-- After every prompt that changes this repository, run `./Build_and_Install` before responding,
-  so the latest build is installed into VS Code. On Windows run `Build_and_Install.cmd` with
+- After merging to `main`, run `./Build_and_Install` at `origin/main`, so that VS Code holds the
+  finished work of every branch. It refuses anything else; `--try` installs an unfinished build,
+  only when that is what was asked for. On Windows run `Build_and_Install.cmd` with
   `MLRT_NO_PAUSE=1` (it otherwise waits for a key), or `node scripts/build-and-install.mjs`.
-  Whether documentation-only changes are exempt is Q02; until that is answered, they are not.
 - When a change can affect the user interface, inspect the rendered content directly before
   finishing. Terminal output and screenshots supplied by someone else are not enough.
 - Leave no known red VS Code Problems diagnostics in touched files. If one cannot be reproduced
@@ -94,7 +94,7 @@ Proceed with routine implementation, fixes, refactoring, tests and documentation
 scope. Ask only when an unresolved decision materially changes the work, and ask it as the
 question it is in DECISIONS: one decision at a time, recommendation first. Record the outcome as
 a fact with its date; never ask it again. Do not substitute repeated planning for delivery. Use
-one implementation agent by default; delegate only when asked, with disjoint files.
+one agent per task; several tasks run in parallel, each on its own branch and worktree.
 
 **Session continuity.** Keep a session journal in `docs/sessions/` as the work happens, in the
 format of its [README](docs/sessions/README.md): checkpoint at decisions, milestones and commits,
@@ -117,17 +117,17 @@ Run from the repository root. Results of the last full run are in PROGRESS.
 | `npm run check:privacy` | No home-directory paths or privately listed names in anything git would commit |
 | `npm run test:agent` | Tests for the hooks and for both checkers |
 | `npm run test:all` | Everything above that is a gate today, in order |
-| `./Build_and_Install` | Bump the patch version, `npm ci`, package the VSIX, reinstall it into VS Code, verify the installed payload |
+| `./Build_and_Install` | At `origin/main`: `npm ci`, package the VSIX, reinstall it into VS Code, verify the installed payload |
 
 Focused host checks and their flags are listed in TESTING. GitHub runs the checks that need no VS
 Code window on every push (A34); the host checks run only locally. There is no lint configuration
 (Q06); do not invent other working commands. Use `npm ci`, not `npm install`, unless deliberately
 changing dependencies. Keep Windows and macOS working: prefer portable Node scripts.
 
-- `media/liveEditor.js` is a tracked build output. Never edit it by hand; a source change and the
-  bundle `npm run compile` produces from it belong in the same commit.
-- `Build_and_Install` changes `version` in `package.json` and `package-lock.json` on every run.
-  That bump is part of the change; do not revert it.
+- `media/liveEditor.js` and `dist/` are build outputs that git ignores. Never edit them by hand.
+  A fresh worktree needs `npm ci` and `npm run compile`.
+- The build number is counted from the commits on `main`. Never change `version` in `package.json`
+  for a build.
 - The package is built from an allowlist in `.vscodeignore`. A new file ships only when it is
   added there on purpose.
 
@@ -200,9 +200,12 @@ Content Security Policy, link-opening rules or clipboard sanitization; loosening
 deleting a test, a fixture or a report; publishing or releasing the extension. Prepare a concrete,
 reviewable proposal first. Local tests and reversible work within accepted scope need no approval.
 
-Commit and push only when asked; ask which branch if it is not stated (Q03). Never discard
-unrelated work, force-push, rewrite history or fabricate evidence. Keep permission protections
-on. Do not install agent plugins, hooks, MCP servers or global settings because a tutorial
+Agents manage git themselves (A35): a worktree and branch per task, commits, pushes, the pull
+request, the merge and the cleanup. Follow
+[Branches and parallel work](docs/ENGINEERING.md#branches-and-parallel-work). Merge only what was
+asked for, with every check the change needs passed; what needs approval above still needs it
+first. Never commit to `main` directly, touch another agent's branch, worktree or stash, discard
+unrelated work, force-push, rewrite history or fabricate evidence. Keep permission protections on. Do not install agent plugins, hooks, MCP servers or global settings because a tutorial
 suggests them. Instruction files are guidance; tests, the two checkers and the hooks enforce.
 
 ## Completion and handoff

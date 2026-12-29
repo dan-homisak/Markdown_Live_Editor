@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Built from src/webview/ by npm run compile. Tracked, it conflicted between any two branches.
+media/liveEditor.js
 .vscode-test/
 *.vsix
 install-bundles/
@@ -16,3 +18,6 @@ qa/
 # Agent hook state (token counts and times only) and personal Claude Code settings
 .local/
 .claude/settings.local.json
+
+# Worktrees of agents that work in parallel
+.claude/worktrees/

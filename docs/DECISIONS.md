@@ -22,7 +22,7 @@ An answered question keeps its row, with the outcome in its Notes.
 | ID | Decision | Evidence and notes |
 | --- | --- | --- |
 | A01 | Before finishing any code change, run the type check or compile command and resolve all reported errors | Instruction file at 047e615 |
-| A02 | After every prompt that changes this repository, run `./Build_and_Install` before responding, so the latest build is installed into VS Code | Instruction file at 047e615. Whether changes that cannot alter the package are exempt: Q02 |
+| A02 | After every prompt that changes this repository, run `./Build_and_Install` before responding, so the latest build is installed into VS Code | Instruction file at 047e615. Superseded by A36 on 2026-12-29 |
 | A03 | A change that can affect the user interface is inspected in rendered form before it is finished; terminal output and supplied screenshots are not enough | Instruction file at 047e615 |
 | A04 | No known red VS Code Problems diagnostics are left in touched files | Instruction file at 047e615 |
 | A05 | Visual parity with the stock editor is judged only inside one isolated VS Code window, with stock and live captured in the same workbench layout. The standalone harness is not proof. Core measurements may differ by at most 0.5 px | Instruction file at 047e615; spec section 9. Procedure: [ENGINEERING](ENGINEERING.md#visual-parity) |
@@ -55,6 +55,8 @@ An answered question keeps its row, with the outcome in its Notes.
 | A32 | The live editor suggests while typing, as Obsidian does and drawn like VS Code's suggest widget in the active theme: after `[[`, the notes of the workspace folder; in a note's `tags` property, the tags used in the folder's notes. Typing the second `[` writes the closing `]]` at once, the arrows or a click choose, and a chosen note leaves the caret after `]]`. To know tags and aliases the host reads the folder's notes, in memory only | 2026-12-02. Carried out the same day: milestone 9 in [PROGRESS](PROGRESS.md). Replaces three documented statements: that a note is read only when a link to it is followed, that property suggestions use no vault lookup, and that there is no link completion. The first step of P12, without headings and blocks. Agent's choices, recorded there: the shortest link text that resolves to the note; aliases offered as entries that write `[[Note\|Alias]]`; attachments offered by their full name; the ranking and the limit of fifty; nothing chosen on an empty tag item, so Enter still ends the list; Enter on a tag typed out in full continues the list; where `]]` is added, `]` steps over it and Backspace takes it back; notes over 2 MB not read; the waits for a first listing and for the notes to be read; the widget's measurements, taken from the stock widget in the same window |
 | A33 | The outdated packages are updated, the shipped ones included | 2026-12-29. Carried out the same day: milestone 11 in [PROGRESS](PROGRESS.md). Which versions, an agent's choices: the newest stable release of the same major version that was at least two weeks old, pinned exactly; for the packaging tool, which does not ship, the next major version |
 | A34 | The checks that need no VS Code window run on GitHub on every push; the host checks stay local | 2026-12-29, carrying out P04 and answering Q05: `.github/workflows/checks.yml`. An agent's choices: Linux, macOS and Windows, because the package is installed on more than one of them; standard runners only, which are free for a public repository; nothing cached or uploaded; read-only access; actions pinned to the commit of a release |
+| A35 | Agents manage git: a branch and worktree per task, commits, pushes, pull requests, merging and cleanup. Several agents work in parallel. An agent merges its own work when it is what was asked for and every check has passed | 2026-12-29. Answers Q03. Procedure: "Branches and parallel work" in [ENGINEERING](ENGINEERING.md#branches-and-parallel-work). What needs approval, such as a changed default or a release, still needs it before the merge |
+| A36 | VS Code holds finished work only: `Build_and_Install` runs after a merge, at `origin/main` | 2026-12-29. Supersedes A02 and answers Q02. An agent's choices, so that branches do not conflict over generated lines: the webview bundle is no longer tracked, and the build number is counted from the commits instead of stored on every build |
 
 ## Not selected
 
@@ -81,7 +83,7 @@ accepted decision.
 
 | ID | Proposal | Notes |
 | --- | --- | --- |
-| P01 | A change limited to agent documents and `.claude/`, none of which ship in the VSIX, skips `Build_and_Install`; it still runs the documentation, privacy and agent checks | Answers Q02. Each run bumps the version, reinstalls the extension and asks for a window reload without changing what is installed |
+| P01 | A change limited to agent documents and `.claude/`, none of which ship in the VSIX, skips `Build_and_Install`; it still runs the documentation, privacy and agent checks | Not needed since A36: an install follows a merge, not every change. Was the answer to Q02. Each run bumps the version, reinstalls the extension and asks for a window reload without changing what is installed |
 | P02 | Bring the spec up to date with shipped behavior | Done 2026-11-13 under A20 |
 | P03 | Keep dated reports in git; stop tracking raw logs and result dumps; ignore `debug.log` | Done 2026-11-13 under A19 |
 | P04 | Add a small CI workflow that runs `npm ci`, `npm test`, `npm run check:docs`, `npm run check:privacy` and `npm run test:agent` on push. Host checks stay local because they need a desktop | Done 2026-12-29 under A34 |
@@ -101,8 +103,8 @@ accepted decision.
 | ID | Question | Notes |
 | --- | --- | --- |
 | Q01 | Where the spec and the shipped editor disagreed, which was right? | Answered 2026-11-13 by A20: the shipped editor. The spec was revised for heading markers, properties, fence rows, code highlighting, footnotes and generated contents, and a duplicated paragraph was removed |
-| Q02 | Must a change that cannot alter the packaged extension still run `Build_and_Install` (A02)? | Open. Recommendation: P01. Until answered, every repository change runs it |
-| Q03 | Branch policy. Only `main` exists, locally and on the remote. Do agents commit to `main` when asked to commit, or work on branches and pull requests? | Open. Until answered: commit only when asked, and ask which branch |
+| Q02 | Must a change that cannot alter the packaged extension still run `Build_and_Install` (A02)? | Answered 2026-12-29 by A36: a change is installed once, when it reaches `main`, whatever it contains |
+| Q03 | Branch policy. Only `main` exists, locally and on the remote. Do agents commit to `main` when asked to commit, or work on branches and pull requests? | Answered 2026-12-29 by A35: branches and pull requests, managed by agents |
 | Q04 | What QA evidence stays in version control? | Answered 2026-11-13 by A19. 128 raw logs, result files and screenshots left version control and stay on disk; seven dated reports moved to `docs/reports/`. The old files were removed from earlier commits as well, under A25 |
 | Q05 | Should the repository have CI? | Answered 2026-12-29 by A34: yes, for the checks that need no window |
 | Q06 | Should the project have a linter? It has none | Open. Recommendation: P05 |

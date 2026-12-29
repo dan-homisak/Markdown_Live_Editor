@@ -29,12 +29,12 @@ needs. Results of the last full run are in [PROGRESS](PROGRESS.md).
 | Host, Live Preview | `npm run test:host:rendering`, `npm run test:host:release` | Marker interactions; the rendering surface: properties, code, tables inside rendering, themes, links, scrolling | about 1 min each | Yes, since 2026-11-13 |
 | Host, Live Preview interactions | `npm run test:host:preview` | Concealment and reveal, lists, links, properties, callouts | about 2 min | **Not yet**: every check passes, but the run reports a console warning, see [Suite status](#suite-status) |
 | Repository | `npm run check:docs`, `npm run check:privacy`, `npm run test:agent` | Agent documents are consistent and name real commands and paths; nothing private would be committed; the hooks and checkers work | seconds | Yes |
-| Install | `./Build_and_Install` | The package builds, installs, and the installed files contain what the build produced | about 15 s | Yes (decision A02) |
+| Install | `./Build_and_Install` | The package builds, installs, and the installed files contain what the build produced | about 15 s | After a merge (decision A36) |
 | Manual | none | OS input methods, screen readers, macOS | | Not automated; say so when a change touches input, focus or accessibility |
 | Performance | benchmark scripts | Typing and scrolling cost on large documents | minutes | No. Last measured on version 0.1.174 |
 
 `npm run test:all` runs every gate above except the install, in order, and stops at the first
-failure. Run it before a commit and before anything is released.
+failure. Run it before merging and before anything is released.
 
 ### On GitHub
 
@@ -71,17 +71,18 @@ Every push runs `.github/workflows/checks.yml` (A34) on Linux, macOS and Windows
 | What Automatic paste takes, and how rich content converts | A failing case first in `src/test/clipboardPasteSource.test.ts` for the rule, or in the paste section of `scripts/edh-editing-surface-check.mjs` for the conversion; then `npm run test:host:surface` |
 | Opening and focus, read-only documents, what is in view after a paste or Undo, line height and font settings | `npm run test:host:state`; for read-only documents also a case in `src/test/readOnlyDocument.test.ts`, for page values one in `src/test/editorHtml.test.ts` |
 | Settings and the manifest | `npm test`; each state exercised in the host; README updated |
-| What the package contains | `./Build_and_Install`, then the package listing checked against the allowlist in `.vscodeignore` |
+| What the package contains | `npm run package`, then the package listing checked against the allowlist in `.vscodeignore` |
 | A fixture | The steps in `test/fixtures/README.md` |
 | Agent documentation | `npm run check:docs` and `npm run check:privacy` |
 | Hooks and checkers | `npm run test:agent`; the changed hook run by hand with sample JSON on stdin |
-| Every change, last | `./Build_and_Install` (decision A02; Q02 asks whether documentation is exempt) |
+| Every change, once it is merged | `./Build_and_Install` (decision A36) |
 
 ## Suites
 
 All host checks compile first when started through `npm run`, open their own VS Code window with
 a temporary profile, and write screenshots and results to `qa/`, which is local and ignored.
-They take the foreground while they run. Run one at a time.
+They take the foreground while they run. A lock lets one run at a time on a computer, also when
+they are started from several worktrees; the others wait and say so.
 
 | Script | What it checks | Status 2026-11-13 |
 | --- | --- | --- |

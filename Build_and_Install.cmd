@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-node scripts\build-and-install.mjs
+node scripts\build-and-install.mjs %*
 set "RESULT=%ERRORLEVEL%"
 if not "%RESULT%"=="0" (
   echo.

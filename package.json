@@ -235,7 +235,7 @@
     "test:host:state": "npm run compile && node scripts/edh-editor-state-check.mjs",
     "test:host:find": "npm run compile && node scripts/edh-find-check.mjs",
     "test:host:wikilinks": "npm run compile && node scripts/edh-wikilink-check.mjs",
-    "test:agent": "node --test .claude/hooks/hooks.test.mjs scripts/check-docs.test.mjs scripts/check-privacy.test.mjs",
+    "test:agent": "node --test .claude/hooks/hooks.test.mjs scripts/check-docs.test.mjs scripts/check-privacy.test.mjs scripts/shared-lock.test.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:privacy": "node scripts/check-privacy.mjs",
     "test:all": "npm test && npm run check:docs && npm run check:privacy && npm run test:agent && node scripts/edh-visual-check.mjs && node scripts/edh-structure-controls-check.mjs && node scripts/edh-toggle-check.mjs && node scripts/edh-save-sync-check.mjs && node scripts/edh-editing-surface-check.mjs && node scripts/edh-editor-state-check.mjs && node scripts/edh-find-check.mjs && node scripts/edh-wikilink-check.mjs && node scripts/edh-markdown-rendering-check.mjs && node scripts/edh-markdown-release-check.mjs",

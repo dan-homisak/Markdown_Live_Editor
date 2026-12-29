@@ -72,6 +72,17 @@ describe('a consistent project', () => {
     assert.deepEqual(result.files, ['AGENTS.md', 'CLAUDE.md', 'docs/DECISIONS.md', 'docs/GUIDE.md']);
   });
 
+  it('leaves a worktree inside the project alone', () => {
+    const root = project('nested', {
+      '.claude/README.md': '# Agents\n',
+      '.claude/worktrees/task/.git': 'gitdir: elsewhere\n',
+      '.claude/worktrees/task/docs/GUIDE.md': 'See [nothing](missing.md).\n',
+    });
+    const result = checkDocs(root);
+    assert.deepEqual(result.errors, []);
+    assert.ok(result.files.includes('.claude/README.md'));
+  });
+
   it('leaves fixtures, QA records and other Markdown outside its scope alone', () => {
     const root = project('scope', {
       'TestTable.md': 'trailing space  \n[dead](nowhere.md) Q99\n```\nunclosed',

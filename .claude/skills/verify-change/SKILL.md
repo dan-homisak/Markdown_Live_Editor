@@ -27,7 +27,7 @@ unchanged tree before you call it pre-existing.
 | A fixture | The steps in `test/fixtures/README.md` |
 | Agent documentation | `npm run check:docs` and `npm run check:privacy` |
 | `.claude/hooks`, `.claude/settings.json`, the checkers | `npm run test:agent`, then run the changed hook by hand with sample JSON on stdin |
-| Before a commit | `npm run test:all` |
+| Before merging | `npm run test:all` |
 
 There is no lint command. Say so; do not improvise a substitute and call it equivalent. GitHub runs
 the checks that need no VS Code window on every push (A34), after the fact and without any host
@@ -58,15 +58,14 @@ commit them, attach them or copy paths out of them into a document.
 
 ## 3. Install
 
-`./Build_and_Install` after every prompt that changed the repository; in a non-interactive
-Windows shell use `node scripts/build-and-install.mjs`. It bumps the patch version, installs
-from the lockfile, packages, reinstalls and checks the installed files. Success ends with a
-`Verified:` line naming the installed version.
+After the merge, at `origin/main` ("Branches and parallel work" in ENGINEERING): `./Build_and_Install`;
+in a non-interactive Windows shell use `node scripts/build-and-install.mjs`. It installs from the
+lockfile, packages, reinstalls and checks the installed files. Success ends with a `Verified:` line
+naming the installed version. It refuses unfinished work; `--try` overrides that, only when
+trying an unfinished build is what was asked for.
 
 - Report that version. The window needs "Developer: Reload Window" to activate it.
-- If it stops on "does not contain expected marker", first check whether the change renamed that
-  symbol or class on purpose; then the marker list in the script needs the new name.
-- Leave the version bump in `package.json` and `package-lock.json`.
+- The version is counted from the commits on `main`; never edit it for a build.
 - If the change added a file the extension loads at run time, it must be added to the allowlist
   in `.vscodeignore`, or it will not ship.
 

@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clip, loadState, projectRoot, readInput, relPath } from './lib.mjs';
+import { clip, loadState, projectRoot, readInput, relPath, workingRoot } from './lib.mjs';
 
 export const REASON_LIMIT = 2000;
 
@@ -96,11 +96,10 @@ const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(imp
 if (isMain) {
   try {
     const input = await readInput();
-    const root = projectRoot(input);
     const decision = stopGate({
       input,
-      root,
-      turnStartMs: loadState(root, input.session_id).turnStartMs,
+      root: workingRoot(input),
+      turnStartMs: loadState(projectRoot(input), input.session_id).turnStartMs,
     });
     if (decision) process.stdout.write(JSON.stringify(decision));
   } catch (error) {

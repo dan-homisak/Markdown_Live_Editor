@@ -45,11 +45,14 @@ still gets the review below.
 2. `npm ci` must then install cleanly from the lockfile.
 3. `npm test`. It compiles, runs the suite and proves the host bundle loads with only `vscode`
    and Node built-ins (`scripts/check-extension-bundle.mjs`).
-4. `node scripts/record-markdown-bundle-impact.mjs`. It inventories what esbuild actually
+4. `node scripts/record-markdown-bundle-impact.mjs`, once before installing and again now: the
+   difference it prints is against its previous run. It inventories what esbuild actually
    bundled, appends missing license texts to `THIRD_PARTY_NOTICES.md`, stops with an error when a
    bundled package has no license file, and writes a size record under `qa/`, which is local.
    Report the size change it prints.
-5. The `verify-change` skill for whatever the package affects, then `./Build_and_Install`.
+5. When an upgrade leaves notices of replaced versions behind, remove them, then run step 4 once
+   more: it must add nothing. A notice under a removed heading can belong to another package.
+6. The `verify-change` skill for whatever the package affects.
 
 ## Record
 

@@ -23,6 +23,7 @@ import {
   loadState,
   parseJsonLines,
   projectRoot,
+  workingRoot,
   readInput,
   readTail,
   readText,
@@ -337,13 +338,13 @@ export function preCompactOutput({ messages, journal, transcriptPath, limit = LI
 
 // ---------- Event handlers ----------
 
-function contextCheck({ root, input, state, allowRoutine }) {
+function contextCheck({ input, state, allowRoutine }) {
   const tail = readTranscriptTail(input.transcript_path);
   if (!tail) return { message: null, state };
   const observed = observedCompactPoint(tail.entries) || state.observedCompactPoint || 0;
   const model = tail.usage.model || state.model || '';
   const point = compactPoint({ env: process.env, observed, model });
-  const own = findSessionJournal(listJournals(root), state.journal);
+  const own = findSessionJournal(listJournals(workingRoot(input)), state.journal);
   const result = decideNudge(state, {
     tokens: tail.usage.tokens,
     point: point.tokens,
@@ -371,7 +372,7 @@ export async function run(event, input, { write = (text) => process.stdout.write
     saveState(root, sessionId, next);
     const text = sessionStartOutput({
       source: input.source,
-      journals: listJournals(root),
+      journals: listJournals(workingRoot(input)),
       journalRel: next.journal,
       transcriptPath: input.transcript_path,
     });
@@ -380,7 +381,7 @@ export async function run(event, input, { write = (text) => process.stdout.write
   }
 
   if (event === 'prompt') {
-    const result = contextCheck({ root, input, state, allowRoutine: true });
+    const result = contextCheck({ input, state, allowRoutine: true });
     saveState(root, sessionId, { ...result.state, turnStartMs: Date.now() });
     if (result.message) write(`${result.message}\n`);
     return;
@@ -388,14 +389,14 @@ export async function run(event, input, { write = (text) => process.stdout.write
 
   if (event === 'post-tool') {
     const now = Date.now();
-    const edited = editedJournal(root, input);
+    const edited = editedJournal(workingRoot(input), input);
     let current = state;
     if (edited && edited !== state.journal) {
       current = { ...state, journal: edited };
       saveState(root, sessionId, current);
     }
     if (now - (current.lastToolCheckMs ?? 0) < TOOL_CHECK_INTERVAL_MS) return;
-    const result = contextCheck({ root, input, state: current, allowRoutine: false });
+    const result = contextCheck({ input, state: current, allowRoutine: false });
     saveState(root, sessionId, { ...result.state, lastToolCheckMs: now });
     if (result.message) {
       write(
@@ -408,7 +409,7 @@ export async function run(event, input, { write = (text) => process.stdout.write
   }
 
   if (event === 'pre-compact') {
-    const journal = findSessionJournal(listJournals(root), state.journal);
+    const journal = findSessionJournal(listJournals(workingRoot(input)), state.journal);
     let entries = [];
     try {
       entries = parseJsonLines(readFileSync(input.transcript_path, 'utf8'));

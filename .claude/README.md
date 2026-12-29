@@ -27,6 +27,9 @@ the model needs to know something, so they cost no tokens otherwise.
 | PreCompact | `session-journal.mjs pre-compact` | Adds compaction instructions: keep IDs, files, commands, the installed version, commits and open tasks, and carry the conversation's own wording since the last checkpoint into the summary (up to 9,000 characters, newest kept), with a reminder that it never goes into a file |
 | Stop | `stop-gate.mjs` | Runs the privacy check on every turn, and the documentation check when an agent document changed. If one fails, Claude has to fix it before finishing; it continues at most once per turn |
 
+In a session that moved into a worktree of this project, the hooks read and check that worktree.
+Their own state stays with the project directory the session was started in.
+
 The compaction point comes from `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when set, then from an earlier
 compaction in the same session, then from the model (about 967k tokens for 1M-context models,
 167k otherwise).

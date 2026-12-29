@@ -4,11 +4,11 @@ Status: closed · Updated: 2026-12-29
 
 ## State now
 
-- Working on: nothing; the corrections, the package updates and the GitHub workflow are done.
-- Next step: after the first push, read the first run of the workflow. Then decide P14.
+- Working on: nothing; milestones 9 to 13 reach `main` through pull requests.
+- Next step: decide P14 in DECISIONS.
 - Waiting on a decision: P14, rich text pasted into a code block.
-- Uncommitted: nothing; milestones 9 to 12 are on the branch `suggestions-fixes-and-checks`.
-- Installed: 0.1.252.
+- Uncommitted: nothing.
+- Installed: the build of `main` after the merge of milestone 13.
 
 ## Direction
 
@@ -129,3 +129,18 @@ Status: closed · Updated: 2026-12-29
 - Learned: removing old entries from the notices by their heading also removed a section that
   belonged to a package still bundled. After removing entries, run
   `node scripts/record-markdown-bundle-impact.mjs` again and see that it adds nothing.
+
+### 10. Git and parallel work
+
+- The first run of the workflow on GitHub: Linux, macOS and Windows green, 21 to 45 s each. That
+  was also the first run of milestones 9 to 12 on Windows and Linux.
+- → A35, A36: agents manage branches, pull requests and merging; VS Code holds finished work only.
+- Approved and installed on the development machine: `gh` 2.107.0, GitHub's command-line tool.
+- Learned: `gh pr merge --delete-branch` also switches the local checkout to `main`, which fails in
+  a worktree while the main checkout has `main`. Delete the remote branch separately.
+- Rejected: squash merges, because a branch that starts from another branch would then conflict
+  with its own content.
+- Learned: the documentation check and the hooks also had to learn about worktrees; the Stop hook
+  showed it by reporting files of a nested worktree.
+- Checks: eleven host checks exit 0 with the lock, one more started at the same time from the main
+  checkout waited and passed.

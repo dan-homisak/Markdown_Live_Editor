@@ -4,16 +4,14 @@ Updated: 2026-12-29.
 
 ## Actual repository state
 
-- Git: branch `main` with a remote. Milestones 1 to 8 below are on it; milestones 9 to 12 go to it
-  through a pull request from the branch `suggestions-fixes-and-checks`. The history was rewritten
-  on 2026-11-13 (milestone 4), so every commit hash cited in these documents is the one in use
-  after that rewrite.
+- Git: agents work on a branch and worktree per task and merge through pull requests (A35).
+  `main` is the only long-lived branch. The history was rewritten on 2026-11-13 (milestone 4), so
+  every commit hash cited in these documents is the one in use after that rewrite.
 - Product source differs from 047e615 in six places: the list-nesting fix of milestone 3, the
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, and the corrections of milestone 10. The extension
-  version is a build counter: `Build_and_Install` raises it on every run. The installed version
-  is 0.1.252, which includes milestones 9 to 12.
+  version counts the commits on `main` (A36). The installed version is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
@@ -960,8 +958,44 @@ to the commit of the release. What it does not cover is in [TESTING](TESTING.md#
   reported.
 - `Build_and_Install`: installed 0.1.251 and verified the installed payload. The package holds the
   same files; the workflow is not among them.
+- The first run on GitHub, for commit edf47e3: Linux, macOS and Windows green, 21 to 45 s each.
 
-Not exercised: a run on GitHub, and real Windows and Linux machines.
+## Milestone 13: agents manage git and work in parallel (2026-12-29)
+
+Decisions A35 and A36. The procedure is "Branches and parallel work" in
+[ENGINEERING](ENGINEERING.md#branches-and-parallel-work). Six things made any two branches or
+worktrees collide:
+
+- The build number was stored in `package.json` and `package-lock.json` on every build. It is
+  counted from the commits now, and a build changes no tracked file.
+- `media/liveEditor.js`, a few very long generated lines, was tracked. It is ignored now.
+- Every agent installed its own build into the one VS Code. `Build_and_Install` accepts only a
+  clean `origin/main` now, or `--try`.
+- Host checks from two worktrees took the foreground from each other. They wait for a lock now.
+- A worktree did not have the list of private names, so its privacy check knew less. The list of
+  the main checkout is read as well.
+- The documentation check of the main checkout read the worktrees inside it as its own documents,
+  and the hooks checked the main checkout while the agent worked in a worktree. The check leaves
+  other checkouts alone now, and the hooks follow the session into its worktree.
+
+`scripts/record-markdown-bundle-impact.mjs` compares with its own previous record, because the
+bundle is no longer in git to compare with.
+
+### Verification
+
+- `npm run test:agent`: 50 of 50, with new cases for the lock (`scripts/shared-lock.test.mjs`),
+  the private names in a worktree, the nested worktree and the hooks in one.
+- `./Build_and_Install` on a branch refused and installed nothing. A package built with a counted
+  version holds that version and the same files as before, and left no tracked change.
+- A fresh worktree: `npm ci` and `npm run compile` give a bundle of the same size.
+- All ten gating host checks and the code-highlighting check, from a worktree on macOS with VS Code
+  1.150: each exit 0. The toggle check was started from the main checkout while the visual check
+  ran: it said that it was waiting, ran next and passed, exit 0.
+- Milestones 9 to 12 were the first change to reach `main` this way.
+
+Not exercised: the lock, the counted version and the install guard on Windows with a desktop; the
+unit tests of the lock pass there. The install at `origin/main` follows the merge of this milestone,
+so its result is not recorded here.
 
 ## Known gaps and findings
 
@@ -1020,8 +1054,8 @@ Not exercised: a run on GitHub, and real Windows and Linux machines.
 - **Quote guides, callout accents and code token precedence have no assertion** in the real
   editor (P10).
 - **A01-A16 are unconfirmed reconstructions.**
-- **The workflow on GitHub has not run yet**: it starts with the first push that contains it. That
-  run is also the first of milestones 9 to 12 on Windows and Linux.
+- **No host check has run on Windows since milestone 8, and none on Linux.** The unit tests and the
+  repository checks run on both, on GitHub.
 - **No linter** (Q06).
 - **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
   `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.

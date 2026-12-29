@@ -156,7 +156,7 @@ Run `node scripts/edh-markdown-release-check.mjs --live-preview-only` for the co
 
 Large-file engineering targets remain p95 added synchronous cost <=8ms at 10k lines and <=16ms at 100k lines, with added visible-frame opportunity <=16ms and bounded DOM/caches. Global fence reinterpretation is measured separately, including full deferred convergence. Version 0.1.174 measurements are historical baselines, not a pass for this new layout. Report sample counts, cold/warm conditions, real host acknowledgement versus isolated renderer measurements, and unresolved warnings honestly. Optimize measured misses or explicitly document a scope revision; do not hide deferred work.
 
-Before finishing a change, run the compile/type check and relevant tests, resolve known red Problems diagnostics, directly inspect rendered content, and run `Build_and_Install.cmd` as required by `AGENTS.md`. Verify the installed version and payload. Record unavailable manual OS IME, screen-reader, and other-platform coverage explicitly.
+Before finishing a change, run the compile/type check and relevant tests, resolve known red Problems diagnostics, and directly inspect rendered content. Install after the merge as `AGENTS.md` requires, and verify the installed version and payload. Record unavailable manual OS IME, screen-reader, and other-platform coverage explicitly.
 
 ## 10. Future development
 

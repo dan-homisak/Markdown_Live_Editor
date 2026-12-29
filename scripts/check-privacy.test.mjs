@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { after, describe, it } from 'node:test';
 import { checkPrivacy, loadPrivateTerms } from './check-privacy.mjs';
 
@@ -80,6 +81,21 @@ describe('private terms', () => {
     const root = project('terms', { '.local/private-terms.txt': '# names\n\nSecretProject\n  other name  \r\n' });
     assert.deepEqual(loadPrivateTerms(root), ['SecretProject', 'other name']);
     assert.deepEqual(loadPrivateTerms(project('no-terms', { 'a.md': '' })), []);
+  });
+
+  it('reads the list of the main checkout from a worktree, which has none', () => {
+    const root = project('main-checkout', { 'a.md': '', '.gitignore': '.local/\n', '.local/private-terms.txt': 'SecretProject\n' });
+    const worktree = join(temp, 'worktree');
+    const git = (...args) => {
+      const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', ...args], { cwd: root, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'test');
+    git('worktree', 'add', '-q', worktree);
+    assert.deepEqual(loadPrivateTerms(worktree), ['SecretProject']);
+    assert.deepEqual(loadPrivateTerms(root), ['SecretProject']);
   });
 
   it('matches whole words without printing the term', () => {

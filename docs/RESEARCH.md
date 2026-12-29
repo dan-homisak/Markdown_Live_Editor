@@ -33,7 +33,7 @@ and its content rewritten for this project.
 | Separate product, data-model, security, stack and operations documents | This is a shipped editor extension whose contract fits in a README and a design spec |
 | Acceptance-criteria IDs | The spec's regression table and the test plan cover it; a third list would drift |
 | A discovery skill and a separate agenda of open questions | No discovery phase here. Its rule survives in the Claude adapter: one decision per question, recommendation first, the outcome recorded and never asked again |
-| A single-branch rule | Not assumed; it is question Q03 |
+| A single-branch rule | Not assumed; Q03, answered by A35 |
 | Verbatim quotation of direction in journals and registers | The repository is public (A18) |
 | A repository-wide `.editorconfig` and LF normalization for every file | Unsafe here: trailing spaces are meaningful Markdown and the line-ending tests need both forms. Only agent documents and fixtures are pinned to LF |
 | Browser-pane verification probes | This product renders inside VS Code; its checks drive Electron through the debugging port |
@@ -63,7 +63,7 @@ AGENTS.md, CLAUDE.md, ENGINEERING and the files in `.claude/`.
 | Evidence | Finding | Consequence |
 | --- | --- | --- |
 | On a Windows checkout with automatic line-ending conversion, 128 tracked text files have CRLF | A checker that rejects CR everywhere, or a hook that anchors patterns at line ends, would fail on a fresh Windows clone | `.gitattributes` pins agent documents and fixtures to LF; hooks read CRLF as LF |
-| `git ls-files` lists `media/liveEditor.js`; `npm run compile` on an unchanged tree leaves `git status` clean | The bundle is a tracked, reproducible build output | AGENTS.md says to commit it with the source change |
+| `git ls-files` lists `media/liveEditor.js`; `npm run compile` on an unchanged tree leaves `git status` clean | The bundle is a tracked, reproducible build output | It was committed with the source change until 2026-12-29, when it stopped being tracked (A36) |
 | `Build_and_Install.cmd` ends with `pause` unless `MLRT_NO_PAUSE` is `1` | An agent's shell would wait for a key forever | AGENTS.md names the variable and the direct Node entry |
 | Three of the seven Markdown documents at the repository root were read by no test or script; the other four were read by tests | Editing a document by hand could change what a test exercised | Fixtures and samples are separate folders (A21) |
 | The package listing before the cleanup: 222 files | Development files were shipping | The package is built from an allowlist |

@@ -70,36 +70,29 @@ if (missingLicenses.length) throw new Error(`Missing installed license files: ${
 await writeFile(noticesPath, `${notices.trimEnd()}\n`);
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-const previousWebview = execFileSync("git", ["show", "HEAD:media/liveEditor.js"], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
-const previousHostSource = execFileSync("git", ["show", "HEAD:src/extension.ts"], { cwd: root, encoding: "utf8" });
-const previousHost = await build({ ...definitions.extensionHost, entryPoints: undefined,
-  stdin: { contents: previousHostSource, resolveDir: path.join(root, "src"), sourcefile: "extension.ts", loader: "ts" } });
-const previousHostBytes = previousHost.outputFiles.find(output => output.path.endsWith(".js")).contents;
-const baseline = {
-  revision,
-  webview: { kind: "Exact tracked HEAD media/liveEditor.js bytes", ...metrics(previousWebview) },
-  extensionHost: { kind: "HEAD extension.ts rebuilt with current installed dependencies and current shared imports; not a historical packaged byte-for-byte baseline", ...metrics(previousHostBytes) },
-};
-const delta = {};
-for (const name of Object.keys(bundles)) {
-  delta[name] = { bytes: bundles[name].bytes - baseline[name].bytes,
-    gzipBytes: bundles[name].gzipBytes - baseline[name].gzipBytes };
-}
+// Compared with the last record made in this checkout: run this before a change and again after it.
+const recordPath = path.join(root, "qa/markdown-rendering-bundle-impact.json");
+const previous = await readFile(recordPath, "utf8").then(JSON.parse, () => null);
+const delta = previous && Object.fromEntries(Object.keys(bundles).map(name => [name, {
+  bytes: bundles[name].bytes - previous.bundles[name].bytes,
+  gzipBytes: bundles[name].gzipBytes - previous.bundles[name].gzipBytes }]));
+const baseline = previous && { revision: previous.revision, recordedAt: previous.recordedAt, bundles: previous.bundles };
 const languageRoots = new Set(["@codemirror/lang-javascript", "@codemirror/lang-json", "@codemirror/lang-python", "@codemirror/lang-yaml", "@codemirror/legacy-modes"]);
 const inventory = [...packages.values()].sort((a, b) => a.name.localeCompare(b.name));
 const result = {
   recordedAt: new Date().toISOString(),
+  revision,
   reproduction: "npm run compile && node scripts/record-markdown-bundle-impact.mjs",
   limitations: ["Sizes describe the current unminified production bundles; gzip is an additional comparison metric, not VSIX compressed-size evidence.",
     "Runtime disabling retains bundled code; it is a recovery behavior, not a download-size reduction.",
     "Package byte contributions use esbuild bytesInOutput; shared runtime glue is not attributed and totals need not equal full bundle bytes.",
-    "The diff includes all working-tree changes since the recorded HEAD, not just highlighting or link actions."],
+    "The difference is against the previous record of this checkout, whatever changed in between; null without one."],
   bundles, baseline, delta,
   newLanguageRoots: inventory.filter(entry => languageRoots.has(entry.name)),
   bundledPackages: inventory,
   notices: { path: "THIRD_PARTY_NOTICES.md", packageCount: inventory.length, missingLicenseFiles: missingLicenses },
 };
 await mkdir(path.join(root, "qa"), { recursive: true });
-await writeFile(path.join(root, "qa/markdown-rendering-bundle-impact.json"), `${JSON.stringify(result, null, 2)}\n`);
+await writeFile(recordPath, `${JSON.stringify(result, null, 2)}\n`);
 console.log(JSON.stringify({ bundles, delta, bundledPackages: inventory.length,
   newLanguageRoots: result.newLanguageRoots.map(entry => `${entry.name}@${entry.version}`) }, null, 2));
