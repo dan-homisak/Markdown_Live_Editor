@@ -8,7 +8,7 @@ Status: open · Updated: 2026-12-29
   `live-diff-automatic`. Steps 1 to 4 are merged (4270e08)
 - Next step: final runs on the last commit of pull request 11, PROGRESS milestone 20, all checks, pull request, merge, install
 - Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
-- Uncommitted: PROGRESS milestone 20 has a line `VERIFICATION` to replace with the final results
+- Uncommitted: nothing
 - Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
@@ -195,4 +195,6 @@ Status: open · Updated: 2026-12-29
 - Focus in another diff counted as focus in this one; a `git difftool` comparison is left alone (it waits for its
   tab); stored originals of open tabs stay; the eye pressed during a swap does nothing more; a diff read raw while the
   setting was off, or of a file rendered in another group, stays raw. Going back was tried and does not get stuck.
+- A timeout of the section `automatic` in the full run was the check's: after `git reset` the list still offered the
+  staged version for a moment, which had no changes left. The check waits for the list now.
 - `code --wait --diff` cannot be told from other comparisons: in the README as a limitation, not tried.

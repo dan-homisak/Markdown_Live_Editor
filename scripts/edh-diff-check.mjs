@@ -229,8 +229,11 @@ try {
 
   const stockChanges = () => until(() => evaluate(workbench, "document.querySelectorAll('.monaco-diff-editor .line-insert, .monaco-diff-editor .line-delete').length > 0"), "stock diff colors");
   const rendered = async () => {
-    const page = await comparisonPage();
-    await until(() => page.run("return now.state.doc.length > 0 && !!doc.querySelector('.mlrt-diff-overview div div');"), "rendered changes");
+    // Looked up each time, because a page can be replaced by another one meanwhile.
+    const page = await until(async () => {
+      const found = await comparisonPage();
+      return await found.run("return now.state.doc.length > 0 && !!doc.querySelector('.mlrt-diff-overview div div');") && found;
+    }, "rendered changes").catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await tabs())}`); });
     await sleep(250);
     return page;
   };
@@ -1607,6 +1610,8 @@ try {
         return api.repositories.find(({ rootUri }) => rootUri.path.endsWith("/repository")) ?? await api.openRepository(${uri(path.dirname(tracked))}); })()`;
       await until(() => api(`const repository = await ${repository}; if (!repository) return false; await repository.status(); return repository.state.workingTreeChanges.length > 0;`), "the change in the repository");
       await api(`await vscode.commands.executeCommand("workbench.view.scm");`);
+      // The list follows the repository a little later. Until then a click opens the staged version.
+      await until(() => evaluate(workbench, `(() => { const rows = [...document.querySelectorAll(".scm-view .monaco-list-row")].map(row => row.textContent); return rows.some(text => /tracked/.test(text)) && !rows.some(text => /Staged/.test(text)); })()`), "the list without staged changes");
       for (const clicks of [1, 2]) {
         await closeAll();
         const row = await until(() => evaluate(workbench, `(() => { const row = [...document.querySelectorAll(".scm-view .monaco-list-row")].find(row => /tracked/.test(row.textContent)), box = row?.getBoundingClientRect(); return box && { x: box.left + 60, y: box.top + box.height / 2 }; })()`), "the file in the list");

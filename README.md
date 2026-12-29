@@ -411,11 +411,11 @@ To have comparisons open raw, turn `diff.openAutomatically` off; the eye icon wo
   rows around a change. Going to a hidden line, also with Find, shows it.
 
 Some extensions keep a comparison open while they wait for you to accept or reject it, and so does
-`git difftool`. Such a tab always opens raw and stays as it is. The eye icon opens the rendered comparison in a second tab beside
-it. What you change there
-is part of the proposal; go back with the eye button to accept or reject it. The second tab closes
-with the first. Going back to raw with unsaved changes also leaves the rendered tab open, because
-VS Code would ask you to save before closing it.
+`git difftool`. Such a tab always opens raw and stays as it is. The eye icon opens the rendered
+comparison in a second tab beside it. What you change there is part of the proposal; go back with
+the eye icon to accept or reject it. The second tab closes with the first. Going back to raw with
+unsaved changes also leaves the rendered tab open, because VS Code would ask you to save before
+closing it.
 
 The comparison follows VS Code's own `diffEditor.wordWrap`, `diffEditor.renderIndicators`,
 `diffEditor.renderGutterMenu` (the arrows), `diffEditor.ignoreTrimWhitespace` and
@@ -479,8 +479,8 @@ Available from the Command Palette under **Markdown Live Editor**.
   aliases, not a note's headings or blocks.
 - Links inside table cells are shown as text, and typing in a cell offers no suggestions.
 - A file can be open in one live editor at a time, and in one rendered comparison.
-- `code --wait --diff` returns as soon as its comparison is shown rendered. If a script uses it on Markdown
-  files, turn `diff.openAutomatically` off.
+- `code --wait --diff` can stop waiting when its comparison is shown rendered. If a script uses it on
+  Markdown files, turn `diff.openAutomatically` off.
 - A rendered comparison cannot stage single changes; switch to the raw comparison for that. Links
   open from the changed file only.
 - VS Code's screen-reader mode shows literal Markdown markers instead of hiding them. Behavior

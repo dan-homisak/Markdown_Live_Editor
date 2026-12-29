@@ -11,7 +11,7 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  and rendered comparisons in milestones 15 to 17 and 19. The extension version counts the commits on `main` (A36). The installed version
+  and rendered comparisons in milestones 15 to 17, 19 and 20. The extension version counts the commits on `main` (A36). The installed version
   is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
@@ -1219,6 +1219,47 @@ last one that changes code change only the check script and documents.
 Not exercised: Windows and Linux windows; a window with the real focus; GitLens itself; a screen reader;
 input methods. In the inline view, old rows of a table cannot be selected or copied.
 
+## Milestone 20: comparisons open rendered by themselves (2026-12-29)
+
+Step 5, the last one of [the plan](plans/2026-12-29-rendered-diff.md), decision A45. A stock comparison of two
+Markdown files is shown rendered as soon as it is in front, unless `diff.openAutomatically` is off. The
+behavior is in section 13 of the [design spec](DESIGN_SPEC.md), the code in
+[ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **The keyboard stays where it was.** Replacing the tab took it away from a comparison a command had opened, or
+  out of the list of Source Control, depending on one option of `vscode.openWith`. No API tells which of
+  the two has it. A dry run of the built-in `diffEditor.switchSide` answers only when a diff has it.
+- **Tried with GitLens** 19.7.0 in an isolated window: its commands to compare with a branch and with the
+  previous revision open rendered, with its title, and the eye button shows the raw one.
+- **What shows meanwhile,** for a short file: the stock diff for 45 ms, two frames of it with colors, then an empty
+  pane while the page loads, and the rendered changes 508 ms after the request (medians of nine; at worst
+  656 ms).
+- **The extension starts with every window.** Loading it takes 20 ms.
+
+### Review (2026-12-29)
+
+The read-only reviewer found no way to lose or change text. Fixed, most with a check in the window:
+
+- With unsaved changes, a click in a list moved the keyboard into the file, and an unrelated editor could have been
+  turned into the comparison.
+- The focus in any other diff counted as the focus in this one.
+- A comparison of `git difftool` lost the tab git waits for. It keeps it now.
+- The remembered originals of open comparisons could be dropped after 50 others.
+- One read raw while the setting was off could have changed while someone typed in it, one of a file rendered in
+  another group was taken from there, and the eye button pressed during a swap undid it.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24. The test windows had no focus; the checks emulated it. On the last commit that
+changes code:
+
+- `npm test` parts: 217 of 217 unit tests and both bundle checks. `npm run test:agent`, 50 of 50.
+- All 36 sections of `node scripts/edh-diff-check.mjs` in the default theme.
+- The visual, toggle, save-and-typing, editor-state, editing-surface, structure-control, find, wikilink,
+  table-deletion, rendering and release host checks, all exit 0.
+
+Not exercised: `code --wait --diff`, which can stop waiting early; Windows and Linux windows; a window with the
+real focus; a screen reader; input methods.
 ## Known gaps and findings
 
 - **Selected table cells cannot be read in the dark high contrast theme.** Their text takes the theme's
