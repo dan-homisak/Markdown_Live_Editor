@@ -892,7 +892,10 @@ try {
       const before = await arrows(page);
       await mouse(before[index]);
       const expected = change(lines(now)).join("\r\n");
-      await until(async () => (await documentText(pair.modified)) !== now, `a change from ${what}`, 3000);
+      await until(async () => (await documentText(pair.modified)) !== now, `a change from ${what}`, 3000).catch(async error => {
+        const { x, y } = before[index], state = await page.run(`const at = doc.elementFromPoint(${x}, ${y}); return { hit: at && at.outerHTML.slice(0, 160), focus: doc.activeElement.className, selected: doc.querySelectorAll(".mlrt-document-range-selected").length, busy: doc.querySelector(".mlrt-diff-actions").ariaBusy };`);
+        throw new Error(`${error.message}: ${JSON.stringify({ state, before, after: await arrows(page) })}`);
+      });
       assert.equal(await documentText(pair.modified), expected, what);
       assert.equal(await page.run("return now.dom.contains(doc.activeElement);"), true, `the focus is in the modified side after ${what}`);
       await undo(what);
@@ -1282,10 +1285,12 @@ try {
     await collapse();
     await page.run(`now.focus(); now.dispatch({ selection: { anchor: 0 } }); return true;`);
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.replace");`);
-    await until(() => page.run(`return [...doc.querySelectorAll(".mlrt-find-field")].filter(field => field.getBoundingClientRect().height > 0).length === 2;`), "find and replace");
-    await page.run(`const fields = doc.querySelectorAll(".mlrt-find-field"); ["4", "X"].forEach((value, index) => { fields[index].value = value; fields[index].dispatchEvent(new win.Event("input", { bubbles: true })); }); return true;`);
+    // Each side has a find widget of its own.
+    const shown = name => `[...doc.querySelectorAll("${name}")].filter(element => element.getBoundingClientRect().height > 0)`;
+    await until(() => page.run(`return ${shown(".mlrt-find-field")}.length === 2;`), "find and replace");
+    await page.run(`const fields = ${shown(".mlrt-find-field")}; ["4", "X"].forEach((value, index) => { fields[index].value = value; fields[index].dispatchEvent(new win.Event("input", { bubbles: true })); }); return true;`);
     await sleep(300);
-    await page.run(`doc.querySelector(".mlrt-find-replace-all").click(); return true;`);
+    await page.run(`${shown(".mlrt-find-replace-all")}[0].click(); return true;`);
     const replaced = text("new").replaceAll("4", "X");
     await until(async () => await documentText(pair.modified) === replaced, "all of them replaced");
     await until(() => page.run(`return [...now.dom.querySelectorAll(".cm-line, .mlrt-table-cell")].filter(line => line.textContent.includes("X") && line.getBoundingClientRect().height > 10).length === ${replaced.split("\n").reduce((sum, line) => sum + (line.startsWith("|") ? line.split("|").filter(cell => cell.includes("X")).length : line.includes("X") ? 1 : 0), 0)};`), "every changed line and cell on show");
