@@ -4,10 +4,10 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
-  by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
-- Next step: open the pull request of step 2 once the host checks pass on the final code, merge,
-  install, then step 3 on a new branch. Step 1 is merged (4d499c9)
+- Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
+  over, on branch `live-diff-changes`, cut from `live-diff-tables` before that one was merged
+- Next step: merge pull request 8 (step 2) when GitHub is green, install from `main`, merge `main` into
+  this branch, then write the failing tests for reverts (checkpoint 16)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.257, with step 1
@@ -94,14 +94,7 @@ Status: open · Updated: 2026-12-29
 
 ### 7. Tests and documents of step 1
 
-- Done: cb3f457 and 58efebe. `npm test` 102 of 102 with both bundle checks; the lifecycle check has
-  a comparison section. `scripts/edh-diff-check.mjs` has eleven sections, all passing.
-- Two defects found by the new sections and fixed: find, asked for again from the original's find
-  box, opened on the other side; a document that an extension only provides the text of was
-  editable, though the stock editor shows it read-only. The second also applies to the ordinary
-  live editor.
-- A test helper with a default parameter replaces an explicit `undefined` by the default. A case that
-  meant "unknown file system" tested a writable one until the old rule was run against it.
+- Done: cb3f457 and 58efebe, with two older defects found and fixed (PROGRESS, milestone 15).
 - VS Code keeps a closed document in memory for minutes, so deleting the original's file does not
   make it unreadable until the window reloads.
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
@@ -196,3 +189,15 @@ Status: open · Updated: 2026-12-29
   the whole table. Fixed by searching its row; 0.2 s now, 0.27 s in a comparison.
 - Learned: the rendering check failed behind a locked screen on `main` as well. Its page has no focus there,
   and source at the caret needs it. It emulates the focus now, as the comparison check does.
+
+### 16. Step 3: what the stock arrows do
+
+- Stock facts: an item per change in the 35 px strip, 34 px wide, as high as the change on the modified side. A
+  2 px line in `menu.separatorBackground` runs through it at half the width. The button is in the middle, kept
+  inside the visible part, on `editorGutter.itemBackground` with radius 4 px and `editorGutter.itemGlyphForeground`;
+  label padding 1 by 2 px. Items fade in over 0.1 s while the pointer is over the strip and out over 0.7 s.
+- With text selected on the modified side that meets changed characters, one item that always shows takes the
+  place of all others and covers the selected changes only.
+- Design (agent): a revert is pure logic on a `DocumentDiff`: which source ranges of the modified side get which text
+  of the original, for a block, a selection, table rows or cells. The page applies it in one transaction:
+  declared as `tables` when it stays inside tables, so the table guard verifies it. The host checks it as any edit.
