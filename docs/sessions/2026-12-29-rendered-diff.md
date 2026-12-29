@@ -195,6 +195,14 @@ Status: open · Updated: 2026-12-29
   label padding 1 by 2 px. Items fade in over 0.1 s while the pointer is over the strip and out over 0.7 s.
 - With text selected on the modified side that meets changed characters, one item that always shows takes the
   place of all others and covers the selected changes only.
-- Design (agent): a revert is pure logic on a `DocumentDiff`: which source ranges of the modified side get which text
-  of the original, for a block, a selection, table rows or cells. The page applies it in one transaction:
-  declared as `tables` when it stays inside tables, so the table guard verifies it. The host checks it as any edit.
+- Done: `src/shared/diffRevert.ts` with tests: `revertBlock` and `revertSelection` (characters it meets, added
+  lines one by one, a cell without its row; places where characters are gone count at the edge too).
+- Design (agent) of the rest: `src/editor/diff/comparisonActions.ts` draws the items into `.mlrt-diff-actions`, only
+  for blocks in the viewport. Position from `textTop` and `lineBlockAt`, in tables from `ComparisonTables.rowsOf`.
+  With a selection (text, selected cells, or text in a cell) one item that always shows takes the place of the others.
+- Applying: only while the diff belongs to the text on the page (`segments` set), nothing is composed and the
+  document can be edited; a cell being edited is handed in first. One transaction: with `tableEditIntent` of kind
+  `tables` when every edit is inside tables; a block that covers text and a table together has only
+  `allowTableSourceChange`, after the same proof that the diff is current. The host validates it as any edit.
+- To check in the window: block, characters, added row, selected cells, one Undo each, focus back in the
+  modified side, no arrows on a read-only document, `diffEditor.renderGutterMenu` followed.
