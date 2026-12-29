@@ -4,9 +4,10 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
-  side for prose, on branch `live-diff-side-by-side`
-- Next step: pull request of step 1, merge, install; then step 2 on a branch of its own
+- Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
+  by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
+- Next step: merge step 1 (pull request 6) when GitHub is green for its last commit and install it at
+  `origin/main`; then step 2 by the design of checkpoint 12
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -179,4 +180,25 @@ Status: open · Updated: 2026-12-29
 - Results are in PROGRESS, milestone 15. All 17 sections of `scripts/edh-diff-check.mjs` pass.
 - The section `tables:` measures painted colors; `--colors` prints them. Step 2 has to keep it
   passing when characters inside a cell get a layer of their own.
+
+### 12. Design of step 2
+
+- `matchTables` is in `src/shared/tableMatch.ts` with its tests. It pairs columns, then rows.
+- Design (agent): the worker does all of it. After the text diff it parses the tables of both texts,
+  pairs tables by the lines the diff leaves paired around and in them, runs `matchTables`, and compares
+  the characters of each paired cell with the same engine. `DocumentDiff` gets `tables`, each with its
+  lines, column and row pairs, and changed cells with their inner changes in offsets.
+- Inside a paired table the blocks come from its rows and not from the engine, which merges an
+  edited cell with a row inserted after it. Navigation, marks, leveling and later the arrows use
+  blocks, so they follow. The result must still show every line that differs.
+- Colors: row with the line color; in it a changed cell; in that the changed characters through
+  `setCellHighlight` (`src/editor/cellHighlight.ts`), because a cell's DOM must not change. Changed
+  characters have to stand out from their cell as changed words do from their line; the section
+  `tables:` measures it. A column only one side has is colored as a whole.
+- A row that differs only in padding is tinted without a marked cell; extra cells of a ragged row
+  tint the row; a changed alignment marks the header cell of its column.
+- Level rows: a hatched `tr` in the table for a row the other side has, and equal heights for paired
+  rows. CodeMirror cannot put room inside a table, which is one replaced widget. Only
+  `src/editor/table/TableWidget.ts` (twice) and `src/editor/table/tableStructureControls.ts` (once) count
+  `tbody tr` by position; they have to skip such rows.
 

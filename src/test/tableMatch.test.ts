@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { matchTables, TableText } from "../shared/tableMatch";
+
+const table = (header: string, ...body: string[]): TableText => {
+  const cells = (row: string): string[] => row.split("|").map(cell => cell.trim());
+  return { header: cells(header), body: body.map(cells) };
+};
+
+test("an edited cell keeps its row and its column", () => {
+  assert.deepEqual(matchTables(table("Name|Note", "Pears|old orchard", "Plums|dark"), table("Name|Note", "Pears|new orchard", "Plums|dark")),
+    { columns: [[0, 0], [1, 1]], rows: [[0, 0], [1, 1]] });
+});
+
+test("a cell edited beside an added row is an edit and an added row", () => {
+  assert.deepEqual(matchTables(table("Key|Value", "one|first value", "two|second value"),
+    table("Key|Value", "one|first value", "two|second, edited value", "three|third value")).rows, [[0, 0], [1, 1], [null, 2]]);
+  assert.deepEqual(matchTables(table("Key|Value", "one|first value", "two|second value"),
+    table("Key|Value", "one|first value", "three|third value", "two|second, edited value")).rows, [[0, 0], [null, 1], [1, 2]]);
+});
+
+test("a row added in one place and one removed in another stay two changes", () => {
+  assert.deepEqual(matchTables(table("Name|Quantity", "Alpha|1", "Beta|2", "Gamma|3", "Delta|4"),
+    table("Name|Quantity", "Alpha|1", "Beta|2", "Between|2.5", "Gamma|3")).rows, [[0, 0], [1, 1], [null, 2], [2, 3], [3, null]]);
+});
+
+test("a new column leaves every row in place", () => {
+  assert.deepEqual(matchTables(table("Name|Quantity", "North|5", "South|6"), table("Name|Unit|Quantity", "North|kg|5", "South|kg|6")),
+    { columns: [[0, 0], [null, 1], [1, 2]], rows: [[0, 0], [1, 1]] });
+});
+
+test("a renamed column is found by its content, a rewritten one by its name", () => {
+  assert.deepEqual(matchTables(table("Name|Qty", "North|5", "South|6"), table("Name|Quantity", "North|5", "South|6")).columns, [[0, 0], [1, 1]]);
+  assert.deepEqual(matchTables(table("Name|Qty", "North|5", "South|6"), table("Name|Qty", "North|50", "South|60")).columns, [[0, 0], [1, 1]]);
+});
+
+test("a column that moved is gone in one place and new in the other", () => {
+  assert.deepEqual(matchTables(table("A|B|C", "1|2|3", "4|5|6"), table("B|C|A", "2|3|1", "5|6|4")).columns, [[0, null], [1, 0], [2, 1], [null, 2]]);
+});
+
+test("a table with one column pairs an edited row by its text", () => {
+  assert.deepEqual(matchTables(table("Step", "Open the window", "Close it"), table("Step", "Open the windows", "Close it")).rows, [[0, 0], [1, 1]]);
+  assert.deepEqual(matchTables(table("Step", "Open", "Close"), table("Step", "Wait", "Close")).rows, [[0, null], [null, 0], [1, 1]]);
+});
+
+test("equal rows, empty tables and tables without a common column", () => {
+  assert.deepEqual(matchTables(table("A|B", "x|x", "x|x", "x|x"), table("A|B", "x|x", "x|x")).rows, [[0, 0], [1, 1], [2, null]]);
+  assert.deepEqual(matchTables(table("A|B"), table("A|B", "1|2")).rows, [[null, 0]]);
+  assert.deepEqual(matchTables(table("A", "1"), table("Z", "9")), { columns: [[0, null], [null, 0]], rows: [[0, null], [null, 0]] });
+});
+
+test("each row and column of both sides occurs once and in order, whatever the tables hold", () => {
+  let seed = 7;
+  const random = (limit: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % limit; };
+  for (let round = 0; round < 400; round++) {
+    const width = 1 + random(4);
+    const make = (columns: number): TableText => ({ header: Array.from({ length: columns }, () => "abc"[random(3)]),
+      body: Array.from({ length: random(8) }, () => Array.from({ length: random(columns + 1) }, () => ["", "x", "yy", "xyx"][random(4)])) });
+    const original = make(width), modified = make(1 + random(4)), match = matchTables(original, modified);
+    for (const [pairs, counts] of [[match.columns, [original.header.length, modified.header.length]], [match.rows, [original.body.length, modified.body.length]]] as const) {
+      for (const side of [0, 1] as const) {
+        assert.deepEqual(pairs.map(pair => pair[side]).filter(place => place !== null), Array.from({ length: counts[side] }, (_, index) => index));
+      }
+    }
+  }
+});
+
+test("a long table with changes far apart is matched quickly", () => {
+  const body = Array.from({ length: 10_000 }, (_, index) => [`row ${index}`, `${index % 7}`, "same"]);
+  const changed = body.map(row => [...row]);
+  changed.splice(9_000, 1);
+  changed[5_000][1] = "edited";
+  changed.splice(100, 0, ["new", "row", "here"]);
+  const started = performance.now();
+  const { rows } = matchTables({ header: ["A", "B", "C"], body }, { header: ["A", "B", "C"], body: changed });
+  assert.ok(performance.now() - started < 500, `${performance.now() - started} ms`);
+  assert.deepEqual(rows.filter(([old, now]) => old === null || now === null), [[null, 100], [9_000, null]]);
+  assert.ok(rows.some(([old, now]) => old === 5_000 && now === 5_001), "the edited row is one row");
+});
