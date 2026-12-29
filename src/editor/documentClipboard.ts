@@ -67,6 +67,7 @@ import {
   setPendingCutToken,
 } from "./table/tableRangeSelection";
 import { syncTableSelectionOverlay } from "./table/tableSelectionOverlay";
+import { editorOwnsTarget, editorScope } from "./editorScope";
 import {
   OFFICE_RICH_CELL_ALLOWED_ATTR,
   OFFICE_RICH_CELL_ALLOWED_TAGS,
@@ -151,7 +152,7 @@ const documentMenuClosers = new WeakMap<Document, () => void>();
 export function createDocumentSelectionInputHandler(): Extension {
   return EditorView.inputHandler.of((view, _from, _to, text, insert) => {
     const projection = getDocumentSelectionProjection(
-      view.dom.ownerDocument,
+      view.dom,
       view.state.selection.main,
     );
     if (!projection) {
@@ -174,6 +175,7 @@ export function installDocumentClipboard(
   contextActions?: (event: MouseEvent) => readonly DocumentContextAction[],
 ): () => void {
   const doc = root.ownerDocument;
+  const scope = editorScope(view);
   let mixedDragAnchor: number | null = null;
   let mixedDragRange: { anchor: number; head: number } | null = null;
   let mixedDragProjection: DocumentSelectionProjection | null = null;
@@ -207,8 +209,8 @@ export function installDocumentClipboard(
       "text/plain",
       joinCopiedSelections(selected.map((range) => view.state.sliceDoc(range.from, range.to))),
     );
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
     view.dom.classList.remove("mlrt-document-cut-pending");
     const before = view.state.doc;
     if (cut && !view.state.readOnly) {
@@ -270,12 +272,12 @@ export function installDocumentClipboard(
   };
 
   const onCopy = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event)) return;
+    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     // Whatever is copied now replaces the line remembered below.
     copiedLine = null;
     if (
       event.defaultPrevented ||
-      getTableRangeSelection(doc) ||
+      getTableRangeSelection(scope) ||
       findCell(event.target)
     ) {
       return;
@@ -284,7 +286,7 @@ export function installDocumentClipboard(
       return;
     }
     const projection = getDocumentSelectionProjection(
-      doc,
+      scope,
       view.state.selection.main,
     );
     const range = atomicDocumentSelection(view);
@@ -304,8 +306,8 @@ export function installDocumentClipboard(
         )
       : documentRepresentations(view, range!.from, range!.to, mode);
     writeDocumentTransfer(event.clipboardData, representations);
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
     view.dom.classList.remove("mlrt-document-cut-pending");
     const message = requestedMode
       ? `Copied as ${capitalize(requestedMode)}.`
@@ -314,7 +316,7 @@ export function installDocumentClipboard(
   };
 
   const onCut = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event)) return;
+    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     // Whatever is copied now replaces the line remembered below.
     copiedLine = null;
     if (view.state.readOnly) {
@@ -324,7 +326,7 @@ export function installDocumentClipboard(
     }
     if (
       event.defaultPrevented ||
-      getTableRangeSelection(doc) ||
+      getTableRangeSelection(scope) ||
       findCell(event.target)
     ) {
       return;
@@ -333,7 +335,7 @@ export function installDocumentClipboard(
       return;
     }
     const projection = getDocumentSelectionProjection(
-      doc,
+      scope,
       view.state.selection.main,
     );
     const range = atomicDocumentSelection(view);
@@ -369,7 +371,7 @@ export function installDocumentClipboard(
           );
     writeDocumentTransfer(event.clipboardData, representations);
     setPendingClipboardCut(
-      doc,
+      scope,
       projection
         ? {
             kind: "composite",
@@ -396,10 +398,10 @@ export function installDocumentClipboard(
   };
 
   const onPaste = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event)) return;
+    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     if (
       event.defaultPrevented ||
-      getTableRangeSelection(doc) ||
+      getTableRangeSelection(scope) ||
       findCell(event.target) ||
       !event.clipboardData
     ) {
@@ -440,9 +442,10 @@ export function installDocumentClipboard(
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && getPendingClipboardCut(doc)) {
-      clearPendingClipboardCut(doc);
-      setPendingCutToken(doc, undefined);
+    if (!editorOwnsTarget(scope, event.target)) return;
+    if (event.key === "Escape" && getPendingClipboardCut(scope)) {
+      clearPendingClipboardCut(scope);
+      setPendingCutToken(scope, undefined);
       view.dom.classList.remove("mlrt-document-cut-pending");
       announce(doc, "Pending move cancelled.");
       return;
@@ -464,7 +467,7 @@ export function installDocumentClipboard(
       }
       const selected = view.state.selection.main;
       const behavior = event.key === "Backspace" ? "clear" : "clear-first";
-      const projection = getDocumentSelectionProjection(doc, selected);
+      const projection = getDocumentSelectionProjection(scope, selected);
       if (projection) {
         event.preventDefault();
         event.stopPropagation();
@@ -577,7 +580,7 @@ export function installDocumentClipboard(
       // Own the gesture from here: it is a document selection that begins at
       // the text edge of the row under the pointer. Shift extends the
       // selection that already exists.
-      clearTableRangeSelection(doc);
+      clearTableRangeSelection(scope);
       beginMixedDrag(event.shiftKey ? view.state.selection.main.anchor : rowStartPosition(anchor), event.pointerId);
       mixedDragActive = true;
       try {
@@ -611,7 +614,7 @@ export function installDocumentClipboard(
     mixedDragGeneration += 1;
     mixedDragDocument = view.state.doc;
     root.classList.add("mlrt-document-drag-pending");
-    clearDocumentSelectionProjection(doc);
+    clearDocumentSelectionProjection(scope);
     doc.addEventListener("pointermove", onMixedPointerMove, true);
     doc.addEventListener("pointerup", onMixedPointerUp, true);
     doc.addEventListener("pointercancel", onMixedPointerUp, true);
@@ -641,7 +644,7 @@ export function installDocumentClipboard(
     // Pointerdown on a checkbox preserves its previous editing selection. Once
     // that gesture becomes a drag, use the established source/table projection
     // owner for the entire gesture, including its initial prose-only portion.
-    clearTableRangeSelection(doc);
+    clearTableRangeSelection(scope);
     beginMixedDrag(detail.anchor, pointer.pointerId);
     mixedDragActive = true;
     try {
@@ -674,11 +677,11 @@ export function installDocumentClipboard(
       // Host updates can replace the document while a pointer is down. The
       // stored anchor and table spans belong to the old Text snapshot.
       finishMixedDrag(false, mixedDragGeneration);
-      clearDocumentSelectionProjection(doc);
+      clearDocumentSelectionProjection(scope);
       return;
     }
     const target = documentSelectionTargetAtPoint(
-      doc,
+      view,
       event.clientX,
       event.clientY,
     );
@@ -790,7 +793,7 @@ export function installDocumentClipboard(
   ): void => {
     const currentRange = view.state.selection.main;
     const currentProjection = getDocumentSelectionProjection(
-      doc,
+      scope,
       currentRange,
     );
     const rangeChanged =
@@ -802,12 +805,12 @@ export function installDocumentClipboard(
     mixedDragRange = range;
     mixedDragProjection = projection;
     if (projection) {
-      setDocumentSelectionProjection(doc, projection);
+      setDocumentSelectionProjection(scope, projection);
     } else {
       // Once a drag returns to prose on its original side it is an ordinary
       // linear selection again. Keeping an empty projection would make
       // delete/cut trim newlines differently from what copy displays.
-      clearDocumentSelectionProjection(doc);
+      clearDocumentSelectionProjection(scope);
     }
     if (!rangeChanged && !projectionChanged) {
       return;
@@ -892,7 +895,7 @@ export function installDocumentClipboard(
       view.dom.ownerDocument === doc &&
       view.state.doc !== documentSnapshot
     ) {
-      clearDocumentSelectionProjection(doc);
+      clearDocumentSelectionProjection(scope);
       return;
     }
     if (
@@ -914,7 +917,7 @@ export function installDocumentClipboard(
       ? { ...projection, ...clampedRange }
       : null;
     if (clampedProjection) {
-      setDocumentSelectionProjection(doc, clampedProjection);
+      setDocumentSelectionProjection(scope, clampedProjection);
     }
     view.dispatch({
       selection: EditorSelection.range(
@@ -1079,11 +1082,11 @@ export function syncDocumentRangeSelection(
   hydrateNewWrappersOnly = false,
 ): void {
   const editorRange = view.state.selection.main;
-  if (!editorRange.empty && getTableRangeSelection(view.dom.ownerDocument)) {
-    clearTableRangeSelection(view.dom.ownerDocument);
+  if (!editorRange.empty && getTableRangeSelection(view.dom)) {
+    clearTableRangeSelection(view.dom);
   }
   const projection = getDocumentSelectionProjection(
-    view.dom.ownerDocument,
+    view.dom,
     editorRange,
   );
   const range = editorRange;
@@ -1091,7 +1094,7 @@ export function syncDocumentRangeSelection(
   if (
     hydrateNewWrappersOnly &&
     range.empty &&
-    !view.dom.ownerDocument.querySelector(".mlrt-document-range-selected")
+    !view.dom.querySelector(".mlrt-document-range-selected")
   ) {
     return;
   }
@@ -1247,16 +1250,16 @@ function regionsForProseToCell(
  * point through hidden source lines (which can jump to 0/doc.length).
  */
 function documentSelectionTargetAtPoint(
-  doc: Document,
+  view: EditorView,
   clientX: number,
   clientY: number,
 ): { cell: HTMLElement; rowSelection: boolean } | null {
-  const direct = findCell(doc.elementFromPoint(clientX, clientY));
-  if (direct) {
+  const direct = findCell(view.dom.ownerDocument.elementFromPoint(clientX, clientY));
+  if (direct && view.dom.contains(direct)) {
     return { cell: direct, rowSelection: false };
   }
   const wrapper = Array.from(
-    doc.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
+    view.dom.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
   ).find((candidate) => {
     const rect =
       candidate.querySelector<HTMLElement>(".mlrt-table")
@@ -1597,7 +1600,7 @@ function applyCompositeSelectionDelete(
     if (edits.length === 0) return;
     const changes = view.state.changes(edits);
     const anchor = changes.mapPos(projection.anchor, -1), head = changes.mapPos(projection.head, 1);
-    setDocumentSelectionProjection(view.dom.ownerDocument, { anchor, head,
+    setDocumentSelectionProjection(view.dom, { anchor, head,
       tableRegions: projection.tableRegions.map(region => ({ ...region, tableFrom: changes.mapPos(region.tableFrom, -1) })) });
     view.dispatch({ changes, selection: EditorSelection.range(anchor, head),
       annotations: [allowTableSourceChange.of(true), documentSelectionProjectionTransaction.of(true)], userEvent: "delete.selection" });
@@ -1610,7 +1613,7 @@ function applyCompositeSelectionDelete(
   }
   const changeSet = view.state.changes(changes);
   const selectionFrom = Math.min(projection.anchor, projection.head);
-  clearDocumentSelectionProjection(view.dom.ownerDocument);
+  clearDocumentSelectionProjection(view.dom);
   view.dispatch({
     changes: changeSet,
     selection: EditorSelection.cursor(changeSet.mapPos(selectionFrom, -1), 1),
@@ -2241,8 +2244,9 @@ function applyDocumentPaste(
   data: ClipboardReadData,
 ): boolean {
   const doc = view.dom.ownerDocument;
+  const scope = editorScope(view);
   const projection = getDocumentSelectionProjection(
-    doc,
+    scope,
     view.state.selection.main,
   );
   const range = atomicDocumentSelection(view) ?? view.state.selection.main;
@@ -2250,7 +2254,7 @@ function applyDocumentPaste(
   const documentPayload =
     privatePayload?.kind === "document" ? privatePayload : null;
   const gridPayload = privatePayload?.kind === "grid" ? privatePayload : null;
-  const pending = getPendingClipboardCut(doc);
+  const pending = getPendingClipboardCut(scope);
   const completesDocumentMove = Boolean(
     pending?.kind === "document" &&
       documentPayload?.cutToken === pending.token &&
@@ -2292,8 +2296,8 @@ function applyDocumentPaste(
       announce(doc, "Paste cancelled because the mixed selection changed.");
       return false;
     }
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
     view.dom.classList.remove("mlrt-document-cut-pending");
     return true;
   }
@@ -2316,7 +2320,7 @@ function applyDocumentPaste(
           : "Move cancelled because the cut source changed.",
       );
       if (outcome === "source-changed") {
-        clearPendingClipboardCut(doc);
+        clearPendingClipboardCut(scope);
         view.dom.classList.remove("mlrt-document-cut-pending");
       }
       return false;
@@ -2328,7 +2332,7 @@ function applyDocumentPaste(
   ) {
     if (view.state.doc.sliceString(pending.from, pending.to) !== pending.markdown) {
       announce(doc, "Move cancelled because the cut source changed.");
-      clearPendingClipboardCut(doc);
+      clearPendingClipboardCut(scope);
       view.dom.classList.remove("mlrt-document-cut-pending");
       return false;
     }
@@ -2378,8 +2382,8 @@ function applyDocumentPaste(
           : "Move cancelled because the cut source changed.",
       );
       if (outcome === "source-changed") {
-        clearPendingClipboardCut(doc);
-        setPendingCutToken(doc, undefined);
+        clearPendingClipboardCut(scope);
+        setPendingCutToken(scope, undefined);
       }
       return false;
     }
@@ -2395,8 +2399,8 @@ function applyDocumentPaste(
       scrollIntoView: true,
     });
   }
-  clearPendingClipboardCut(doc);
-  setPendingCutToken(doc, undefined);
+  clearPendingClipboardCut(scope);
+  setPendingCutToken(scope, undefined);
   view.dom.classList.remove("mlrt-document-cut-pending");
   return true;
 }
@@ -2446,7 +2450,7 @@ function dispatchCompositeSelectionReplacement(
   }
   const changes = view.state.changes(edits);
   const cursor = changes.mapPos(insertionEdit.from, -1) + insertionOffset;
-  clearDocumentSelectionProjection(view.dom.ownerDocument);
+  clearDocumentSelectionProjection(view.dom);
   view.dispatch({
     changes,
     selection: EditorSelection.cursor(cursor, 1),
@@ -2676,7 +2680,7 @@ function insertDefaultTable(view: EditorView, requestedPosition: number): void {
   const prefix = before.length === 0 || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
   const suffix = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
   const tableFrom = position + prefix.length;
-  clearTableRangeSelection(view.dom.ownerDocument);
+  clearTableRangeSelection(view.dom);
   view.dispatch({ changes: { from: position, insert: `${prefix}|  |  |\n| --- | --- |\n|  |  |${suffix}` },
     selection: EditorSelection.cursor(position), annotations: allowTableSourceChange.of(true), userEvent: "input.table" });
   const cell = view.dom.querySelector<HTMLElement>(`.mlrt-table-cell[data-table-from="${tableFrom}"][data-row-kind="header"][data-column="0"]`);
@@ -2833,8 +2837,9 @@ async function copyDocumentThroughMenu(
   view: EditorView,
   mode: ClipboardCopyMode,
 ): Promise<void> {
+  const scope = editorScope(view);
   const projection = getDocumentSelectionProjection(
-    doc,
+    scope,
     view.state.selection.main,
   );
   const range = atomicDocumentSelection(view);
@@ -2865,8 +2870,8 @@ async function copyDocumentThroughMenu(
 
   try {
     await writeDocumentAsyncClipboard(representations);
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
     view.dom.classList.remove("mlrt-document-cut-pending");
     announce(doc, `Copied as ${capitalize(mode)}.`);
   } catch {

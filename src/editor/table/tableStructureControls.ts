@@ -20,6 +20,7 @@ import { refuseTableEdit } from "./tableSourceWrite";
 import { getTableRangeSelection, selectTableColumn, selectTableRow, selectionCells, selectionRectangle, toggleTableSelection } from "./tableRangeSelection";
 import { deleteTableSelection } from "./tableDeletion";
 import { applyTableMutation } from "./tableMutation";
+import { tableEditorScope } from "../editorScope";
 import { tableStructureSelection } from "../../shared/tableDeletion";
 import { inspectTableCellSet, rectangleCells, selectedCellsBounds } from "../../shared/tableSelectionSet";
 
@@ -110,6 +111,7 @@ export function bindTableStructureControls(
 ): () => void {
   const { wrapper, view, tableScroll, tableElement } = options;
   const doc = wrapper.ownerDocument;
+  const scope = tableEditorScope(wrapper);
 
   const layer = doc.createElement("div");
   layer.className = "mlrt-table-controls-layer";
@@ -154,7 +156,7 @@ export function bindTableStructureControls(
 
   const deletionEntry = (kind: "rows" | "columns", index: number): StructureMenuEntry => {
     const current = currentTable();
-    const selection = getTableRangeSelection(doc);
+    const selection = getTableRangeSelection(scope);
     let rectangle = tableStructureSelection(current, kind, index,
       selection?.wrapper === wrapper ? { rectangle: selectionRectangle(selection), kind: selection.kind } : undefined);
     let cells = rectangleCells(rectangle);

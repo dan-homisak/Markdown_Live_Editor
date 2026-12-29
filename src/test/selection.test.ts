@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EditorScope } from "../editor/editorScope";
 import {
   documentSelectionProjectionsEqual,
   cellRectangle,
@@ -84,7 +85,7 @@ assert.deepEqual(
 // A mixed projection is tied to one exact linear range. Region input and
 // returned snapshots are defensively copied and normalized so later pointer
 // updates cannot mutate stored geometry by alias.
-const documentOne = {} as Document;
+const documentOne = {} as EditorScope;
 const inputRegions: DocumentTableSelectionRegion[] = [
   { tableFrom: 40, top: 3, bottom: 1, left: 4, right: 2 },
   { tableFrom: 90, top: 0, bottom: 2, left: 0, right: 1 },
@@ -167,7 +168,7 @@ assert.equal(
   null,
 );
 
-const documentTwo = {} as Document;
+const documentTwo = {} as EditorScope;
 setDocumentSelectionProjection(documentTwo, {
   anchor: 1,
   head: 2,

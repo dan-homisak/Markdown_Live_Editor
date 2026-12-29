@@ -7,6 +7,7 @@ import { applyTableMutation } from "./tableMutation";
 import { planTableCellSetDeletion, SelectedTableCell } from "../../shared/tableSelectionSet";
 import { findTableWidgetById, getTableWidgetId, getTableWidgetTable } from "./tableWidgetState";
 import { refuseTableEdit } from "./tableSourceWrite";
+import { editorScope } from "../editorScope";
 
 /**
  * Clears or removes a selection in the table rendered by `wrapper`. The table
@@ -28,13 +29,13 @@ export function deleteTableSelection(
     return;
   }
   const tableId = getTableWidgetId(wrapper);
-  const doc = view.dom.ownerDocument;
+  const scope = editorScope(view);
   const plan = cells ? planTableCellSetDeletion(table, cells, behavior) : planTableDeletion(table, rectangle, kind, behavior);
   // A rebuilt widget must not inherit a selection that referred to removed cells.
-  if (plan.removed) clearTableRangeSelection(doc);
+  if (plan.removed) clearTableRangeSelection(scope);
   const restore = (): void => {
     if (plan.removed && plan.wholeTable) {
-      clearTableRangeSelection(doc);
+      clearTableRangeSelection(scope);
       view.focus();
       return;
     }

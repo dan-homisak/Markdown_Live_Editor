@@ -127,7 +127,8 @@ assert.equal(isMarkdownLinkModifier({ ...modifier, ctrlKey: true, getModifierSta
   const ownerDocument = { activeElement: new Surface("table"),
     addEventListener: (_name: string, listener: (event: unknown) => void) => { focusListener = listener; },
     removeEventListener: () => { focusListener = null; } };
-  const view = { dom: { ownerDocument }, contentDOM: { contains: (target: unknown) => target === source } };
+  const otherEditorsTable = new Surface("table");
+  const view = { dom: { ownerDocument, contains: (target: unknown) => target !== otherEditorsTable }, contentDOM: { contains: (target: unknown) => target === source } };
   const instanceModule = { exports: {} };
   vm.runInNewContext(fs.readFileSync(entry, "utf8"), { module: instanceModule, exports: instanceModule.exports,
     Element: Surface, require: (name: string) => name === "@codemirror/view"
@@ -138,7 +139,9 @@ assert.equal(isMarkdownLinkModifier({ ...modifier, ctrlKey: true, getModifierSta
   const reconfigured = new Client(view);
   assert.equal(reconfigured.sourceOwnsContext, false, "palette focus must not reset retained table ownership on reconfigure");
   (focusListener as unknown as (event: unknown) => void)({ target: source });
-  assert.equal(reconfigured.sourceOwnsContext, true); reconfigured.destroy();
+  assert.equal(reconfigured.sourceOwnsContext, true);
+  (focusListener as unknown as (event: unknown) => void)({ target: otherEditorsTable });
+  assert.equal(reconfigured.sourceOwnsContext, true, "a table focused in the other side of a comparison"); reconfigured.destroy();
   const sourceReconfigured = new Client(view); assert.equal(sourceReconfigured.sourceOwnsContext, true); sourceReconfigured.destroy();
 
   const clientExports = instanceModule.exports as typeof import("../editor/markdown/markdownLinks");

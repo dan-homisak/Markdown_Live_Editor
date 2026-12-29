@@ -330,10 +330,10 @@ try {
         EditorView.updateListener.of((update) => {
           if (
             update.docChanged &&
-            getPendingClipboardCut(update.view.dom.ownerDocument)
+            getPendingClipboardCut(update.view.dom)
           ) {
-            clearPendingClipboardCut(update.view.dom.ownerDocument);
-            setPendingCutToken(update.view.dom.ownerDocument, undefined);
+            clearPendingClipboardCut(update.view.dom);
+            setPendingCutToken(update.view.dom, undefined);
             update.view.dom.classList.remove("mlrt-document-cut-pending");
           }
           const projectionAuthoredSelection = update.transactions.some(
@@ -350,7 +350,7 @@ try {
             (update.docChanged && !taskPreservesProjection) ||
             (update.selectionSet && !projectionAuthoredSelection)
           ) {
-            clearDocumentSelectionProjection(update.view.dom.ownerDocument);
+            clearDocumentSelectionProjection(update.view.dom);
           }
           if (
             update.selectionSet ||

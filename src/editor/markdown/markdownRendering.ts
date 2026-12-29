@@ -1,4 +1,5 @@
 import { markdown } from "@codemirror/lang-markdown";
+import { focusedElementIn } from "../editorScope";
 import { syntaxTreeAvailable } from "@codemirror/language";
 import { Annotation, Compartment, EditorSelection, EditorState, Extension, Facet, Prec, Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
@@ -100,11 +101,11 @@ function canAct(view: EditorView): boolean {
 
 function taskAtContext(view: EditorView): MarkdownTaskMarker | null {
   const selection = view.state.selection;
-  const projection = getDocumentSelectionProjection(view.dom.ownerDocument, selection.main);
+  const projection = getDocumentSelectionProjection(view.dom, selection.main);
   if (selection.ranges.length !== 1 || !selection.main.empty ||
       (projection && projection.anchor !== projection.head)) return null;
   // A source caret parked by a table editor is not an intentional prose context.
-  if (view.dom.ownerDocument.activeElement?.closest(".mlrt-table-cell") ||
+  if (focusedElementIn(view)?.closest(".mlrt-table-cell") ||
       view.plugin(markerPlugin)?.lastEditingOwner === "table") return null;
   const focused = view.plugin(markerPlugin)?.focusedFrom;
   if (!syntaxTreeAvailable(view.state, focused ?? selection.main.head)) return null;
@@ -126,7 +127,7 @@ export function canToggleMarkdownTask(view: EditorView): boolean {
 export function markdownTaskContextActions(view: EditorView, event: MouseEvent): readonly { label: string; run: () => void }[] {
   if (!canAct(view) || view.state.selection.ranges.length !== 1 || !view.state.selection.main.empty ||
       (event.target instanceof Element && event.target.closest(".mlrt-table-widget"))) return [];
-  const projection = getDocumentSelectionProjection(view.dom.ownerDocument);
+  const projection = getDocumentSelectionProjection(view.dom);
   if (projection && (projection.anchor !== projection.head || projection.tableRegions.length > 0)) return [];
   const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
   if (position === null || !syntaxTreeAvailable(view.state, position) ||
@@ -149,7 +150,7 @@ function toggleAt(view: EditorView, from: number): boolean {
   if (!canAct(view)) return false;
   const edit = planTaskToggle(view.state.doc, syntaxTree(view.state), from, getParsedTables(view.state.doc));
   if (!edit) return false;
-  const projection = getDocumentSelectionProjection(view.dom.ownerDocument, view.state.selection.main);
+  const projection = getDocumentSelectionProjection(view.dom, view.state.selection.main);
   view.dispatch({
     changes: edit,
     selection: view.state.selection,
@@ -473,7 +474,7 @@ class MarkerView {
     if (view.state.facet(optionsFacet).screenReaderOptimized) return true;
     const selection = view.state.selection;
     const reveal = marker.kind === "task" ? { from: marker.itemFrom, to: marker.to } : marker;
-    const projected = getDocumentSelectionProjection(view.dom.ownerDocument, selection.main);
+    const projected = getDocumentSelectionProjection(view.dom, selection.main);
     if (projected && projected.anchor !== projected.head &&
         Math.min(projected.anchor, projected.head) < marker.to && Math.max(projected.anchor, projected.head) > marker.from) return true;
     for (const range of selection.ranges) {
@@ -499,7 +500,7 @@ class MarkerView {
 
   refresh(): void {
     if (this.destroyed) return;
-    const projected = getDocumentSelectionProjection(this.view.dom.ownerDocument, this.view.state.selection.main);
+    const projected = getDocumentSelectionProjection(this.view.dom, this.view.state.selection.main);
     this.view.dispatch({ effects: markerContextEffect.of({ focused: this.view.hasFocus, focusedFrom: this.focusedFrom,
       windows: this.readyWindows(), failed: this.failed,
       disabled: !canAct(this.view), projected: projected && projected.anchor !== projected.head
