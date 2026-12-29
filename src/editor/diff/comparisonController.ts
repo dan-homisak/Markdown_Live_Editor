@@ -1,36 +1,61 @@
-import { EditorSelection, StateField } from "@codemirror/state";
-import { EditorView, ViewUpdate } from "@codemirror/view";
+import { ChangeDesc, EditorSelection, Extension, StateField } from "@codemirror/state";
+import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
-import { alignedLines, DocumentDiff } from "../../shared/diffModel";
-import { alignSides, changedOriginalLine, measuredLines, sameFillers, toFillers } from "./alignment";
+import { alignedLines } from "../../shared/diffModel";
+import { comparisonSegments, counterpart, editorLines, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers } from "./alignment";
 import { ComparisonSide, ComparisonValue, Filler, setComparisonDiff, setComparisonFillers } from "./comparisonField";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
 import { syncTableRowColors } from "./tableRowColors";
 
-interface Side { view: EditorView; field: StateField<ComparisonValue> }
+interface Side {
+  view: EditorView;
+  field: StateField<ComparisonValue>;
+  /** What was on screen since the last change of size or font, in offsets and in order. */
+  measured: LineSpan[];
+  /** What those heights depend on. */
+  metrics: string;
+}
 
-/** Measuring a filler can move a line by a rounding step. It must not go back and forth for ever. */
-const MAXIMUM_ALIGNMENTS_IN_A_ROW = 12;
+/** A guard for a layout that never settles. Measured heights do not depend on fillers, so it should not be needed. */
+const MAXIMUM_ALIGNMENTS_IN_A_ROW = 20;
+
+const measureKey = {};
+
+/**
+ * Reports what an editor has on screen each time it has measured it. A plugin asks within the
+ * editor's own round of measuring, so the answer comes before that frame is painted.
+ */
+export function comparisonMeasuring(measured: (view: EditorView) => void): Extension {
+  const request = (view: EditorView): void => view.requestMeasure({ key: measureKey, read: () => null, write: () => measured(view) });
+  return ViewPlugin.fromClass(class {
+    constructor(view: EditorView) { request(view); }
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged || update.geometryChanged) request(update.view);
+    }
+  });
+}
 
 /** Keeps the two editors of a comparison level, colored and scrolled together. */
 export class ComparisonController {
   private readonly sides: Record<ComparisonSide, Side>;
-  /** The diff on show and the pairs of lines it puts level; null while the text is newer than it. */
-  private shown: { diff: DocumentDiff; pairs: [number, number][] } | null = null;
+  /** The stretches the diff on show puts level; null while the text is newer than it. */
+  private segments: readonly Segment[] | null = null;
   private waiting: ComparisonState | null = null;
   private latest: ComparisonState | null = null;
   private alignmentQueued = false;
   private alignmentsInARow = 0;
   /** Where the last command went, as long as the caret is still where it was put. */
   private visited: { index: number; head: number } | null = null;
+  /** The side whose position the other one follows: the one last scrolled or worked in. */
+  private leader: ComparisonSide = "modified";
   private readonly scrolledTo = new Map<EditorView, number>();
   private readonly viewport: HTMLElement;
   private readonly marks: Record<ComparisonSide, HTMLElement>;
 
-  public constructor(private readonly panes: ComparisonPanes, original: Side, modified: Side,
+  public constructor(private readonly panes: ComparisonPanes, original: Pick<Side, "view" | "field">, modified: Pick<Side, "view" | "field">,
     private readonly setOriginalText: (text: string) => void) {
-    this.sides = { original, modified };
+    this.sides = { original: { ...original, measured: [], metrics: "" }, modified: { ...modified, measured: [], metrics: "" } };
     const child = (className: string): HTMLElement => {
       const element = panes.overview.ownerDocument.createElement("div");
       element.className = className;
@@ -39,8 +64,10 @@ export class ComparisonController {
     };
     this.marks = { original: child("mlrt-diff-marks mlrt-diff-marks-original"), modified: child("mlrt-diff-marks mlrt-diff-marks-modified") };
     this.viewport = child("mlrt-diff-viewport");
-    for (const { view } of [original, modified]) {
-      view.scrollDOM.addEventListener("scroll", () => this.followScroll(view), { passive: true });
+    for (const name of ["original", "modified"] as const) {
+      const { view } = this.sides[name], lead = (): void => { this.leader = name; };
+      view.scrollDOM.addEventListener("scroll", () => this.scrolled(name), { passive: true });
+      for (const event of ["pointerdown", "keydown", "focusin"]) panes[name].addEventListener(event, lead, { capture: true, passive: true });
     }
     panes.root.addEventListener("wheel", event => this.scrollBoth(event), { passive: false });
     panes.overview.addEventListener("pointerdown", event => this.dragViewport(event));
@@ -48,7 +75,7 @@ export class ComparisonController {
       this.alignmentsInARow = 0;
       original.view.requestMeasure();
       modified.view.requestMeasure();
-      this.queueAlignment();
+      this.paintOverview();
     });
   }
 
@@ -68,14 +95,24 @@ export class ComparisonController {
   /** Called with every update of either editor. */
   public update(side: ComparisonSide, update: ViewUpdate): void {
     if (update.docChanged) {
-      this.shown = null;
+      this.segments = null;
       this.visited = null;
+      this.sides[side].measured = mapSpans(this.sides[side].measured, update.changes);
       if (this.waiting) queueMicrotask(() => this.showWaiting());
     }
     if (update.selectionSet && side === "modified" && this.visited?.head !== update.state.selection.main.head) this.visited = null;
-    if (update.docChanged || update.selectionSet || update.focusChanged) this.alignmentsInARow = 0;
     if (update.docChanged || update.viewportChanged || update.geometryChanged) syncTableRowColors(update.view, this.sides[side].field);
-    if (update.geometryChanged || update.docChanged) this.queueAlignment();
+  }
+
+  /** Called when an editor knows the heights of what it has on screen. */
+  public measured(view: EditorView): void {
+    const side = Object.values(this.sides).find(candidate => candidate.view === view);
+    if (!side) return;
+    const metrics = `${view.contentDOM.clientWidth} ${view.defaultLineHeight} ${view.defaultCharacterWidth}`;
+    if (metrics !== side.metrics) side.measured = [];
+    side.metrics = metrics;
+    side.measured = addSpan(side.measured, view.viewport);
+    this.queueAlignment();
   }
 
   public run(command: ComparisonCommandMessage["command"]): void {
@@ -93,6 +130,7 @@ export class ComparisonController {
   }
 
   private goTo(index: number): void {
+    this.leader = "modified";
     const { view, field } = this.sides.modified, block = view.state.field(field).blocks[index];
     view.dispatch({
       selection: EditorSelection.cursor(block.from),
@@ -111,8 +149,8 @@ export class ComparisonController {
     const effects = setComparisonDiff.of({ diff: waiting.diff, indicators: waiting.options.indicators });
     original.view.dispatch({ effects });
     modified.view.dispatch({ effects });
-    this.shown = { diff: waiting.diff, pairs: alignedLines(original.view.state.doc.toString(), text, waiting.diff) };
-    this.alignmentsInARow = 0;
+    this.segments = comparisonSegments(alignedLines(original.view.state.doc.toString(), text, waiting.diff),
+      [original.view.state.doc.lines + 1, modified.view.state.doc.lines + 1], waiting.diff.blocks);
     syncTableRowColors(original.view, original.field);
     syncTableRowColors(modified.view, modified.field);
     this.align();
@@ -129,39 +167,72 @@ export class ComparisonController {
   }
 
   private align(): void {
-    const { original, modified } = this.sides, { shown } = this;
-    if (!shown) return;
-    if (this.alignmentsInARow < MAXIMUM_ALIGNMENTS_IN_A_ROW) {
-      const fillers = (side: Side): readonly Filler[] => side.view.state.field(side.field).fillers;
-      const spaces = alignSides(shown.pairs, [original.view.state.doc.lines + 1, modified.view.state.doc.lines + 1],
-        changedOriginalLine(shown.diff.blocks), measuredLines(original.view, fillers(original)), measuredLines(modified.view, fillers(modified)));
-      let moved = false;
-      for (const [side, space] of [[original, spaces.original], [modified, spaces.modified]] as const) {
-        const next = toFillers(side.view, space);
-        if (sameFillers(next, fillers(side))) continue;
-        side.view.dispatch({ effects: setComparisonFillers.of(next) });
-        moved = true;
-      }
-      this.alignmentsInARow = moved ? this.alignmentsInARow + 1 : 0;
+    const { original, modified } = this.sides, { segments } = this;
+    if (!segments) return;
+    const spaces = levelSides(segments, this.lines("original"), this.lines("modified"));
+    const next = { original: toFillers(original.view, spaces.original), modified: toFillers(modified.view, spaces.modified) };
+    const changed = (["original", "modified"] as const).filter(name => !sameFillers(next[name], this.fillers(name)));
+    if (changed.length === 0) this.alignmentsInARow = 0;
+    else if (++this.alignmentsInARow <= MAXIMUM_ALIGNMENTS_IN_A_ROW) {
+      // What is being read stays where it is when room is made above it.
+      const place = this.topLine(this.leader);
+      for (const name of changed) this.sides[name].view.dispatch({ effects: setComparisonFillers.of(next[name]) });
+      const { view } = this.sides[this.leader];
+      if (changed.includes(this.leader)) this.setScroll(this.leader, textTop(view, this.fillers(this.leader), place.line) + place.offset);
     }
-    this.followScroll(modified.view, true);
+    this.follow();
     this.paintOverview();
   }
 
-  private followScroll(source: EditorView, force = false): void {
-    const { scrollTop } = source.scrollDOM;
-    // Setting a position reports a scroll as well. That one has nothing to pass on.
-    if (!force && this.scrolledTo.get(source) === scrollTop) return;
-    this.scrollTo(scrollTop, source);
+  private fillers(name: ComparisonSide): readonly Filler[] {
+    const { view, field } = this.sides[name];
+    return view.state.field(field).fillers;
   }
 
-  private scrollTo(top: number, source?: EditorView): void {
-    for (const { view } of Object.values(this.sides)) {
-      const scroller = view.scrollDOM;
-      if (view !== source && scroller.scrollTop !== top) scroller.scrollTop = top;
-      this.scrolledTo.set(view, scroller.scrollTop);
+  private lines(name: ComparisonSide): ReturnType<typeof editorLines> {
+    const { view, measured } = this.sides[name];
+    return editorLines(view, this.fillers(name), measured);
+  }
+
+  /** The last line that starts at or above the top of the pane, and how far above. */
+  private topLine(name: ComparisonSide): { line: number; offset: number } {
+    const { view } = this.sides[name], top = view.scrollDOM.scrollTop, fillers = this.fillers(name);
+    let line = view.state.doc.lineAt(view.lineBlockAtHeight(top).from).number;
+    if (line > 1 && textTop(view, fillers, line) > top) line = view.state.doc.lineAt(view.lineBlockAt(view.state.doc.line(line).from - 1).from).number;
+    return { line, offset: top - textTop(view, fillers, line) };
+  }
+
+  /** Puts the other side level with the leader. The heights far above may differ, so the position is found by line. */
+  private follow(): void {
+    const follower = this.leader === "modified" ? "original" : "modified";
+    const { view } = this.sides[this.leader], { segments } = this, top = view.scrollDOM.scrollTop;
+    let target = top;
+    if (segments) {
+      const place = counterpart(segments, this.leader, this.topLine(this.leader).line);
+      target = textTop(this.sides[follower].view, this.fillers(follower), place.other) + top - textTop(view, this.fillers(this.leader), place.line);
     }
+    this.setScroll(follower, target);
     this.paintViewport();
+  }
+
+  private setScroll(name: ComparisonSide, top: number): void {
+    const { view } = this.sides[name];
+    if (Math.abs(view.scrollDOM.scrollTop - top) > 0.05) view.scrollDOM.scrollTop = top;
+    this.scrolledTo.set(view, view.scrollDOM.scrollTop);
+  }
+
+  private scrolled(name: ComparisonSide): void {
+    const { view } = this.sides[name];
+    // Setting a position reports a scroll as well. That one has nothing to pass on.
+    if (this.scrolledTo.get(view) === view.scrollDOM.scrollTop) return;
+    this.scrolledTo.set(view, view.scrollDOM.scrollTop);
+    this.follow();
+  }
+
+  private scrollTo(top: number): void {
+    this.leader = "modified";
+    this.setScroll("modified", top);
+    this.follow();
   }
 
   /** Both sides move in the same frame. Following scroll events alone, one would trail the other. */
@@ -182,14 +253,22 @@ export class ComparisonController {
     if (top !== scrollDOM.scrollTop) this.scrollTo(top);
   }
 
+  /** Marks both sides by the heights of the modified one, so that a change is one row of the ruler. */
   private paintOverview(): void {
-    const { overview } = this.panes, height = overview.clientHeight;
+    const { overview } = this.panes, height = overview.clientHeight, { modified } = this.sides;
+    const scale = height / Math.max(1, modified.view.scrollDOM.scrollHeight);
+    const spans: Record<ComparisonSide, { top: number; bottom: number }[]> = { original: [], modified: [] };
+    const lines = { original: this.lines("original"), modified: this.lines("modified") };
+    for (const segment of this.segments ?? []) {
+      if (!segment.changed) continue;
+      const top = textTop(modified.view, this.fillers("modified"), segment.modified.from);
+      for (const name of ["original", "modified"] as const) {
+        const { from, to } = segment[name];
+        if (from < to) spans[name].push({ top, bottom: top + lines[name].top(to) - lines[name].top(from) });
+      }
+    }
     for (const name of ["original", "modified"] as const) {
-      const { view, field } = this.sides[name];
-      const scale = height / Math.max(1, view.scrollDOM.scrollHeight);
-      const spans = view.state.field(field).blocks.filter(block => !block.empty)
-        .map(block => ({ top: view.lineBlockAt(block.from).top, bottom: view.lineBlockAt(block.to).bottom }));
-      this.marks[name].replaceChildren(...overviewMarks(spans, scale, height).map(mark => {
+      this.marks[name].replaceChildren(...overviewMarks(spans[name], scale, height).map(mark => {
         const element = overview.ownerDocument.createElement("div");
         element.style.top = `${mark.top}px`;
         element.style.height = `${mark.height}px`;
@@ -227,4 +306,23 @@ export class ComparisonController {
     overview.addEventListener("pointermove", move);
     overview.addEventListener("lostpointercapture", end);
   }
+}
+
+function addSpan(spans: readonly LineSpan[], added: LineSpan): LineSpan[] {
+  const result: LineSpan[] = [];
+  let { from, to } = added;
+  for (const span of spans) {
+    // Neighbors are one line break apart.
+    if (span.to + 1 < from || span.from > to + 1) result.push(span);
+    else ({ from, to } = { from: Math.min(from, span.from), to: Math.max(to, span.to) });
+  }
+  return [...result, { from, to }].sort((a, b) => a.from - b.from);
+}
+
+function mapSpans(spans: readonly LineSpan[], changes: ChangeDesc): LineSpan[] {
+  // The editor measures edited text again before it is painted.
+  return spans.flatMap(span => {
+    const from = changes.mapPos(span.from, 1), to = changes.mapPos(span.to, -1);
+    return from < to ? [{ from, to }] : [];
+  });
 }

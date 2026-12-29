@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: the page, `src/editor/diff/`, following checkpoint 4; then `media/liveDiff.css`,
-  `.vscodeignore` if needed, `scripts/edh-diff-check.mjs`, documents, review, pull request
+- Next step: alignment by measured lines (checkpoint 5), then all sections of
+  `scripts/edh-diff-check.mjs`, documents, review, pull request
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -84,3 +84,22 @@ Status: open · Updated: 2026-12-29
   so that the pairs from `alignedLines` meet. Table rows get a class on the rendered row.
 - Stock title bar order: previous 10, next 11, whitespace toggle 20. Both arrows need changes to
   exist to be enabled.
+
+### 5. The page works; alignment is being redone
+
+- Done: 7c24b6e. Page in `src/editor/diff/`, `media/liveDiff.css`, fixture pair
+  `comparison-original.md` and `comparison-modified.md`, `scripts/edh-diff-check.mjs` with a driver
+  extension that runs VS Code API calls. Rows, colors, text edges and next/previous stops match the
+  stock diff on the first screen; reload and wheel sections pass.
+- The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
+  breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
+  "Reopen Editor With...".
+- Stock facts: text starts 14 px after the numbers, 35 px for arrows between the sides, the gutter
+  tint shows only when a theme sets `diffEditorGutter.*` (the CSS fallback is invalid), and the
+  divider is `surface.border` in the modern interface (class `modern-ui`).
+- Finding: equal `scrollTop` with fillers from absolute heights does not settle. CodeMirror estimates
+  lines it has not drawn, and every filler changes those estimates. New design: fillers from local
+  height differences of lines measured on both sides, an estimate from the text elsewhere, and the
+  scroll position of one side derived from the top line of the other.
+- Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
+  modified file or the document is open in another group (`doHandleCloseConfirmation`).

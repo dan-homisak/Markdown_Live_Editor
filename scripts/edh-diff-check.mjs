@@ -133,19 +133,241 @@ try {
   await evaluate(workbench, "document.querySelector('.monaco-dialog-box .monaco-button')?.click()");
   await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar"); await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");`);
 
-  await section("the eye button swaps the stock diff for the rendered one", async () => {
+  const stockChanges = () => until(() => evaluate(workbench, "document.querySelectorAll('.monaco-diff-editor .line-insert, .monaco-diff-editor .line-delete').length > 0"), "stock diff colors");
+  const rendered = async () => {
+    const page = await comparisonPage();
+    await until(() => page.run("return now.state.doc.length > 0 && !!doc.querySelector('.mlrt-diff-overview div div');"), "rendered changes");
+    await sleep(250);
+    return page;
+  };
+  const closeAll = () => api(`for (const document of vscode.workspace.textDocuments) if (document.isDirty) { await vscode.window.showTextDocument(document); await vscode.commands.executeCommand("workbench.action.files.revert"); }
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");`);
+  const documentText = file => api(`return (await vscode.workspace.openTextDocument(${uri(file)})).getText();`);
+  /** What the stock diff shows, measured in its window: rows by line number, and the painted colors. */
+  const stockLayout = () => evaluate(workbench, `(() => {
+    const root = document.querySelector(".monaco-diff-editor"), frame = root.getBoundingClientRect();
+    const side = name => {
+      const editor = root.querySelector(".editor." + name), kind = name === "original" ? "delete" : "insert";
+      const color = selector => { const element = editor.querySelector(selector); return element && getComputedStyle(element).backgroundColor; };
+      const rows = Object.fromEntries([...editor.querySelectorAll(".line-numbers")].filter(element => element.textContent)
+        .map(element => [element.textContent, Math.round((element.getBoundingClientRect().top - frame.top) * 100) / 100]));
+      const box = element => { const rect = element.getBoundingClientRect(); return { left: rect.left - frame.left, right: rect.right - frame.left }; };
+      return { rows, line: color(".line-" + kind), text: color(".char-" + kind), gutter: color(".gutter-" + kind),
+        changed: box(editor.querySelector(".line-" + kind)), number: box(editor.querySelector(".line-numbers")).right,
+        border: getComputedStyle(editor).borderLeft };
+    };
+    return { original: side("original"), modified: side("modified") };
+  })()`);
+  const renderedLayout = page => page.run(`const frame = doc.querySelector(".mlrt-diff").getBoundingClientRect();
+    const side = view => {
+      const color = selector => { const element = view.dom.querySelector(selector); return element && win.getComputedStyle(element).backgroundColor; };
+      const line = view.dom.querySelector(".cm-line.mlrt-diff-line"), padding = parseFloat(win.getComputedStyle(view.contentDOM).paddingRight);
+      const rows = {};
+      for (const element of view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")) {
+        if (element.style.visibility !== "hidden" && element.textContent) rows[element.textContent] = Math.round((element.getBoundingClientRect().top - frame.top) * 100) / 100;
+      }
+      const number = view.dom.querySelector(".cm-lineNumbers .cm-gutterElement:not([style*=hidden])");
+      return { rows, line: color(".cm-line.mlrt-diff-line"), text: color(".mlrt-diff-text"), gutter: color(".cm-gutterElement.mlrt-diff-number"),
+        changed: { left: line.getBoundingClientRect().left - frame.left, right: line.getBoundingClientRect().right + padding - frame.left },
+        number: number.getBoundingClientRect().right - parseFloat(win.getComputedStyle(number).paddingRight) - frame.left,
+        border: win.getComputedStyle(doc.querySelector(".mlrt-diff-pane-" + (view === old ? "original" : "modified"))).borderLeft };
+    };
+    return { original: side(old), modified: side(now) };`);
+  const near = (actual, expected, what, tolerance = 0.5) => assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual}, stock ${expected}`);
+
+  await section("swap: the rendered diff takes the place of the stock one", async () => {
     await openStock();
-    await until(() => evaluate(workbench, "document.querySelectorAll('.monaco-diff-editor .line-insert').length > 0"), "stock diff colors");
+    await stockChanges();
     await sleep(300);
     await screenshot("stock");
+    const stock = await stockLayout();
     const started = performance.now();
     await toggle();
-    const page = await comparisonPage();
-    await until(() => page.run("return !!doc.querySelector('.mlrt-diff-line');"), "rendered diff colors");
+    const page = await rendered();
     console.log(`     shown after ${Math.round(performance.now() - started)} ms`);
-    await sleep(300);
     await screenshot("rendered");
     assert.deepEqual(await tabs(), [{ label: "before.md ↔ note.md", active: true, dirty: false, preview: true, kind: "Markdown Diff Editor" }]);
+
+    // The first screen has no table, so every row of it stands where the stock diff has it.
+    const live = await renderedLayout(page);
+    for (const side of ["original", "modified"]) {
+      const lines = Object.keys(stock[side].rows).filter(line => Number(line) <= 34 && line in live[side].rows);
+      assert.ok(lines.length > 25, `${side}: ${lines.length} rows compared`);
+      for (const line of lines) near(live[side].rows[line], stock[side].rows[line], `${side} line ${line}`);
+      for (const name of ["line", "text", "gutter"]) assert.equal(live[side][name], stock[side][name], `${side} ${name} color`);
+      near(live[side].changed.left, stock[side].changed.left, `${side} text edge`);
+      near(live[side].changed.right, stock[side].changed.right, `${side} right edge of a changed line`, 1);
+      near(live[side].number, stock[side].number, `${side} line numbers`);
+      if (side === "modified") assert.equal(live[side].border, stock[side].border, "border between the sides");
+    }
+  });
+
+  await section("level: unchanged lines stand at the same height through the document", async () => {
+    const page = await rendered();
+    let compared = 0;
+    for (let step = 0; step < 30; step++) {
+      const result = await page.run(`const map = new Map();
+        const wrong = []; let count = 0;
+        const top = (view, position) => view.coordsAtPos(position)?.top;
+        const visible = view => view.visibleRanges.flatMap(range => { const lines = []; for (let p = range.from; p <= range.to;) { const line = view.state.doc.lineAt(p); if (line.length > 12) lines.push(line); p = line.to + 1; } return lines; });
+        const twice = new Set();
+        for (const line of visible(old)) { if (map.has(line.text)) twice.add(line.text); map.set(line.text, line); }
+        const seen = new Set();
+        for (const line of visible(now)) {
+          if (seen.has(line.text)) twice.add(line.text); seen.add(line.text);
+        }
+        for (const line of visible(now)) {
+          const other = map.get(line.text);
+          if (!other || twice.has(line.text) || line.text.startsWith("|")) continue;
+          const a = top(old, other.from), b = top(now, line.from);
+          if (a === undefined || b === undefined) continue;
+          count++; if (Math.abs(a - b) > 0.5) wrong.push(line.text.slice(0, 40) + ": " + a + " / " + b);
+        }
+        const more = now.scrollDOM.scrollTop + now.scrollDOM.clientHeight < now.scrollDOM.scrollHeight - 2;
+        return { wrong, count, more, top: now.scrollDOM.scrollTop };`);
+      assert.deepEqual(result.wrong, [], `at scroll position ${result.top}`);
+      compared += result.count;
+      if (step === 2) await screenshot("rendered-tables");
+      if (!result.more) break;
+      await page.run("now.scrollDOM.scrollTop += 350; return true;");
+      await sleep(120);
+    }
+    assert.ok(compared > 120, `${compared} lines compared`);
+    // As its scrollbar does: a press on that side, then the scroll.
+    await page.run("old.scrollDOM.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true })); old.scrollDOM.scrollTop = 0; return true;");
+    await sleep(120);
+    assert.equal(await page.run("return now.scrollDOM.scrollTop;"), 0, "the original leads as well");
+  });
+
+  await section("wheel: both sides move in the same frame", async () => {
+    const page = await rendered();
+    await page.run(`win.__frames = [];
+      const apart = () => {
+        const pane = now.scrollDOM.getBoundingClientRect();
+        for (const line of now.contentDOM.querySelectorAll(".cm-line")) {
+          const top = line.getBoundingClientRect().top;
+          if (top < pane.top || top > pane.bottom || line.textContent.length < 13 || line.classList.contains("mlrt-diff-line")) continue;
+          const other = [...old.contentDOM.querySelectorAll(".cm-line")].find(candidate => candidate.textContent === line.textContent);
+          if (other) return other.getBoundingClientRect().top - top;
+        }
+        return null;
+      };
+      const watch = () => { win.__frames.push([now.scrollDOM.scrollTop, apart()]); if (win.__frames.length < 60) win.requestAnimationFrame(watch); }; watch(); return true;`);
+    for (const x of [500, 1000]) for (let turn = 0; turn < 6; turn++) {
+      await workbench.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y: 500, deltaX: 0, deltaY: 60 });
+      await sleep(16);
+    }
+    await until(() => page.run("return win.__frames.length >= 60;"), "recorded frames");
+    const frames = await page.run("return win.__frames;");
+    assert.ok(frames.at(-1)[0] > 300, `the wheel scrolled: ${frames.at(-1)}`);
+    assert.ok(frames.filter(([, apart]) => apart !== null).length > 30, "rows were compared");
+    assert.deepEqual(frames.filter(([, apart]) => apart !== null && Math.abs(apart) > 0.5), [], "no frame shows the sides apart");
+  });
+
+  await section("navigation: next and previous stop where the stock diff stops", async () => {
+    await closeAll();
+    await openStock();
+    await stockChanges();
+    const caret = () => api("return vscode.window.activeTextEditor.selection.active.line + 1;");
+    const stockStops = [await caret()];
+    for (let index = 0; index < 18; index++) {
+      await api(`await vscode.commands.executeCommand("workbench.action.compareEditor.nextChange");`);
+      stockStops.push(await caret());
+    }
+    await api(`await vscode.window.showTextDocument(${uri(files.modified)}, { preview: true }); await vscode.commands.executeCommand("workbench.action.closeActiveEditor");`);
+    await openStock();
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    const starts = await page.run("return now.state.doc.toString().split('\\n').map(line => line.startsWith('|'));");
+    const where = () => page.run("return now.state.doc.lineAt(now.state.selection.main.head).number;");
+    const stops = [await where()];
+    for (let index = 0; index < 18; index++) {
+      await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.nextChange");`);
+      await sleep(60);
+      stops.push(await where());
+    }
+    // A caret cannot stand in a rendered table; the stop is then beside it.
+    stockStops.forEach((line, index) => { if (!starts[line - 1]) assert.equal(stops[index], line, `stop ${index}: ${stops} / ${stockStops}`); });
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.previousChange");`);
+    await sleep(60);
+    if (!starts[stockStops[17] - 1]) assert.equal(await where(), stockStops[17], "previous goes back one");
+  });
+
+  const type = text => workbench.send("Input.insertText", { text });
+  await section("editing: the modified side is an ordinary document, the original is not", async () => {
+    await closeAll();
+    await openStock(false);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    assert.equal((await tabs())[0].preview, false, "a pinned tab stays pinned");
+    assert.equal((await tabs()).length, 1, "the pinned stock tab is gone");
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(5).to } }); return true;");
+    await type(" Typed.");
+    await until(async () => (await documentText(files.modified)).includes("both. Typed.\n"), "the edit in the document");
+    await until(() => page.run("return [...now.dom.querySelectorAll('.cm-line.mlrt-diff-line')].some(line => line.textContent.includes('Typed.')) && [...old.dom.querySelectorAll('.cm-line.mlrt-diff-line')].some(line => line.textContent === 'both.');"), "the new change on both sides");
+    assert.equal((await tabs())[0].dirty, true);
+    await api(`await vscode.commands.executeCommand("undo");`);
+    await until(async () => (await documentText(files.modified)) === modified, "Undo takes the typing back");
+    await until(() => page.run("return ![...old.dom.querySelectorAll('.cm-line.mlrt-diff-line')].some(line => line.textContent === 'both.');"), "the change is gone");
+
+    await page.run("old.focus(); old.dispatch({ selection: { anchor: old.state.doc.line(5).to } }); return true;");
+    await type("x");
+    await sleep(200);
+    assert.equal(await page.run("return old.state.doc.toString();"), original, "typing in the original does nothing");
+    assert.equal(await documentText(files.modified), modified);
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(5).to } }); return true;");
+  });
+
+  await section("raw: the eye button goes back, also with unsaved changes", async () => {
+    await rendered();
+    await type("Unsaved.");
+    await until(async () => (await tabs())[0].dirty, "unsaved changes");
+    await toggle();
+    await until(async () => (await tabs()).some(tab => tab.kind === "stock" && tab.active), "the stock diff");
+    await sleep(300);
+    // VS Code would ask to save before it closes the rendered tab, so that one waits in the background.
+    assert.deepEqual((await tabs()).map(({ kind, active, dirty }) => ({ kind, active, dirty })), [
+      { kind: "Markdown Diff Editor", active: false, dirty: true }, { kind: "stock", active: true, dirty: true }]);
+    assert.ok((await documentText(files.modified)).includes("both.Unsaved."));
+    await toggle();
+    await rendered();
+    await sleep(200);
+    assert.deepEqual((await tabs()).map(({ kind, dirty }) => ({ kind, dirty })), [{ kind: "Markdown Diff Editor", dirty: true }]);
+    assert.ok((await documentText(files.modified)).includes("both.Unsaved."));
+    await api(`await vscode.commands.executeCommand("workbench.action.files.save");`);
+    await until(async () => (await readFile(files.modified, "utf8")).includes("both.Unsaved."), "Save writes the file");
+    assert.equal(await readFile(files.original, "utf8"), original);
+    await toggle();
+    await until(async () => (await tabs()).every(tab => tab.kind === "stock"), "only the stock diff once the changes are saved");
+    await writeFile(files.modified, modified);
+  });
+
+  await section("beside: a comparison another extension waits on keeps its tab", async () => {
+    await closeAll();
+    await api(`provider.set("/note.md", ${JSON.stringify(modified.replace("both.", "both, as proposed."))});
+      await vscode.commands.executeCommand("vscode.diff", ${uri(files.modified)}, vscode.Uri.parse("proposal:/note.md"), "Proposed note.md", { preview: true });`);
+    await sleep(500);
+    await toggle();
+    await rendered();
+    assert.deepEqual((await tabs()).map(({ kind, label, active }) => ({ kind, label, active })), [
+      { kind: "stock", label: "Proposed note.md", active: false }, { kind: "Markdown Diff Editor", label: "Proposed note.md", active: true }]);
+  });
+
+  await section("reload: a comparison comes back after the window reloads", async () => {
+    await closeAll();
+    await openStock(false);
+    await stockChanges();
+    await toggle();
+    await rendered();
+    clients.clear();
+    await api(`setTimeout(() => vscode.commands.executeCommand("workbench.action.reloadWindow"), 50);`);
+    await sleep(1500);
+    await until(() => api("return true;").catch(() => false), "the driver extension after the reload", 30000);
+    const page = await rendered();
+    assert.equal(await page.run("return old.state.doc.toString();"), original);
+    assert.deepEqual((await tabs()).map(({ kind, label }) => ({ kind, label })), [{ kind: "Markdown Diff Editor", label: "before.md ↔ note.md" }]);
   });
 } finally {
   child.kill();

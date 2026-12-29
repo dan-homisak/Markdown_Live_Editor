@@ -196,8 +196,8 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     return this.comparisonSessions.get(editorKey(LIVE_DIFF_VIEW_TYPE, modified))?.source ?? this.comparisons.get(modified);
   }
 
-  /** Opens the rendered diff, or shows the open one of the same file with this original. */
-  public async openComparison(comparison: StoredComparison, options: vscode.TextDocumentShowOptions): Promise<void> {
+  /** Says what the next rendered diff of this file compares it with. An open one changes at once. */
+  public async rememberComparison(comparison: StoredComparison): Promise<void> {
     await this.comparisons.remember(comparison);
     const modified = vscode.Uri.parse(comparison.modified, true);
     const key = editorKey(LIVE_DIFF_VIEW_TYPE, modified);
@@ -207,7 +207,12 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       panel.title = comparison.title;
       if (!await open.compareWith(comparison)) void vscode.window.showWarningMessage(ORIGINAL_UNAVAILABLE);
     }
-    await vscode.commands.executeCommand("vscode.openWith", modified, LIVE_DIFF_VIEW_TYPE, options);
+  }
+
+  /** Opens the rendered diff, or shows the open one of the same file with this original. */
+  public async openComparison(comparison: StoredComparison, options: vscode.TextDocumentShowOptions): Promise<void> {
+    await this.rememberComparison(comparison);
+    await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse(comparison.modified, true), LIVE_DIFF_VIEW_TYPE, options);
   }
 
   /** The live editor or comparison whose tab is active, when its panel agrees. */
@@ -1148,14 +1153,23 @@ async function openRenderedComparison(
   if (!placement) return;
   provider.rememberSourceView(input.modified, LIVE_DIFF_VIEW_TYPE);
   const { viewColumn } = tab.group;
-  await provider.openComparison(
-    { original: input.original.toString(), modified: input.modified.toString(), title: tab.label },
-    { viewColumn, preserveFocus: false, preview: tab.isPreview && placement === "replace" },
-  );
-  if (placement === "replace") {
-    await closeReplacedTab(viewColumn, other => other instanceof vscode.TabInputTextDiff &&
-      other.original.toString() === input.original.toString() && other.modified.toString() === input.modified.toString());
+  const comparison = { original: input.original.toString(), modified: input.modified.toString(), title: tab.label };
+  const isStockTab = (other: unknown): boolean => other instanceof vscode.TabInputTextDiff &&
+    other.original.toString() === comparison.original && other.modified.toString() === comparison.modified;
+  // VS Code asks about unsaved changes before it closes a comparison, unless the same group also has
+  // the file itself open.
+  const sourceIsOpen = tab.group.tabs.some(other => other.input instanceof vscode.TabInputText &&
+    other.input.uri.toString() === comparison.modified);
+  if (placement === "replace" && tab.isDirty && !sourceIsOpen) {
+    await provider.rememberComparison(comparison);
+    await vscode.window.showTextDocument(input.modified, { viewColumn, preview: false });
+    await closeReplacedTab(viewColumn, isStockTab, true);
+    await reopenActiveEditorWith(LIVE_DIFF_VIEW_TYPE);
+    return;
   }
+  await provider.openComparison(comparison,
+    { viewColumn, preserveFocus: false, preview: tab.isPreview && placement === "replace" });
+  if (placement === "replace") await closeReplacedTab(viewColumn, isStockTab, sourceIsOpen);
 }
 
 async function openStockComparison(
@@ -1173,18 +1187,22 @@ async function openStockComparison(
     candidate.viewColumn === viewColumn && candidate.document.uri.toString() === modified.toString());
   if (editor && viewState) await restoreSourceView(editor, viewState);
   await closeReplacedTab(viewColumn, other => other instanceof vscode.TabInputCustom &&
-    other.viewType === LIVE_DIFF_VIEW_TYPE && other.uri.toString() === modified.toString());
+    other.viewType === LIVE_DIFF_VIEW_TYPE && other.uri.toString() === modified.toString(), false);
 }
 
 /**
  * VS Code replaces a preview tab by itself; a pinned one is closed here. The tab is looked up
- * again, because an earlier reference to it is stale by now. One with unsaved changes stays open:
- * closing it would ask what to do with changes that the other tab goes on showing.
+ * again, because an earlier reference to it is stale by now. One with unsaved changes stays open
+ * where VS Code would ask what to do with them: the other tab goes on showing them.
  */
-async function closeReplacedTab(viewColumn: vscode.ViewColumn, matches: (input: unknown) => boolean): Promise<void> {
+async function closeReplacedTab(
+  viewColumn: vscode.ViewColumn,
+  matches: (input: unknown) => boolean,
+  closesUnsaved: boolean,
+): Promise<void> {
   const tab = vscode.window.tabGroups.all.find(group => group.viewColumn === viewColumn)?.tabs
     .find(candidate => matches(candidate.input));
-  if (tab && !tab.isDirty) await vscode.window.tabGroups.close(tab, true);
+  if (tab && (closesUnsaved || !tab.isDirty)) await vscode.window.tabGroups.close(tab, true);
 }
 
 async function openLiveEditor(

@@ -48,7 +48,7 @@ import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighl
 import { InitialCodeHighlighting } from "../shared/codeHighlighting";
 import { computeMinimalTextChange } from "../shared/textChange";
 import { ComparisonCommandMessage, ComparisonMessage, ComparisonState } from "../shared/comparison";
-import { ComparisonController } from "../editor/diff/comparisonController";
+import { comparisonMeasuring, ComparisonController } from "../editor/diff/comparisonController";
 import { createComparisonField } from "../editor/diff/comparisonField";
 import { mountComparisonPanes } from "../editor/diff/comparisonPanes";
 import { OriginalEditor } from "../editor/diff/originalEditor";
@@ -341,7 +341,7 @@ try {
         ...editorExtensions,
         codeHighlighting.extension,
         markdownLinksCompartment.of(markdownLinkExtensions()),
-        modifiedSide?.extension ?? [],
+        modifiedSide ? [modifiedSide.extension, comparisonMeasuring(measured => comparison?.controller.measured(measured))] : [],
         EditorView.updateListener.of((update) => {
           comparison?.controller.update("modified", update);
           if (
@@ -434,7 +434,8 @@ try {
   if (panes && modifiedSide) {
     const originalSide = createComparisonField("original");
     const original = await OriginalEditor.create(panes.original, comparisonState.originalText ?? "", originalEditorOptions(),
-      [originalSide.extension, EditorView.updateListener.of(update => comparison?.controller.update("original", update))],
+      [originalSide.extension, comparisonMeasuring(measured => comparison?.controller.measured(measured)),
+        EditorView.updateListener.of(update => comparison?.controller.update("original", update))],
       window.__MLRT_CODE_HIGHLIGHTING__ ?? undefined);
     window.__MLRT_ORIGINAL_VIEW__ = original.view;
     const controller = new ComparisonController(panes, { view: original.view, field: originalSide.field },

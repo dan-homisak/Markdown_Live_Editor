@@ -1,8 +1,8 @@
 /* A comparison: two editors side by side. The colors, stripes and marks are those of the stock
  * diff editor, taken from the same theme colors with the same fallbacks. */
 .mlrt-diff {
-  --mlrt-diff-inserted-text: var(--vscode-diffEditor-insertedTextBackground, #9ccc2c40);
-  --mlrt-diff-removed-text: var(--vscode-diffEditor-removedTextBackground, #ff000033);
+  --mlrt-diff-inserted-text: var(--vscode-diffEditor-insertedTextBackground, transparent);
+  --mlrt-diff-removed-text: var(--vscode-diffEditor-removedTextBackground, transparent);
   --mlrt-diff-inserted-line: var(--vscode-diffEditor-insertedLineBackground, var(--mlrt-diff-inserted-text));
   --mlrt-diff-removed-line: var(--vscode-diffEditor-removedLineBackground, var(--mlrt-diff-removed-text));
   /* The stock diff editor has no folding controls: 14 px beside the numbers hold the signs. At the
@@ -31,8 +31,13 @@
 
 .mlrt-diff-pane-modified {
   box-sizing: border-box;
-  border-left: 1px solid var(--vscode-diffEditor-border, transparent);
+  border-left: 1px solid var(--vscode-surface-border, var(--vscode-diffEditor-border, transparent));
   box-shadow: -6px 0 5px -5px var(--vscode-scrollbar-shadow, transparent);
+}
+
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-original {
+  box-sizing: border-box;
+  border-right: 1px solid var(--vscode-diffEditor-border, transparent);
 }
 
 .mlrt-diff-pane > .mlrt-overlay-host { position: absolute; }
@@ -139,8 +144,8 @@
 
 /* Where the other side has more lines */
 .mlrt-diff-filler {
-  background-image: linear-gradient(-45deg, var(--vscode-diffEditor-diagonalFill, #cccccc33) 12.5%, #0000 12.5% 50%,
-    var(--vscode-diffEditor-diagonalFill, #cccccc33) 50% 62.5%, #0000 62.5%);
+  background-image: linear-gradient(-45deg, var(--vscode-diffEditor-diagonalFill, transparent) 12.5%, #0000 12.5% 50%,
+    var(--vscode-diffEditor-diagonalFill, transparent) 50% 62.5%, #0000 62.5%);
   background-size: 8px 8px;
   width: calc(100% + var(--mlrt-editor-right-padding));
   user-select: none;
