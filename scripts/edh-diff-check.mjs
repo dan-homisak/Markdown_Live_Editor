@@ -1022,10 +1022,12 @@ try {
 
   /** Where the bars of hidden lines stand, and which lines show, in either diff. Heights and places count from the corner of the diff. */
   const stockRegions = () => evaluate(workbench, `(() => { const root = document.querySelector(".monaco-diff-editor"), frame = root.getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
-    return Object.fromEntries(["original", "modified"].map(name => { const editor = root.querySelector(".editor." + name), left = editor.getBoundingClientRect().left;
+    // The editor is a pixel wider than its place and ends below the strip with the marks.
+    const edge = root.querySelector(".diffOverview")?.getBoundingClientRect().left ?? frame.right;
+    return Object.fromEntries(["original", "modified"].map(name => { const editor = root.querySelector(".editor." + name);
       return [name, { rows: Object.fromEntries([...editor.querySelectorAll(".line-numbers")].filter(element => element.textContent && element.getBoundingClientRect().top < frame.bottom).map(element => [element.textContent, round(element.getBoundingClientRect().top - frame.top)])),
         bars: [...editor.querySelectorAll(".diff-hidden-lines .center")].filter(bar => bar.getBoundingClientRect().top >= frame.top && bar.getBoundingClientRect().top < frame.bottom).map(bar => { const box = bar.getBoundingClientRect(), icon = bar.querySelector(".codicon-unfold")?.getBoundingClientRect(), text = bar.querySelector(".content-row").getBoundingClientRect(), style = getComputedStyle(bar);
-          return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(box.right - frame.left), icon: icon && [round(icon.left - frame.left), round(icon.top - box.top)], text: bar.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow] }; }).sort((a, b) => a.top - b.top) }]; })); })()`);
+          return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(Math.min(box.right, edge) - frame.left), icon: icon && [round(icon.left - frame.left), round(icon.top - box.top)], text: bar.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow] }; }).sort((a, b) => a.top - b.top) }]; })); })()`);
   const renderedRegions = page => page.run(`const frame = doc.querySelector(".mlrt-diff").getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
     return Object.fromEntries([["original", old], ["modified", now]].map(([name, view]) => { const rows = {};
       for (const element of view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")) if (element.textContent && element.style.visibility !== "hidden" && element.getBoundingClientRect().height) rows[element.textContent] = round(element.getBoundingClientRect().top - frame.top);
@@ -1053,7 +1055,6 @@ try {
       assert.deepEqual(ours[name].bars.map(({ text }) => text), stock[name].bars.map(({ text }) => text), name);
       for (const [index, bar] of ours[name].bars.entries()) {
         const other = stock[name].bars[index];
-        if (Math.abs(bar.right - other.right) > 0.5) console.log("DEBUG", await page.run(`return [".mlrt-diff", ".mlrt-diff-pane-modified", ".mlrt-diff-modified .cm-content", ".mlrt-diff-overview"].map(s => { const b = doc.querySelector(s).getBoundingClientRect(); return [s, b.left, b.right]; });`), await evaluate(workbench, `[0]`));
         for (const key of ["top", "height", "right", "textLeft", "textRight"]) near(bar[key], other[key], `${key} of bar ${index}, ${name}`);
         bar.icon.forEach((value, at) => near(value, other.icon[at], `icon of bar ${index}, ${name}`));
         assert.deepEqual(bar.colors, other.colors);
@@ -1061,11 +1062,19 @@ try {
       assert.deepEqual(Object.keys(ours[name].rows), Object.keys(stock[name].rows), `lines on show, ${name}`);
       for (const [line, top] of Object.entries(stock[name].rows)) near(ours[name].rows[line], top, `line ${line}, ${name}`);
     }
+    // Lines that could be hidden have a shading of their own when they show.
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.showAllRegions");`);
+    await until(async () => (await renderedRegions(page)).modified.bars.length === 0, "all lines");
+    const shades = await page.run(`return [...now.contentDOM.querySelectorAll(".cm-line")].filter(line => line.classList.contains("mlrt-diff-unchanged")).slice(0, 1).map(line => win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/)[0]);`);
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.collapseAllRegions");`);
     await toggle();
     await stockChanges();
     await sleep(500);
     const back = await stockRegions();
     assert.deepEqual(back.modified, stock.modified, "the way back shows the same lines in the same place");
+    await api(`await vscode.commands.executeCommand("diffEditor.showAllUnchangedRegions");`);
+    const shade = await until(() => evaluate(workbench, `(() => { const line = document.querySelector(".monaco-diff-editor .editor.modified .diff-unchanged-lines"); return line && getComputedStyle(line).backgroundColor; })()`), "stock's shading");
+    assert.deepEqual(shades, [shade]);
   });
 
   for (const inline of [false, true]) await section(`regions at work${inline ? " inline" : ""}: bars open by click, drag, caret and find, also inside a table`, async () => {
@@ -1079,6 +1088,8 @@ try {
     await writeFile(pair.original, text("old")); await writeFile(pair.modified, text("new"));
     await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "work", { preview: true });`);
     await stockChanges();
+    await sleep(400);
+    await screenshot(`stock-regions-table${inline ? "-inline" : ""}`);
     await toggle();
     const page = await rendered(), sides = inline ? ["modified"] : ["original", "modified"];
     /** The lines each bar stands for, and whether every visible line stands level with its partner. */
@@ -1153,8 +1164,18 @@ try {
     await become(all, "everything hidden when switched on again");
     const head = await page.run(`const { main } = now.state.selection, hidden = [...now.dom.querySelectorAll(".mlrt-diff-bar")].length; return now.state.doc.lineAt(main.head).number;`);
     assert.equal(head, 42, "the caret left the hidden lines");
-    // Find goes to a hidden row, whose table is not even drawn before.
-    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.find");`).catch(() => {});
+    // Find goes to a hidden row, and to hidden text.
+    await page.run("now.focus(); return true;");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.find");`);
+    await until(() => page.run(`return doc.activeElement.matches(".mlrt-find-field");`), "find");
+    await workbench.send("Input.insertText", { text: "needle 12" });
+    await become(["41", "14", "14 rows", "7 rows", "32"], "the rows from the nearer end to the match");
+    assert.equal(await page.run(`const row = [...now.dom.querySelectorAll("tbody tr")].find(row => row.cells[1]?.textContent === "12"); return row.getBoundingClientRect().height > 10;`), true);
+    await page.run(`doc.activeElement.select(); return true;`);
+    await workbench.send("Input.insertText", { text: "Tail 3." });
+    await become(["41", "14", "14 rows", "7 rows", "28"], "the lines to a match in the text");
+    await screenshot(`rendered-regions-find${inline ? "-inline" : ""}`);
+    await workbench.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   });
 
   await section("narrow: a comparison without much room is inline until it gets some", async () => {
