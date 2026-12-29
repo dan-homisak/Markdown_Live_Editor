@@ -1,19 +1,14 @@
 # Session 2026-12-29: review for user-facing defects
 
-Status: open · Updated: 2026-12-29
+Status: closed · Updated: 2026-12-29
 
 ## State now
 
-- Working on: milestone 13, agents manage git and work in parallel (A35, A36), on the branch
-  `agent-git-workflow`, which starts from `suggestions-fixes-and-checks` (milestones 9 to 12).
-- Next step: sign `gh` in (`gh auth login`); open and merge the pull request of
-  `suggestions-fixes-and-checks`, whose run on GitHub is green; run every host check on
-  `agent-git-workflow`, two of them started at once from two worktrees; fill in the open line of
-  milestone 13; open and merge its pull request with a merge commit; `./Build_and_Install` at
-  `origin/main`; move the main checkout to `main`; remove the merged branches.
+- Working on: nothing; milestones 9 to 13 reach `main` through pull requests.
+- Next step: decide P14 in DECISIONS.
 - Waiting on a decision: P14, rich text pasted into a code block.
 - Uncommitted: nothing.
-- Installed: 0.1.252, milestones 9 to 12.
+- Installed: the build of `main` after the merge of milestone 13.
 
 ## Direction
 
@@ -145,3 +140,7 @@ Status: open · Updated: 2026-12-29
   a worktree while the main checkout has `main`. Delete the remote branch separately.
 - Rejected: squash merges, because a branch that starts from another branch would then conflict
   with its own content.
+- Learned: the documentation check and the hooks also had to learn about worktrees; the Stop hook
+  showed it by reporting files of a nested worktree.
+- Checks: eleven host checks exit 0 with the lock, one more started at the same time from the main
+  checkout waited and passed.

@@ -988,8 +988,14 @@ bundle is no longer in git to compare with.
 - `./Build_and_Install` on a branch refused and installed nothing. A package built with a counted
   version holds that version and the same files as before, and left no tracked change.
 - A fresh worktree: `npm ci` and `npm run compile` give a bundle of the same size.
-- Open: every host check with the lock in place, two of them started at once from two worktrees,
-  and the install at `origin/main`.
+- All ten gating host checks and the code-highlighting check, from a worktree on macOS with VS Code
+  1.150: each exit 0. The toggle check was started from the main checkout while the visual check
+  ran: it said that it was waiting, ran next and passed, exit 0.
+- Milestones 9 to 12 were the first change to reach `main` this way.
+
+Not exercised: the lock, the counted version and the install guard on Windows with a desktop; the
+unit tests of the lock pass there. The install at `origin/main` follows the merge of this milestone,
+so its result is not recorded here.
 
 ## Known gaps and findings
 
