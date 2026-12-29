@@ -1064,8 +1064,9 @@ the check stands in for with ordinary `vscode.diff` tabs; a screen reader; input
 - **Typing is slow in a long document full of lists.** 254 ms a key at 18,338 lines with 1,667
   short lists and tables, measured on 2026-12-29 in the ordinary live editor; a comparison adds
   nothing to it. A profile puts 90% of the time in `classifyMarkdownLists` and
-  `markdownDocumentIndex`, which appear to run over the whole document on each key. Milestone 7
-  measured 28 ms at 100,000 lines on another document.
+  `markdownDocumentIndex`: on every edit they walk the whole syntax tree, and
+  `classifyMarkdownLists` compares each node with every table of the document. Milestone 7 measured
+  28 ms at 100,000 lines on another document.
 
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
   `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written
