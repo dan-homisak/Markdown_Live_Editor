@@ -15,7 +15,36 @@
   overflow: hidden;
 }
 
-.mlrt-diff-actions { flex: 0 0 35px; }
+.mlrt-diff-actions { position: relative; flex: 0 0 35px; overflow: hidden; }
+.mlrt-diff-action { position: absolute; width: 34px; opacity: 0; transition: opacity 0.7s; }
+.mlrt-diff-action::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  height: 100%;
+  border-left: 2px solid var(--vscode-menu-separatorBackground, transparent);
+}
+.mlrt-diff-actions:hover > .mlrt-diff-action, .mlrt-diff-action:focus-within { opacity: 1; transition: opacity 0.1s ease-in-out; }
+.mlrt-diff-action.mlrt-diff-action-always { opacity: 1; transition: none; }
+.mlrt-diff-action-button {
+  position: absolute;
+  left: 50%;
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 1px 2px;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 4px;
+  background: var(--vscode-editorGutter-itemBackground, var(--vscode-editor-background));
+  color: var(--vscode-editorGutter-itemGlyphForeground, var(--vscode-editor-foreground));
+  cursor: pointer;
+}
+.mlrt-diff-action-button:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-editorGutter-itemBackground)); }
+.mlrt-diff-action-button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.mlrt-diff-action-button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 
 .mlrt-diff-pane {
   position: relative;

@@ -9,6 +9,8 @@ export interface ComparisonPanes {
   /** Each editor needs a shell of its own: page-wide listeners find an editor by it. */
   original: HTMLElement;
   modified: HTMLElement;
+  /** Between the sides. */
+  actions: HTMLElement;
   overview: HTMLElement;
   /** Calls back whenever the panes have a new size. */
   onLayout(listener: () => void): void;
@@ -26,7 +28,7 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
   mount.replaceChildren();
   const root = element("mlrt-diff", mount);
   const originalPane = element("mlrt-diff-pane mlrt-diff-pane-original", root);
-  element("mlrt-diff-actions", root);
+  const actions = element("mlrt-diff-actions", root);
   const modifiedPane = element("mlrt-diff-pane mlrt-diff-pane-modified", root);
   const overview = element("mlrt-diff-overview", root);
   overview.setAttribute("aria-hidden", "true");
@@ -70,5 +72,5 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
   });
   new ResizeObserver(layout).observe(root);
   layout();
-  return { root, original, modified, overview, onLayout: listener => { listeners.push(listener); } };
+  return { root, original, modified, actions, overview, onLayout: listener => { listeners.push(listener); } };
 }

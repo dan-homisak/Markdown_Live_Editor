@@ -295,6 +295,16 @@ export function cellDisplayOffset(text: string, offset: number, end = false): nu
   return offset - shorter;
 }
 
+/** The other way around: where a place in the display text of a cell is in its trimmed source. */
+export function cellSourceOffset(text: string, offset: number): number {
+  let longer = 0;
+  for (const match of text.matchAll(/<br\s*\/?>|&#124;|&vert;/gi)) {
+    if (offset <= match.index - longer) break;
+    longer += match[0].length - 1;
+  }
+  return offset + longer;
+}
+
 export function formatMarkdownRow(values: string[]): string {
   return `| ${values.map((value) => formatMarkdownCell(value)).join(" | ")} |`;
 }
