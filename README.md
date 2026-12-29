@@ -374,10 +374,10 @@ puts it back as a line above the one with the caret.
 ## Comparing versions
 
 Open a comparison of a Markdown file as you always do: from Source Control, with **Compare
-Selected**, or from an extension such as GitLens. Then select the eye icon in its title bar, or
-press `Ctrl+Alt+M` (`Cmd+Ctrl+M` on macOS). The same tab now shows both versions rendered, with
-the original on the left and the changed file on the right. The eye icon switches back to the
-raw comparison.
+Selected**, or from an extension such as GitLens. It opens rendered, with the original on the left
+and the changed file on the right. The eye icon in the title bar, or `Ctrl+Alt+M` (`Cmd+Ctrl+M` on
+macOS), switches to the raw comparison and back. One you switched to raw stays raw until you close it.
+To have comparisons open raw, turn `diff.openAutomatically` off; the eye icon works either way.
 
 - **Changed lines and characters** have the colors your theme gives VS Code's diff editor, and
   the `+` and `-` beside the line numbers. Lines that only one side has leave a hatched gap on the
@@ -411,7 +411,8 @@ raw comparison.
   rows around a change. Going to a hidden line, also with Find, shows it.
 
 Some extensions keep a comparison open while they wait for you to accept or reject it. Such a tab
-stays as it is, and the rendered comparison opens in a second tab beside it. What you change there
+always opens raw and stays as it is. The eye icon opens the rendered comparison in a second tab beside
+it. What you change there
 is part of the proposal; go back with the eye button to accept or reject it. The second tab closes
 with the first. Going back to raw with unsaved changes also leaves the rendered tab open, because
 VS Code would ask you to save before closing it.
@@ -442,6 +443,7 @@ All settings start with `markdownLiveRenderTables.`.
 | `tableShortcuts.insertColumnLeft` | `Alt+Shift+Enter` | |
 | `clipboard.defaultCopyMode` | `smart` | `smart`, `rich`, `plain` or `markdown` |
 | `clipboard.defaultPasteMode` | `auto` | `auto`, `rich`, `plain` or `markdown` |
+| `diff.openAutomatically` | `true` | Show comparisons of Markdown files rendered when they open. Turn it off to have them open raw; the eye icon switches either way |
 | `debug` | `false` | Write diagnostics to the **Markdown Live Editor** output channel |
 
 The editor also follows VS Code's own `editor.wordWrap`, `editor.roundedSelection`,

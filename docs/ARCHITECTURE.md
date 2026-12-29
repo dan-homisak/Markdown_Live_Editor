@@ -280,6 +280,13 @@ open in both.
   about unsaved changes before it closes a diff tab, except when the group also shows the plain
   file; with unsaved changes the toggle therefore opens the plain file, closes the diff, and turns
   the plain tab into the comparison.
+- **Opening by itself.** `onDidChangeTabs` reports stock diffs that open or come to the front, and
+  `AutomaticComparisons` (`src/host/automaticComparisons.ts`) says which of them to replace. A tab is
+  marked while it is replaced, so that events of its own swap start nothing, and when it is switched to
+  raw; the mark goes when the tab closes. Swaps share the queue of the eye button. A swap waits until
+  both texts are in the stock diff, because VS Code moves the focus only then, and asks whether the
+  diff has it: a dry run of the built-in `diffEditor.switchSide` answers only in that case. No API tells it.
+  The extension starts with the window (`onStartupFinished`), or it would miss the first comparison.
 - **Changes.** `ComparisonSession` holds the original and compares again shortly after either side
   changed. VS Code releases documents no editor shows, so the original is matched by address and
   read again when it is released. `computeDocumentDiff` runs `@vscode/diff`, the only importer of

@@ -6,10 +6,9 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
   `live-diff-automatic`. Steps 1 to 4 are merged (4270e08)
-- Next step: sections `beside` and `reload` with the setting on, documents (README, spec, ARCHITECTURE, TESTING, A45,
-  plan, PROGRESS milestone 20), a review, all checks, merge, install; then try GitLens and Source Control by hand
+- Next step: findings of the review of this step, PROGRESS milestone 20, all checks, pull request, merge, install
 - Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
-- Uncommitted: the implementation, until its first commit
+- Uncommitted: nothing
 - Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
@@ -187,3 +186,6 @@ Status: open · Updated: 2026-12-29
 - A diff that was just opened stands at the top, so its scroll position is not taken over: the first change shows.
 - Measured: the stock diff shows 45 ms, its colors two frames; the rendered changes are there 508 ms after the
   request (median of nine, worst 656). Between them the pane is empty while the page loads.
+- Tried with GitLens 19.7.0 in an isolated window: its command to compare with a branch, and with the previous
+  revision, open rendered with its own title; the keyboard is in the comparison; the eye button gives the raw one.
+- Loading the extension takes 20 ms, now once in every window. A45 records the decision; documents are written.
