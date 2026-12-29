@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhLaunchFlags, edhSettings, freePort, resolveEdhExecutable, stopWindow } from "./edh-isolation.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = path.join(repo, "qa");
@@ -19,7 +19,7 @@ const base = await mkdtemp(path.join(os.tmpdir(), "mlrt-diff-"));
 const profile = path.join(base, "profile"), workspace = path.join(base, "workspace"), driver = path.join(base, "driver");
 const option = name => process.argv.find(argument => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
 const theme = option("theme"), only = option("only");
-const debugPort = 9900 + Math.floor(Math.random() * 90), driverPort = 19000 + Math.floor(Math.random() * 900), token = randomUUID();
+const debugPort = await freePort(), driverPort = await freePort(), token = randomUUID();
 for (const directory of [path.join(profile, "User"), workspace, driver, qa]) await mkdir(directory, { recursive: true });
 const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.restoreWindows": "none", "workbench.secondarySideBar.defaultVisibility": "hidden",
   "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on",
@@ -65,6 +65,9 @@ const child = spawn(resolveEdhExecutable(repo), [...edhLaunchFlags,
   `--extensions-dir=${path.join(base, "extensions")}`, `--remote-debugging-port=${debugPort}`,
   "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", workspace,
 ], { env, stdio: "ignore", windowsHide: true });
+
+// A run that is stopped from outside takes its window with it.
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void stopWindow(child, 500).finally(() => process.exit(1)));
 
 const sockets = new Set(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const targets = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
@@ -1292,9 +1295,8 @@ try {
     assert.equal(await page.run("return now.state.readOnly;"), false);
   });
 } finally {
-  child.kill();
   for (const socket of sockets) socket.close();
-  await sleep(800);
+  await stopWindow(child);
   await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 console.log(failures.length ? `${failures.length} failed: ${failures.join("; ")}` : "Rendered comparison checks passed.");

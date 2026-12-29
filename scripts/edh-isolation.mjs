@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { createServer } from "node:net";
 import path from "node:path";
 import { acquireLock } from "./shared-lock.mjs";
 
@@ -14,6 +15,25 @@ export const edhSettings = {
   "extensions.autoCheckUpdates": false,
   "extensions.autoUpdate": false,
 };
+
+/** A port nothing listens on. With one that is taken, a check would drive the window that has it. */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); });
+  });
+}
+
+/** Ends a test window. One with unsaved changes asks about them instead of closing, and would stay for good. */
+export async function stopWindow(child, graceMs = 3000) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const ended = new Promise(resolve => child.once("exit", resolve));
+  child.kill();
+  const timer = setTimeout(() => child.kill("SIGKILL"), graceMs);
+  await ended;
+  clearTimeout(timer);
+}
 
 export function resolveEdhExecutable(repoRoot) {
   const candidates = [
