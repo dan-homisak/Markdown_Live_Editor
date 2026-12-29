@@ -685,9 +685,11 @@ try {
     }
     assert.deepEqual(visited, [["row 30"], ["row 80"], ["gap"], ["row 130"], ["gap"], ["row 130"], ["row 30"]]);
     assertLevel(await tablesOnPage(page));
-    const marks = await page.run(`const ruler = doc.querySelector(".mlrt-diff-overview").getBoundingClientRect(); return [...doc.querySelectorAll(".mlrt-diff-marks-modified > div")].map(mark => (mark.getBoundingClientRect().top - ruler.top) / ruler.height);`);
-    assert.equal(marks.length, 3, "a mark for every edited row");
-    [30, 80, 130].forEach((row, index) => near(marks[index], (row + 4) / 168, `mark of row ${row}`, 0.03));
+    const marks = await page.run(`const ruler = doc.querySelector(".mlrt-diff-overview").getBoundingClientRect(); return {
+      marks: [...doc.querySelectorAll(".mlrt-diff-marks-modified > div")].map(mark => (mark.getBoundingClientRect().top - ruler.top) / ruler.height),
+      rows: [...now.dom.querySelectorAll("tr.mlrt-diff-line")].map(row => (row.getBoundingClientRect().top - now.scrollDOM.getBoundingClientRect().top + now.scrollDOM.scrollTop) / now.scrollDOM.scrollHeight) };`);
+    assert.equal(marks.marks.length, 3, "a mark for every edited row");
+    marks.rows.forEach((row, index) => near(marks.marks[index], row, `mark of edited row ${index}`, 0.01));
   });
 
   await section("settings: a changed setting keeps the colors of the original's code", async () => {
