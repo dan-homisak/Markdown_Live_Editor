@@ -1,6 +1,6 @@
 # Engineering workflow
 
-Updated: 2026-11-13. This workflow complements [AGENTS.md](../AGENTS.md). What to test and with
+Updated: 2026-12-29. This workflow complements [AGENTS.md](../AGENTS.md). What to test and with
 which suite is in [TESTING](TESTING.md); what ran, and when, is in [PROGRESS](PROGRESS.md); where
 the guidance came from is in [RESEARCH](RESEARCH.md).
 
@@ -9,7 +9,8 @@ the guidance came from is in [RESEARCH](RESEARCH.md).
 The owner controls product direction, accepted decisions, setting defaults, dependencies and
 anything published. An implementation agent owns a bounded task through code, tests, visual
 inspection, installation and handoff. Every agent works from the same versioned instructions; do
-not maintain competing project memories. One implementation agent is the default. An
+not maintain competing project memories. One agent works on one task; several tasks run in
+parallel, see [Branches and parallel work](#branches-and-parallel-work). An
 independently prompted review pass is valuable for the edit path, table source protection and
 geometry, but it is not proof by itself.
 
@@ -32,13 +33,52 @@ in AGENTS.md.
    screenshots. A test proving a decoration exists does not prove the editor looks right.
 6. **Verify.** Run what the [TESTING](TESTING.md) matrix names for the change; keep exact
    commands, counts and exits.
-7. **Install.** `./Build_and_Install`, and report the installed version (decision A02).
+7. **Merge and install.** Merge as described below, then `./Build_and_Install` at `origin/main`,
+   and report the installed version (A35, A36).
 8. **Handoff.** Update the owning documents and PROGRESS at milestones; state what remains and
    the next executable step, without claiming that unrun checks passed.
 
 If an attempt fails repeatedly, stop patching blindly: preserve the evidence, minimize the
 reproduction, recheck assumptions against the pinned library version's documentation, and
 escalate a concrete blocker or design change.
+
+## Branches and parallel work
+
+Agents do all of this themselves (A35). The main checkout stays on `main` and clean; nobody works
+in it. Each task has its own branch in its own worktree, so agents never share files.
+
+1. **Start** from the newest `main`:
+   `git fetch origin`, then `git worktree add .claude/worktrees/<task> -b <task> origin/main`, then
+   `npm ci` and `npm run compile` in it. A worktree the agent's own tool made serves as well. Look
+   at the open pull requests first (`gh pr list`): when one changes the same files, either wait
+   for it or start from its branch and say so.
+2. **Work.** Commit at milestones and push the branch. Open the pull request with `gh pr create`
+   when the work is complete; its text follows the "Public repository" rules.
+3. **Bring in `main`** before merging: `git fetch origin`, `git merge origin/main`. Merge, do not
+   rebase: a pushed branch is never rewritten. In a conflict keep what both sides meant. In
+   DECISIONS and PROGRESS keep both entries; when an ID or a milestone number was taken on `main`
+   meanwhile, the branch renumbers its own. Run the checks again when code came in.
+4. **Merge** with `gh pr merge <number> --merge --match-head-commit <commit>` when all of this
+   holds: it is what was asked for; nothing in it still needs approval; the checks TESTING names
+   passed locally, host checks included; the run on GitHub is green for that commit; and
+   `origin/main` is contained in it. If `main` moved, go back to step 3.
+5. **Install and clean up.** Fetch, `git switch --detach origin/main` in the same worktree,
+   `./Build_and_Install`. Bring the main checkout along with `git pull --ff-only` if it is on `main`
+   and clean. Delete the merged branch on the remote. Remove the worktree with
+   `git worktree remove`, without `--force`: a refusal means that something in it is not saved.
+
+What the worktrees of one computer still share:
+
+| Shared | How it is kept apart |
+| --- | --- |
+| The desktop, which host checks take over | Each host check waits for a lock (`scripts/shared-lock.mjs`), so checks from several worktrees run one after another. Waiting is normal; do not stop another agent's check |
+| The extension installed in VS Code | Finished work only (A36). Installing takes a lock too, and an older `main` is refused |
+| The stash | Do not use it; commit on the branch instead |
+| The list of private names | Read from the main checkout, because git ignores it |
+
+Split work for several agents by feature or by area of the code, not by layer: two agents that
+both edit `src/webview/liveEditor.ts` or `src/extension.ts` will conflict. When a piece needs another
+piece's result, do them one after the other.
 
 ## Visual parity
 

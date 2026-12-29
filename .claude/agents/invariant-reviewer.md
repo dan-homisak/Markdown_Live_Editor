@@ -21,8 +21,7 @@ documentation check; use Read, Grep and Glob for everything else.
 ## Scope
 
 Review what the request names. By default: `git diff HEAD` plus the untracked files listed by
-`git status --short`. Ignore the generated bundle `media/liveEditor.js` except to confirm it
-changed when its sources did. Read only the parts of these documents the diff touches:
+`git status --short`; on a branch with commits, `git diff origin/main...HEAD` as well. Read only the parts of these documents the diff touches:
 
 - `AGENTS.md`: "Non-negotiable invariants" and "Verification and review".
 - `docs/ENGINEERING.md`: "Review priorities", "Visual parity" and "Lessons this repository

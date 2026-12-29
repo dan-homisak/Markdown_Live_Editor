@@ -35,6 +35,8 @@ export const STRICT_DIRS = ['docs', '.claude'];
 export const LINK_ONLY_FILES = ['README.md'];
 // This project's own budget for the always-loaded instruction file; detail belongs in docs/.
 export const AGENTS_MAX_LINES = 220;
+// Built by npm run compile and ignored by git, so a fresh checkout does not have them.
+const GENERATED_PATHS = new Set(['media/liveEditor.js']);
 
 const HISTORICAL = /^docs\/(sessions|plans|reports)\/(?!README\.md$)/;
 // Dated reports keep their original text: only links and line endings are checked.
@@ -189,7 +191,8 @@ export function checkDocs(root) {
           if (PATTERN_NEXT.test(next)) continue;
           const target = match[1].replace(/[.,;:]+$/, '');
           counts.paths += 1;
-          if (!existsSync(join(root, target))) report(file, n, `path does not exist: ${target}`);
+          if (GENERATED_PATHS.has(target) || existsSync(join(root, target))) continue;
+          report(file, n, `path does not exist: ${target}`);
         }
       }
     });

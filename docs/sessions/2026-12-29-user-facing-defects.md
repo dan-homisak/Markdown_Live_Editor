@@ -1,14 +1,19 @@
 # Session 2026-12-29: review for user-facing defects
 
-Status: closed · Updated: 2026-12-29
+Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: nothing; the corrections, the package updates and the GitHub workflow are done.
-- Next step: after the first push, read the first run of the workflow. Then decide P14.
+- Working on: milestone 13, agents manage git and work in parallel (A35, A36), on the branch
+  `agent-git-workflow`, which starts from `suggestions-fixes-and-checks` (milestones 9 to 12).
+- Next step: sign `gh` in (`gh auth login`); open and merge the pull request of
+  `suggestions-fixes-and-checks`, whose run on GitHub is green; run every host check on
+  `agent-git-workflow`, two of them started at once from two worktrees; fill in the open line of
+  milestone 13; open and merge its pull request with a merge commit; `./Build_and_Install` at
+  `origin/main`; move the main checkout to `main`; remove the merged branches.
 - Waiting on a decision: P14, rich text pasted into a code block.
-- Uncommitted: nothing; milestones 9 to 12 are on the branch `suggestions-fixes-and-checks`.
-- Installed: 0.1.252.
+- Uncommitted: nothing.
+- Installed: 0.1.252, milestones 9 to 12.
 
 ## Direction
 
@@ -129,3 +134,14 @@ Status: closed · Updated: 2026-12-29
 - Learned: removing old entries from the notices by their heading also removed a section that
   belonged to a package still bundled. After removing entries, run
   `node scripts/record-markdown-bundle-impact.mjs` again and see that it adds nothing.
+
+### 10. Git and parallel work
+
+- The first run of the workflow on GitHub: Linux, macOS and Windows green, 21 to 45 s each. That
+  was also the first run of milestones 9 to 12 on Windows and Linux.
+- → A35, A36: agents manage branches, pull requests and merging; VS Code holds finished work only.
+- Approved and installed on the development machine: `gh` 2.107.0, GitHub's command-line tool.
+- Learned: `gh pr merge --delete-branch` also switches the local checkout to `main`, which fails in
+  a worktree while the main checkout has `main`. Delete the remote branch separately.
+- Rejected: squash merges, because a branch that starts from another branch would then conflict
+  with its own content.
