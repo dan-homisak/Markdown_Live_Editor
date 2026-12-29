@@ -1,6 +1,7 @@
 import { ComparisonSession, ComparisonStore } from "./host/comparisonSession";
 import { diffSettingCommands } from "./host/diffSettings";
 import { DiffService } from "./host/diffService";
+import { AutomaticComparisons, DiffTab } from "./host/automaticComparisons";
 import { ComparisonCommandMessage, comparisonPlacement, ComparisonState, StoredComparison } from "./shared/comparison";
 import { DOCUMENT_ACCESS_SETTINGS, DocumentAccess, readDocumentAccess } from "./host/documentAccess";
 import { HistoryAvailability } from "./shared/historyAvailability";
@@ -74,6 +75,7 @@ let debugOutputChannel: vscode.OutputChannel | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const provider = new MarkdownLiveEditorProvider(context);
+  const automatic = new AutomaticComparisons(stockComparisons(allTabs()));
   let toggleQueue: Promise<void> = Promise.resolve();
   debugOutputChannel = vscode.window.createOutputChannel(
     "Markdown Live Editor",
@@ -113,10 +115,20 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(
       "markdownLiveRenderTables.toggleEditor",
       async (uri?: vscode.Uri) => {
-        toggleQueue = toggleQueue.catch(() => {}).then(() => toggleEditor(uri, provider));
+        toggleQueue = toggleQueue.catch(() => {}).then(() => toggleEditor(uri, provider, automatic));
         await toggleQueue;
       },
     ),
+    vscode.window.tabGroups.onDidChangeTabs(({ opened, changed, closed }) => {
+      automatic.closed(stockComparisons(closed), stockComparisons(allTabs()));
+      if (!vscode.workspace.getConfiguration("markdownLiveRenderTables").get<boolean>("diff.openAutomatically", true)) return;
+      for (const comparison of stockComparisons([...opened, ...changed])) {
+        if (!automatic.opensRendered(comparison)) continue;
+        automatic.keepRaw(comparison);
+        toggleQueue = toggleQueue.catch(() => {}).then(() => openAutomatically(comparison, provider, automatic))
+          .catch(error => logDebug(`Showing a comparison rendered failed: ${error}`));
+      }
+    }),
     vscode.commands.registerCommand(
       "markdownLiveRenderTables.showDebugLog",
       () => {
@@ -1105,6 +1117,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
 async function toggleEditor(
   uri: vscode.Uri | undefined,
   provider: MarkdownLiveEditorProvider,
+  automatic: AutomaticComparisons,
 ): Promise<void> {
   const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
   const activeInput = activeTab?.input;
@@ -1115,7 +1128,7 @@ async function toggleEditor(
   }
 
   if (activeTab && activeInput instanceof vscode.TabInputCustom && activeInput.viewType === LIVE_DIFF_VIEW_TYPE) {
-    await openStockComparison(activeTab, activeInput.uri, provider);
+    await openStockComparison(activeTab, activeInput.uri, provider, automatic);
     return;
   }
 
@@ -1170,15 +1183,75 @@ async function closeCompanion(closed: unknown, provider: MarkdownLiveEditorProvi
   if (companions.length > 0) await vscode.window.tabGroups.close(companions, true);
 }
 
+const SHOWN_TIMEOUT_MS = 1000;
+
+interface StockComparison extends DiffTab<vscode.Uri> { tab: vscode.Tab; input: vscode.TabInputTextDiff }
+
+function allTabs(): vscode.Tab[] {
+  return vscode.window.tabGroups.all.flatMap(group => group.tabs);
+}
+
+function stockComparisons(tabs: readonly vscode.Tab[]): StockComparison[] {
+  return tabs.flatMap(tab => tab.input instanceof vscode.TabInputTextDiff
+    ? [{ tab, input: tab.input, original: tab.input.original, modified: tab.input.modified, isActive: tab.isActive }] : []);
+}
+
+/** Shows a stock comparison rendered that has just come up. The focus stays where it is. */
+async function openAutomatically(opened: StockComparison, provider: MarkdownLiveEditorProvider, automatic: AutomaticComparisons): Promise<void> {
+  // The tab can become another one meanwhile, for example a pinned one after a double click.
+  const { viewColumn } = opened.tab.group, original = opened.original.toString(), modified = opened.modified.toString();
+  const current = (): StockComparison | undefined => stockComparisons(allTabs()).find(other => other.isActive && other.tab.group.viewColumn === viewColumn &&
+    other.original.toString() === original && other.modified.toString() === modified);
+  await untilShown(original, modified, () => !current());
+  const focused = await diffHasFocus(), now = current();
+  if (now) await openRenderedComparison(now.tab, now.input, provider, { preserveFocus: !focused, justOpened: true });
+  else automatic.release(opened);
+}
+
+/** A stock diff gets the focus once both texts are in it. Replaced any sooner, it leaves the focus nowhere. */
+function untilShown(original: string, modified: string, left: () => boolean): Promise<void> {
+  const ready = (): boolean => {
+    const visible = new Set(vscode.window.visibleTextEditors.map(({ document }) => document.uri.toString()));
+    return (visible.has(original) && visible.has(modified)) || left();
+  };
+  if (ready()) return Promise.resolve();
+  return new Promise(resolve => {
+    const check = (): void => { if (ready()) finish(); };
+    const listeners = [vscode.window.onDidChangeVisibleTextEditors(check), vscode.window.tabGroups.onDidChangeTabs(check)];
+    // One of the texts may never come, for example when a version is gone.
+    const timer = setTimeout(finish, SHOWN_TIMEOUT_MS);
+    function finish(): void {
+      clearTimeout(timer);
+      for (const listener of listeners) listener.dispose();
+      resolve();
+    }
+  });
+}
+
+/**
+ * Whether the keyboard is in a stock diff. A click in a list opens a diff and leaves the focus in the
+ * list, a command moves it into the diff, and no API tells which it was. The dry run of this command
+ * answers only when a diff has the focus. Without an answer nothing takes the focus.
+ */
+async function diffHasFocus(): Promise<boolean> {
+  try {
+    return !!await vscode.commands.executeCommand("diffEditor.switchSide", { dryRun: true });
+  } catch {
+    return false;
+  }
+}
+
 /** Shows a stock Markdown diff rendered: in its place, or beside it when its owner needs the tab. */
 async function openRenderedComparison(
   tab: vscode.Tab,
   input: vscode.TabInputTextDiff,
   provider: MarkdownLiveEditorProvider,
+  { preserveFocus = false, justOpened = false } = {},
 ): Promise<void> {
   const placement = comparisonPlacement(input.original, input.modified);
   if (!placement) return;
-  provider.rememberSourceView(input.modified, LIVE_DIFF_VIEW_TYPE);
+  // A diff that has just opened stands at the start until it knows its changes, and then goes to the first one.
+  if (!justOpened || !vscode.window.activeTextEditor?.selection.active.isEqual(new vscode.Position(0, 0))) provider.rememberSourceView(input.modified, LIVE_DIFF_VIEW_TYPE);
   const { viewColumn } = tab.group;
   const comparison = { original: input.original.toString(), modified: input.modified.toString(), title: tab.label };
   const isStockTab = (other: unknown): boolean => other instanceof vscode.TabInputTextDiff &&
@@ -1189,13 +1262,13 @@ async function openRenderedComparison(
     other.input.uri.toString() === comparison.modified);
   if (placement === "replace" && tab.isDirty && !sourceIsOpen) {
     await provider.rememberComparison(comparison);
-    await vscode.window.showTextDocument(input.modified, { viewColumn, preview: false });
+    await vscode.window.showTextDocument(input.modified, { viewColumn, preview: false, preserveFocus });
     await closeReplacedTab(viewColumn, isStockTab, true);
     await reopenActiveEditorWith(LIVE_DIFF_VIEW_TYPE);
     return;
   }
   await provider.openComparison(comparison,
-    { viewColumn, preserveFocus: false, preview: tab.isPreview && placement === "replace" });
+    { viewColumn, preserveFocus, preview: tab.isPreview && placement === "replace" });
   if (placement === "replace") await closeReplacedTab(viewColumn, isStockTab, sourceIsOpen);
 }
 
@@ -1203,9 +1276,11 @@ async function openStockComparison(
   tab: vscode.Tab,
   modified: vscode.Uri,
   provider: MarkdownLiveEditorProvider,
+  automatic: AutomaticComparisons,
 ): Promise<void> {
   const comparison = provider.comparisonFor(modified);
   if (!comparison) return;
+  automatic.keepRaw({ original: vscode.Uri.parse(comparison.original, true), modified });
   const { viewColumn } = tab.group;
   const viewState = await provider.captureLiveView(modified, LIVE_DIFF_VIEW_TYPE);
   await vscode.commands.executeCommand("vscode.diff", vscode.Uri.parse(comparison.original, true), modified, comparison.title,

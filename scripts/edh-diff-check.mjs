@@ -23,6 +23,8 @@ const debugPort = await freePort(), driverPort = await freePort(), token = rando
 for (const directory of [path.join(profile, "User"), workspace, driver, qa]) await mkdir(directory, { recursive: true });
 const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.restoreWindows": "none", "workbench.secondarySideBar.defaultVisibility": "hidden",
   "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on",
+  // Most sections measure the stock diff first. The one about automatic opening turns this on.
+  "markdownLiveRenderTables.diff.openAutomatically": false,
   ...(theme ? { "workbench.colorTheme": theme } : {}) };
 await writeFile(path.join(profile, "User/settings.json"), JSON.stringify(settings));
 await writeFile(path.join(driver, "package.json"), JSON.stringify({ name: "comparison-driver", publisher: "local-test", version: "0.0.1",
@@ -1497,6 +1499,124 @@ try {
     console.log(`     scrolling 240 px a frame: median ${frames.median.toFixed(1)}, 95% ${frames.p95.toFixed(1)}, worst ${frames.worst.toFixed(1)} ms`);
   };
   // Numbers and no judgment: `--measure`, on a document of 20,000 lines with 400 changes.
+  const automatically = on => api(`await vscode.workspace.getConfiguration("markdownLiveRenderTables").update("diff.openAutomatically", ${on}, vscode.ConfigurationTarget.Global);`);
+  const kinds = async () => (await tabs()).map(tab => `${tab.kind}${tab.active ? "*" : ""}${tab.preview ? " preview" : ""}`);
+  /** `list`, `page` or whatever else has the keyboard. */
+  const keyboard = () => evaluate(workbench, `(() => { const at = document.activeElement; return at.matches("iframe.webview") ? "page" : at.closest(".scm-view .monaco-list") ? "list" : at.closest(".monaco-diff-editor") ? "stock diff" : at.tagName + "." + at.className; })()`);
+  await section("automatic: a comparison opens rendered by itself, and the keyboard stays where it was", async () => {
+    await closeAll();
+    await automatically(true);
+    try {
+      const far = { original: path.join(workspace, "far-before.md"), modified: path.join(workspace, "far.md") };
+      const text = change => [...Array.from({ length: 120 }, (_, index) => `Line ${index + 1}.`), `Far down is ${change}.`, ""].join("\n");
+      await writeFile(far.original, text("old")); await writeFile(far.modified, text("new"));
+      const open = (pair, title, options = "preview: true") => api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, ${JSON.stringify(title)}, { ${options} });`);
+      const becomes = (expected, what) => until(async () => JSON.stringify(await kinds()) === JSON.stringify(expected), what, 6000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await tabs())}`); });
+      const live = "Markdown Diff Editor";
+
+      await open(far, "far");
+      await becomes([`${live}* preview`], "one rendered tab");
+      let page = await rendered();
+      assert.equal((await tabs())[0].label, "far");
+      await until(async () => await keyboard() === "page", "the keyboard in a comparison a command opened", 3000).catch(async error => { throw new Error(`${error.message}: ${await keyboard()}`); });
+      assert.ok(await page.run(`return [...now.contentDOM.querySelectorAll(".cm-line")].some(line => { const box = line.getBoundingClientRect(); return line.textContent === "Far down is new." && box.top > 0 && box.bottom < win.innerHeight; });`), "the first change is in view, as in the stock diff");
+
+      // The eye button goes to raw, and raw stays raw for as long as the tab is open.
+      await toggle();
+      await becomes(["stock* preview"], "the raw comparison");
+      await sleep(700);
+      assert.deepEqual(await kinds(), ["stock* preview"], "it stays raw");
+      await open(files, "other", "preview: false");
+      await becomes(["stock preview", `${live}*`], "another comparison beside it");
+      await open(far, "far");
+      await sleep(700);
+      assert.ok((await kinds()).includes("stock* preview"), `raw when it is opened again: ${await kinds()}`);
+      await closeAll();
+      await open(far, "far");
+      await becomes([`${live}* preview`], "rendered again after its tab was closed");
+
+      // One after the other, faster than a page loads.
+      await closeAll();
+      await open(files, "first"); await open(far, "second"); await open(files, "third"); await open(far, "last");
+      await becomes([`${live}* preview`], "only the last one");
+      await sleep(700);
+      assert.deepEqual((await tabs()).map(tab => tab.label), ["last"]);
+      page = await rendered();
+      assert.ok((await page.run("return now.state.doc.toString();")).includes("Far down is new."));
+
+      // A file with unsaved changes.
+      await closeAll();
+      await api(`const editor = await vscode.window.showTextDocument(${uri(far.modified)}); await editor.edit(edit => edit.insert(new vscode.Position(0, 0), "Unsaved. ")); await vscode.commands.executeCommand("workbench.action.closeOtherEditors");`);
+      await open(far, "unsaved");
+      await until(async () => (await tabs()).some(tab => tab.kind === live && tab.active) && !(await tabs()).some(tab => tab.kind === "stock"), "a file with unsaved changes");
+      assert.equal(await documentText(far.modified), `Unsaved. ${text("new")}`);
+      assert.equal(await readFile(far.modified, "utf8"), text("new"), "nothing was saved");
+
+      // One that was open while this was off waits until someone looks at it.
+      await closeAll();
+      await automatically(false);
+      await open(far, "waits", "preview: false"); await open(files, "in front", "preview: false");
+      await sleep(400);
+      assert.deepEqual(await kinds(), ["stock", "stock*"], "off means raw");
+      await automatically(true);
+      await sleep(300);
+      assert.deepEqual(await kinds(), ["stock", "stock*"]);
+      await api(`await vscode.commands.executeCommand("workbench.action.openEditorAtIndex1");`);
+      await becomes([`${live}*`, "stock"], "rendered once it is in front");
+
+      // From the list of Source Control: one click leaves the keyboard there, two go into the comparison.
+      const repository = `(async () => { const git = vscode.extensions.getExtension("vscode.git"), api = (await git.activate()).getAPI(1);
+        return api.repositories.find(({ rootUri }) => rootUri.path.endsWith("/repository")) ?? await api.openRepository(${uri(path.dirname(tracked))}); })()`;
+      await until(() => api(`const repository = await ${repository}; if (!repository) return false; await repository.status(); return repository.state.workingTreeChanges.length > 0;`), "the change in the repository");
+      await api(`await vscode.commands.executeCommand("workbench.view.scm");`);
+      for (const clicks of [1, 2]) {
+        await closeAll();
+        const row = await until(() => evaluate(workbench, `(() => { const row = [...document.querySelectorAll(".scm-view .monaco-list-row")].find(row => /tracked/.test(row.textContent)), box = row?.getBoundingClientRect(); return box && { x: box.left + 60, y: box.top + box.height / 2 }; })()`), "the file in the list");
+        for (let count = 1; count <= clicks; count++) for (const type of ["mousePressed", "mouseReleased"]) await workbench.send("Input.dispatchMouseEvent", { type, ...row, button: "left", clickCount: count, buttons: type === "mousePressed" ? 1 : 0 });
+        await becomes([`${live}*${clicks === 1 ? " preview" : ""}`], `the comparison after ${clicks} click(s)`);
+        await rendered();
+        await sleep(300);
+        assert.equal(await keyboard(), clicks === 1 ? "list" : "page", `the keyboard after ${clicks} click(s)`);
+        if (clicks === 1) await screenshot("rendered-from-source-control");
+      }
+      await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar");`);
+    } finally {
+      await automatically(false);
+    }
+  });
+
+  if (process.argv.includes("--measure")) await section("measure opening: what shows until a comparison is there", async () => {
+    // In every frame: whether the stock diff has its colors, and whether a page lies there.
+    await evaluate(workbench, `(() => { const shows = element => !!element && element.getBoundingClientRect().height > 0 && getComputedStyle(element).visibility !== "hidden"; window.mlrtFrames = [];
+      const look = () => { window.mlrtFrames.push([performance.timeOrigin + performance.now(), shows(document.querySelector(".monaco-diff-editor")), !!document.querySelector(".monaco-diff-editor .line-insert, .monaco-diff-editor .line-delete"), [...document.querySelectorAll("iframe.webview")].some(shows)]); window.mlrtLooking = requestAnimationFrame(look); }; look(); return true; })()`);
+    const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
+    try {
+      for (const on of [false, true]) {
+        await automatically(on);
+        const seen = { opened: [], stock: [], colored: [], text: [], changes: [] };
+        for (let round = 0; round < 9; round++) {
+          await closeAll(); await sleep(250);
+          clients.clear();
+          await evaluate(workbench, "window.mlrtFrames.length = 0; true");
+          const asked = performance.timeOrigin + performance.now();
+          await openStock();
+          if (!on) { await stockChanges(); await sleep(60); }
+          else {
+            const page = await comparisonPage();
+            await until(() => page.run("return !!doc.querySelector('.mlrt-diff-line');"), "the changes");
+            seen.changes.push(performance.timeOrigin + performance.now() - asked);
+            const painted = await page.run(`const paint = win.performance.getEntriesByName("first-contentful-paint")[0]; return paint ? win.performance.timeOrigin + paint.startTime : null;`);
+            if (painted) seen.text.push(painted - asked);
+          }
+          const frames = await evaluate(workbench, "window.mlrtFrames"), stock = frames.filter(([, shown]) => shown);
+          if (stock.length) { seen.opened.push(stock[0][0] - asked); seen.stock.push(stock.at(-1)[0] - stock[0][0] + 16); }
+          seen.colored.push(frames.filter(([, , colored]) => colored).length);
+        }
+        console.log(`     ${on ? "rendered" : "stock"}:`, JSON.stringify(Object.fromEntries(Object.entries(seen).filter(([, all]) => all.length).map(([name, all]) => [name, { median: Math.round(middle(all)), worst: Math.round(Math.max(...all)), count: all.length }]))));
+      }
+    } finally { await evaluate(workbench, "cancelAnimationFrame(window.mlrtLooking); true"); await automatically(false); }
+  });
+
   if (process.argv.includes("--measure")) await section("measure: a large document", async () => {
     await closeAll();
     const block = index => `## Part ${index}\n\nA paragraph with **strong** text, \`code\` and a [link](https://example.com/${index}).\n\n- one\n- two\n\n| A | B |\n| --- | --- |\n| ${index} | cell |\n\n`;
@@ -1588,7 +1708,12 @@ try {
     await closeAll();
     await api(`provider.set("/note.md", ${JSON.stringify(modified.replace("both.", "both, as proposed."))});
       await vscode.commands.executeCommand("vscode.diff", ${uri(files.modified)}, vscode.Uri.parse("proposal:/note.md"), "Proposed note.md", { preview: true });`);
-    await sleep(500);
+    // Its tab stays as it is, also where comparisons open rendered by themselves.
+    await automatically(true);
+    await api(`await vscode.commands.executeCommand("workbench.action.keepEditor");`);
+    await sleep(700);
+    assert.deepEqual(await kinds(), ["stock*"], "it opens raw");
+    await automatically(false);
     await toggle();
     await rendered();
     assert.deepEqual((await tabs()).map(({ kind, label, active }) => ({ kind, label, active })), [
@@ -1611,10 +1736,23 @@ try {
     await stockChanges();
     await toggle();
     await rendered();
+    // Beside it one that was switched to raw, although comparisons open rendered.
+    const raw = { original: path.join(workspace, "raw-before.md"), modified: path.join(workspace, "raw.md") };
+    await writeFile(raw.original, original); await writeFile(raw.modified, modified);
+    await automatically(true);
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(raw.original)}, ${uri(raw.modified)}, "raw", { preview: false });`);
+    await until(async () => (await kinds()).join() === "Markdown Diff Editor,Markdown Diff Editor*", "both rendered");
+    await rendered();
+    await toggle();
+    await until(async () => (await kinds()).join() === "Markdown Diff Editor,stock*", "one of them raw");
     clients.clear();
     await api(`setTimeout(() => vscode.commands.executeCommand("workbench.action.reloadWindow"), 50);`);
     await sleep(1500);
     await until(() => api("return true;").catch(() => false), "the driver extension after the reload", 30000);
+    await sleep(1500);
+    assert.deepEqual(await kinds(), ["Markdown Diff Editor", "stock*"], "raw stays raw over a reload");
+    await automatically(false);
+    await api(`await vscode.commands.executeCommand("workbench.action.closeActiveEditor");`);
     const page = await rendered();
     assert.equal(await page.run("return old.state.doc.toString();"), original);
     assert.deepEqual((await tabs()).map(({ kind, label }) => ({ kind, label })), [{ kind: "Markdown Diff Editor", label: "before.md ↔ note.md" }]);

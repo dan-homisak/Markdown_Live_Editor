@@ -4,12 +4,13 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
-  collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: merge pull request 10 (step 4) when its checks are green, install; then step 5 on its own branch
+- Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
+  `live-diff-automatic`. Steps 1 to 4 are merged (4270e08)
+- Next step: sections `beside` and `reload` with the setting on, documents (README, spec, ARCHITECTURE, TESTING, A45,
+  plan, PROGRESS milestone 20), a review, all checks, merge, install; then try GitLens and Source Control by hand
 - Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
-- Uncommitted: nothing
-- Installed: 0.1.259, with steps 1 to 3
+- Uncommitted: the implementation, until its first commit
+- Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
 
@@ -21,38 +22,16 @@ Status: open · Updated: 2026-12-29
 
 ## Checkpoints
 
-### 1. to 6. Route, and how the page holds two editors (step 1)
+### 1. to 11. Step 1: route, and two editors in one page (merged)
 
-- Learned: in VS Code 1.150 a custom editor opened on the changed file replaces a stock diff tab
-  that is in preview. A pinned one stays and must be closed, after looking the tab up again: the
-  earlier reference throws. The swap took 16 to 23 ms with a trivial page; the real page is not measured.
-- Rejected: a custom editor shown by the stock diff (two separate pages, and Undo does not reach
-  the document), and the proposed `customEditorDiffs` API (needs a launch flag on every machine).
+- Learned: a custom editor opened on the changed file replaces a stock diff tab that is in preview. A pinned one
+  stays and must be closed, after looking the tab up again: the earlier reference throws.
+- Rejected: a custom editor shown by the stock diff (two pages, Undo does not reach the document), the proposed
+  `customEditorDiffs` API (needs a launch flag), and the original in a nested frame (no shortcuts, no copy).
 - Learned: Claude Code finds its diff by its tab and takes the tab closing as a rejection.
-- Rejected: the original in a nested frame. VS Code forwards shortcuts and copy only from the outer page.
-- Decided (agent): both panes scroll from one wheel handler, as the stock editor does; following scroll
-  events would lag a frame. Hidden syntax is revealed where a change touches the hidden part itself.
-- The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
-  breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
-  "Reopen Editor With...".
-- Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
-  modified file or the document is open in another group (`doHandleCloseConfirmation`). So the way in
-  with unsaved changes goes through the plain file, and the way back leaves the rendered tab open.
-
-### 7. Tests and documents of step 1 (cb3f457, 58efebe)
-
-- VS Code keeps a closed document in memory for minutes, so deleting the original's file does not
-  make it unreadable until the window reloads.
-- Code and quote lines paint their fill on a layer of their own below the selection and clear the
-  line's background with `!important`. Anything that colors such a line has to paint there.
-
-### 10. and 11. Review of step 1 fixed (f881331), ready to merge
-
-- Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
-  CodeMirror keeps the old content of nested compartments on a reconfiguration.
-- Direction: changes in tables must be as clear to the eye as in the text, whatever shading the
-  table has. The section `tables:` compares painted colors (OKLab); `--colors` prints them.
-- The table parser wants three dashes, so `| :-- |` is no table in this editor.
+- The view type is `Markdown Diff Editor`: the breadcrumbs show the raw identifier.
+- Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the file. So the
+  way in with unsaved changes goes through the plain file, and the way back leaves the rendered tab open.
 
 ### 12. to 14. Step 2: tables
 
@@ -195,6 +174,16 @@ Status: open · Updated: 2026-12-29
 - Kept: a paste or Replace All can write into hidden rows, which then show as changes; A44 has to say so.
 - Old rows that did not change stay while typing. A key in a table of 2,000 rows, inline: median 628 to 49 ms, worst 1,057 to 802.
 - All checks passed on the final code (milestone 19). One arrow click inline did nothing once in 53 tries; not explained.
-- Step 5 needs `onStartupFinished`: without an activation event the first comparison opens before the extension runs.
-  Rules: only the active tab, only `replace` placements; one switched to raw, or open at the start, stays raw.
-- Step 5, to find out first: where the focus goes when `openWith` runs with `preserveFocus` over a focused diff.
+
+### 24. Step 5: opening by itself
+
+- `onStartupFinished` is needed: without an activation event the first comparison opens before the extension runs.
+  Rules in `AutomaticComparisons`: only the active tab, only `replace` placements; one switched to raw, or open when
+  the extension starts, stays raw until its tab closes.
+- Measured: `openWith` with `preserveFocus` leaves the focus in a list that had it, but nowhere (the body) when the
+  stock diff had it. Without it, a click in the Source Control list would move the keyboard into the document.
+- No API tells which it was. `diffEditor.switchSide` with `{ dryRun: true }` answers only when a diff has the focus;
+  right in all four cases tried. VS Code moves the focus once both texts are in the diff, so the swap waits for that.
+- A diff that was just opened stands at the top, so its scroll position is not taken over: the first change shows.
+- Measured: the stock diff shows 45 ms, its colors two frames; the rendered changes are there 508 ms after the
+  request (median of nine, worst 656). Between them the pane is empty while the page loads.

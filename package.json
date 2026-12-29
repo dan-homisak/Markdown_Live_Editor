@@ -28,6 +28,9 @@
     "Other"
   ],
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
       {
@@ -172,6 +175,11 @@
           "type": "boolean",
           "default": true,
           "description": "Highlight other occurrences of the word at the caret, or of the selected text, throughout the document (including rendered table cells), like VS Code. Uses the theme's selection highlight color."
+        },
+        "markdownLiveRenderTables.diff.openAutomatically": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show comparisons of Markdown files rendered when they open, for example from Source Control. The eye button in the title bar switches between rendered and raw. A comparison another extension waits on, such as an edit to approve, always opens raw."
         },
         "markdownLiveRenderTables.debug": {
           "type": "boolean",
