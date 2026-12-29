@@ -36,7 +36,6 @@ Status: open · Updated: 2026-12-29
 - Learned: the engine merges an edited table cell with a row inserted after it, so tables need
   their own row, column and cell matching. Four small cases were correct; 8,000 lines with 83
   changes took 13 ms.
-- Checks: `npm ci` and `npm test` with the new dependency, exit 0. No host check has run yet.
 
 ### 2. How the page holds two editors
 
@@ -44,10 +43,6 @@ Status: open · Updated: 2026-12-29
   the editor's own element, and page-wide listeners act only for the editor that owns the event.
 - Rejected: the original in a nested frame. It would isolate all state, but VS Code forwards
   shortcuts and copy only from the outer page, so they would fail in the original's side.
-- Learned: the state is in `documentSelectionState.ts`, `clipboardCutState.ts`,
-  `documentClipboard.ts`, `tableNavigation.ts`, `table/tableRangeSelection.ts`,
-  `table/tableClipboard.ts` and `table/tableStructureControls.ts`. A table wrapper can be detached
-  when its cleanup runs, so the key comes from the view and not from a lookup through the wrapper.
 - Learned: the stock diff takes its colors from `diffEditor.*` with fallbacks (gutter to line to
   text color), marks an empty character range with a 3 px bar, and draws filler as 8 px diagonal
   stripes at -45 degrees.
@@ -56,18 +51,11 @@ Status: open · Updated: 2026-12-29
 
 - Done: state per editor (dd47440, 33aff7c), `src/editor/editorScope.ts`; `src/shared/diffModel.ts`,
   `src/host/diffComputer.ts`, `src/shared/comparison.ts` with unit tests.
-- Checks after 33aff7c, all exit 0: `npm test` (59 of 59), then the visual, structure, editing
-  surface, editor state, find, rendering and release host checks.
 - Decided (agent): the original's pane scrolls in step with the modified one from one wheel
   handler, as the stock editor scrolls both from script; following scroll events would lag a frame.
 - Decided (agent): hidden syntax is revealed where a change touches the hidden part itself. Not in
   a block that exists on one side only, where the whole line is colored.
 - Decided (agent): `diffEditor.ignoreTrimWhitespace` is followed, on by default as in stock.
-- Learned: the engine's package is an ES module only, so tests load it through esbuild, as shipped.
-- Open, to try in the host check: closing a stock diff tab whose document has unsaved changes may
-  ask to save. If so, that tab stays open and the rendered diff opens beside it.
-
-### 4. Host side and revealed source done (5e5a10c)
 
 ### 5. The page works; alignment redone
 
@@ -95,7 +83,7 @@ Status: open · Updated: 2026-12-29
 
 ### 8. Older checks, measurement, review
 
-- Results are in PROGRESS, milestone 15. Typing is slow in long documents with many lists because of
+- Typing is slow in long documents with many lists because of
   `classifyMarkdownLists`; older than this work and proposed as a task of its own.
 
 ### 10. Review findings fixed; tables need to stand out more
