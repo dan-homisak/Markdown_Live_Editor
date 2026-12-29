@@ -68,6 +68,7 @@ import {
   tableSelectionStart,
 } from "./tableRangeSelection";
 import { getRenderedTableModel, getTableWidgetTable } from "./tableWidgetState";
+import { isFindWidgetEvent } from "../find/findWidget";
 import { dispatchTableSourceEdit, isCurrentTable, refuseTableEdit } from "./tableSourceWrite";
 import { escapeMarkdownText } from "../../shared/markdownEscape";
 import { deleteTableSelection } from "./tableDeletion";
@@ -146,6 +147,7 @@ export function bindTableClipboard(
     getTableWidgetTable(wrapper) ?? getRenderedTableModel(wrapper) ?? initialTable;
 
   const onCopy = (event: ClipboardEvent): void => {
+    if (isFindWidgetEvent(event)) return;
     const selection = getTableRangeSelection(doc);
     const requested = requestedMenuCopies.get(doc);
     const requestedForWrapper = requested?.wrapper === wrapper
@@ -191,6 +193,11 @@ export function bindTableClipboard(
   };
 
   const onCut = (event: ClipboardEvent): void => {
+    if (isFindWidgetEvent(event)) return;
+    if (view.state.readOnly) {
+      onCopy(event);
+      return;
+    }
     const selection = getTableRangeSelection(doc);
     if (!selection || selection.wrapper !== wrapper || !event.clipboardData) {
       return;
@@ -236,6 +243,7 @@ export function bindTableClipboard(
   };
 
   const onPaste = (event: ClipboardEvent): void => {
+    if (isFindWidgetEvent(event)) return;
     if (!event.clipboardData) {
       return;
     }
@@ -278,6 +286,10 @@ export function bindTableClipboard(
       return;
     }
     event.preventDefault();
+    if (view.state.readOnly) {
+      announce(doc, "This document is read-only.");
+      return;
+    }
     deleteTableSelection(view, wrapper, selectionRectangle(selection), selection.kind, behavior, selection.cells);
     clearPendingClipboardCut(doc);
     setPendingCutToken(doc, undefined);
@@ -656,6 +668,10 @@ function pasteClipboardData(
   eventTarget: EventTarget | null,
 ): boolean {
   const doc = wrapper.ownerDocument;
+  if (view.state.readOnly) {
+    announce(doc, "This document is read-only.");
+    return true;
+  }
   const selection = getTableRangeSelection(doc);
   const candidateActiveCell =
     findCell(eventTarget) ?? findCell(doc.activeElement);

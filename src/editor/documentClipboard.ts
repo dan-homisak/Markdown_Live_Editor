@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
 import MarkdownIt from "markdown-it";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
+import { isFindWidgetEvent } from "./find/findWidget";
 import {
   ClipboardCopyMode,
   ClipboardDocumentPayload,
@@ -29,7 +30,7 @@ import {
 import { allowTableSourceChange } from "../shared/tableSourceProtection";
 import { escapeMarkdownText } from "../shared/markdownEscape";
 import { distributePaste, joinCopiedSelections } from "../shared/multiCursorModel";
-import { HtmlClipboardStructure, plainTextPasteReason } from "../shared/clipboardPasteSource";
+import { HtmlClipboardStructure, insertConvertedTables, plainTextPasteReason } from "../shared/clipboardPasteSource";
 import { deleteBetweenTables } from "./tableBoundaryNavigation";
 import { planTableDeletion, TableDeletionBehavior } from "../shared/tableDeletion";
 import { editorDragPosition } from "./dragPosition";
@@ -135,6 +136,8 @@ turndown.escape = escapeMarkdownText;
 const VSCODE_EDITOR_CLIPBOARD_TYPE = "vscode-editor-data";
 
 let armedDocumentPasteMode: ClipboardPasteMode | null = null;
+/** The line last copied or cut without a selection, while it is still the last copy. */
+let copiedLine: string | null = null;
 let requestedDocumentCopyMode: ClipboardCopyMode | null = null;
 const documentMenuClosers = new WeakMap<Document, () => void>();
 
@@ -259,7 +262,16 @@ export function installDocumentClipboard(
     return true;
   };
 
+  /** With no selection CodeMirror copies the caret's line; remember its text to know it again. */
+  const noteCopiedLine = (): void => {
+    const { main } = view.state.selection;
+    copiedLine = main.empty ? view.state.doc.lineAt(main.head).text || null : null;
+  };
+
   const onCopy = (event: ClipboardEvent): void => {
+    if (isFindWidgetEvent(event)) return;
+    // Whatever is copied now replaces the line remembered below.
+    copiedLine = null;
     if (
       event.defaultPrevented ||
       getTableRangeSelection(doc) ||
@@ -276,6 +288,7 @@ export function installDocumentClipboard(
     );
     const range = atomicDocumentSelection(view);
     if ((!range && !projection) || !event.clipboardData) {
+      noteCopiedLine();
       return;
     }
     const requestedMode = requestedDocumentCopyMode;
@@ -300,6 +313,14 @@ export function installDocumentClipboard(
   };
 
   const onCut = (event: ClipboardEvent): void => {
+    if (isFindWidgetEvent(event)) return;
+    // Whatever is copied now replaces the line remembered below.
+    copiedLine = null;
+    if (view.state.readOnly) {
+      // Nothing can be moved out of this document; its text is copied.
+      onCopy(event);
+      return;
+    }
     if (
       event.defaultPrevented ||
       getTableRangeSelection(doc) ||
@@ -316,6 +337,7 @@ export function installDocumentClipboard(
     );
     const range = atomicDocumentSelection(view);
     if ((!range && !projection) || !event.clipboardData) {
+      noteCopiedLine();
       return;
     }
     const token = createToken();
@@ -373,6 +395,7 @@ export function installDocumentClipboard(
   };
 
   const onPaste = (event: ClipboardEvent): void => {
+    if (isFindWidgetEvent(event)) return;
     if (
       event.defaultPrevented ||
       getTableRangeSelection(doc) ||
@@ -381,12 +404,23 @@ export function installDocumentClipboard(
     ) {
       return;
     }
+    if (view.state.readOnly) {
+      event.preventDefault();
+      event.stopPropagation();
+      announce(doc, "This document is read-only.");
+      return;
+    }
     if (pasteIntoSeveralSelections(event)) {
+      return;
+    }
+    const data = readTransfer(event.clipboardData);
+    if (armedDocumentPasteMode === null && copiedLine !== null && data.plain === copiedLine && view.state.selection.main.empty) {
+      // A line copied without a selection goes in as a line above this one.
+      // CodeMirror copied it, and its own paste does that.
       return;
     }
     const mode = armedDocumentPasteMode ?? readPasteMode(doc);
     armedDocumentPasteMode = null;
-    const data = readTransfer(event.clipboardData);
     const markdown = documentPasteMarkdown(data, mode);
     if (markdown === null) {
       if (atomicDocumentSelection(view)) {
@@ -2008,13 +2042,7 @@ function htmlToReadableMarkdown(html: string): string {
     replacements.set(token, htmlTableToReadableMarkdown(table, classStyles));
     table.replaceWith(parsed.createTextNode(token));
   });
-  let markdown = turndown.turndown(parsed.body.innerHTML);
-  replacements.forEach((replacement, token) => {
-    markdown = markdown.replace(token, `\n\n${replacement}\n\n`);
-  });
-  return normalizeText(markdown)
-    .replace(/\n{3,}/g, "\n\n")
-    .trimEnd();
+  return normalizeText(insertConvertedTables(turndown.turndown(parsed.body.innerHTML), replacements));
 }
 
 interface ImportedHtmlCell {
@@ -2322,6 +2350,7 @@ function applyDocumentPaste(
         Transaction.addToHistory.of(true),
       ],
       userEvent: "input.paste",
+      scrollIntoView: true,
     });
   } else if (
     completesTableMove &&
@@ -2356,6 +2385,7 @@ function applyDocumentPaste(
         Transaction.addToHistory.of(true),
       ],
       userEvent: "input.paste",
+      scrollIntoView: true,
     });
   }
   clearPendingClipboardCut(doc);
@@ -2422,6 +2452,7 @@ function dispatchCompositeSelectionReplacement(
       isolateHistory.of("before"),
     ],
     userEvent,
+    scrollIntoView: true,
   });
   return true;
 }
@@ -2501,6 +2532,7 @@ function dispatchCompositeMoveToDocument(
       Transaction.addToHistory.of(true),
     ],
     userEvent: "input.paste",
+    scrollIntoView: true,
   });
   return "completed";
 }
@@ -2560,6 +2592,7 @@ function dispatchTableMoveToDocument(
       Transaction.addToHistory.of(true),
     ],
     userEvent: "input.paste",
+    scrollIntoView: true,
   });
   return "completed";
 }

@@ -210,7 +210,8 @@ export function resolveMarkdownSourceLink(link: MarkdownSourceLink, documentUri:
   if (/^[a-z][a-z\d+.-]*:/i.test(file) || /^[\\/]{2}/u.test(file)) {
     return { ok: false, reason: "Wikilinks must name a note or a document path." };
   }
-  const note = file && !/\.[^./\\]+$/u.test(file) ? `${file}.md` : file;
+  // A dot in a note's name is not an extension: `v1.2 notes` and `Release 1.2` are notes.
+  const note = file && !/\.(?=[^.]*[a-z])[a-z\d]+$/iu.test(file) ? `${file}.md` : file;
   const encoded = note.split("/").map(part => encodeURIComponent(part)).join("/");
   return resolveMarkdownLinkDestination(encoded + (heading.length ? `#${encodeURIComponent(heading.join("#"))}` : ""), documentUri);
 }
@@ -229,7 +230,7 @@ export function markdownFragmentOffset(source: string, tree: Tree, fragment: str
   const normalize = (value: string): string => value.replace(/[*_~`]/g, "").trim().toLocaleLowerCase();
   const slug = (value: string): string => normalize(value).replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/gu, "-");
   const wanted = fragment.split("#").map(normalize);
-  const ancestry: string[] = [];
+  const ancestry: { level: number; text: string }[] = [];
   let result: number | null = null;
   tree.iterate({ enter(ref) {
     if (result !== null || literalNodes.has(ref.name)) return false;
@@ -237,9 +238,11 @@ export function markdownFragmentOffset(source: string, tree: Tree, fragment: str
     if (!heading) return;
     const level = Number(heading[1]);
     const text = source.slice(ref.from, ref.to).split("\n")[0].replace(/^#{1,6}\s+/u, "").replace(/\s+#+\s*$/u, "");
-    ancestry.length = level - 1; ancestry[level - 1] = normalize(text);
+    // Only the headings that are there: a level may be skipped.
+    while (ancestry.length && ancestry[ancestry.length - 1].level >= level) ancestry.pop();
+    ancestry.push({ level, text: normalize(text) });
     if (wanted.length === 1 ? (normalize(text) === wanted[0] || slug(text) === wanted[0])
-      : wanted.every((part, index) => ancestry.slice(-wanted.length)[index] === part)) result = ref.from;
+      : wanted.every((part, index) => ancestry.slice(-wanted.length)[index]?.text === part)) result = ref.from;
   } });
   return result;
 }

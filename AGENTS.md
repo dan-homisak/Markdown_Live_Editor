@@ -119,9 +119,10 @@ Run from the repository root. Results of the last full run are in PROGRESS.
 | `npm run test:all` | Everything above that is a gate today, in order |
 | `./Build_and_Install` | Bump the patch version, `npm ci`, package the VSIX, reinstall it into VS Code, verify the installed payload |
 
-Focused host checks and their flags are listed in TESTING. There is no lint configuration and no
-CI (Q05, Q06); do not invent other working commands. Use `npm ci`, not `npm install`, unless
-deliberately changing dependencies. Keep Windows and macOS working: prefer portable Node scripts.
+Focused host checks and their flags are listed in TESTING. GitHub runs the checks that need no VS
+Code window on every push (A34); the host checks run only locally. There is no lint configuration
+(Q06); do not invent other working commands. Use `npm ci`, not `npm install`, unless deliberately
+changing dependencies. Keep Windows and macOS working: prefer portable Node scripts.
 
 - `media/liveEditor.js` is a tracked build output. Never edit it by hand; a source change and the
   bundle `npm run compile` produces from it belong in the same commit.

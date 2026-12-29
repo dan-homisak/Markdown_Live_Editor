@@ -1,29 +1,32 @@
 # Progress and handoff
 
-Updated: 2026-11-16.
+Updated: 2026-12-29.
 
 ## Actual repository state
 
-- Git: branch `main`, the only branch, with a remote. Milestones 1 to 8 below are committed;
-  milestone 8 is not pushed. The history was rewritten on 2026-11-13 (milestone 4), so
-  every commit hash cited in these documents is the one in use after that rewrite.
-- Product source differs from 047e615 in five places: the list-nesting fix of milestone 3, the
+- Git: branch `main` with a remote. Milestones 1 to 8 below are on it; milestones 9 to 12 go to it
+  through a pull request from the branch `suggestions-fixes-and-checks`. The history was rewritten
+  on 2026-11-13 (milestone 4), so every commit hash cited in these documents is the one in use
+  after that rewrite.
+- Product source differs from 047e615 in six places: the list-nesting fix of milestone 3, the
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
-  cursors in milestone 7, and wikilinks in a workspace folder in milestone 8. The extension
+  cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
+  typing in milestone 9, and the corrections of milestone 10. The extension
   version is a build counter: `Build_and_Install` raises it on every run. The installed version
-  is 0.1.246, the committed tree.
+  is 0.1.252, which includes milestones 9 to 12.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
 - Gates that pass: unit tests; the visual, structure-control, toggle, save-and-typing,
-  editing-surface, find, wikilink, rendering and whole-surface release host checks; the
-  documentation and privacy checks; the agent tooling tests; and the install. On macOS the
-  rendering, release and find checks fail for reasons recorded in TESTING, not the editor's. Two host runs are not gates: the preview-only run, which reports a
+  editing-surface, editor-state, find, wikilink, rendering and whole-surface release host
+  checks; the documentation and privacy checks; the agent tooling tests; and the install. They
+  pass on macOS as well since 2026-12-29. Two host runs are not gates: the preview-only run, which reports a
   console warning, and the code-highlighting check, which times out on some runs. See
   [TESTING](TESTING.md).
-- There is no lint configuration and no CI.
-- Checked with Node.js 24, npm 11 and VS Code 1.146 on Windows. Milestone 8 was checked on
-  macOS with the same versions.
+- GitHub runs the checks that need no VS Code window on every push (A34, milestone 12). There is
+  no lint configuration.
+- Checked with Node.js 24, npm 11 and VS Code 1.146 on Windows. Milestones 8 and 9 were
+  checked on macOS with the same versions, and milestone 10 on macOS with VS Code 1.150.
 
 ## Milestone 1: agent framework (2026-11-13)
 
@@ -709,17 +712,267 @@ Left as they are, with no way found to reach them: a request is answered as foll
 the other editor exists, and a start position set for a note that never opens stays until that
 note is next opened.
 
+## Milestone 9: suggestions while typing (2026-12-02)
+
+Decision A32, the first step of P12. Behavior is in the [README](../README.md#wikilinks) and
+sections 5 and 6 of the [design spec](DESIGN_SPEC.md); the code map and the messages are in
+[ARCHITECTURE](ARCHITECTURE.md#wikilinks).
+
+**Wikilinks.** Typing the second `[` of `[[` writes `]]` after the caret in the same edit. A list
+of the folder's notes opens below the caret and narrows as the name is typed, by name, by a
+folder in the path, or by an alias. Up, Down, Enter, a click and Escape work as in the stock
+editor's list. A chosen note is written by the shortest name that opens it, and the caret
+lands after `]]`; an alias writes `[[Note|Alias]]`. `]` steps over the closing brackets, and
+Backspace in an empty `[[]]` takes them away.
+
+**Tags.** In the properties, an item of the `tags` list, or a value of `tags: a, b` or
+`tags: [a, b]`, gets a list of the tags used in the folder's notes, from their properties and
+from `#tags` in their text, most used first and without the ones the note already lists. On an
+empty item the list opens by itself with nothing chosen, so Enter still ends the list.
+
+**Reading notes.** For tags and aliases the host reads the folder's notes when suggestions are
+first asked for there, from the open editor's text when a note is open, eight at a time, and
+reads a note again when its watcher reports a save. Notes over 2 MB are skipped. Nothing is
+written; what was read is dropped when the last live editor in the folder closes. The README
+said before that a note is read only when a link to it is followed; it now says this.
+
+**Look.** The list is drawn like the stock suggest widget: its theme colors, the editor's font
+and line height, a 16 px kind icon, the detail on the right, and the workbench's large corner
+radius on the widget and the chosen row. The wikilink host check opens the stock widget in the
+same window and compares background, border, chosen row, outline, radius, row height and the
+label's place with the live one.
+
+**Choices made while building, each an agent's judgment:** listed in A32. Two came from what
+the checks showed: arrows and Enter pressed while the list waits for the host's next answer
+are held and replayed when it arrives, because CodeMirror lets them fall through to the editor
+then; and Enter on a tag typed out in full continues the list, because accepting an identical
+suggestion would cost a second Enter.
+
+### Verification
+
+macOS, VS Code 1.146, Node.js 24. The unit tests, the wikilink check and the property cases ran
+again on the final tree, after the review; the other host checks ran before the review's
+corrections, which touched only the suggestion code, the host's answer to it and the notices.
+
+- `npm test`: exit 0. The runner reports 50 test files, none failing, and both bundle checks
+  pass. New: `src/test/noteSuggestions.test.ts` and `src/test/markdownSuggestions.test.ts`, and
+  a suggestion section in `src/test/markdownLinks.test.ts` that runs the bundled host with
+  mocked file reads. The unit cases were written with the code; two of them found defects
+  before any host run: an emptied tag item was excluded as the tag `null`, and a flow list with
+  the typed tag removed no longer parsed, so no tag was excluded.
+- `node scripts/edh-wikilink-check.mjs`: exit 0, 18 of 18 sections, the six new ones included.
+  The section for a tag typed out in full fails with the Enter handling taken out. Its
+  screenshots were opened beside the stock widget's: the same rounded frame and chosen row with
+  the theme's outline, the label at the same place, the folder on the right, and the tag list
+  open with no row chosen.
+- `node scripts/edh-visual-check.mjs`: exit 0, the same 69 check lines as before, none failing.
+  `qa/edh-stock.png` and `qa/edh-live.png` were opened: the first line, the gutter numbers and
+  both tables are where the stock editor has them.
+- `node scripts/edh-markdown-release-check.mjs --properties-only`: exit 0, 5 of 5.
+- `node scripts/edh-markdown-rendering-check.mjs`: exit 1, 24 of 25;
+  `node scripts/edh-markdown-release-check.mjs`: exit 1, 16 of 17. Each fails only the check
+  that expects the Windows line height, as recorded for macOS in
+  [TESTING](TESTING.md#on-macos-recorded-2026-11-16).
+- `node scripts/edh-markdown-release-check.mjs --live-preview-only`: 15 of 15 checks, exit 1,
+  as recorded for macOS.
+- `node scripts/edh-save-sync-check.mjs`, `node scripts/edh-editing-surface-check.mjs`,
+  `node scripts/edh-toggle-check.mjs`, `node scripts/edh-structure-controls-check.mjs`: each exit 0.
+- `npm run check:docs`, `npm run check:privacy`, `npm run test:agent`: each exit 0; 42 of 42
+  agent tooling tests.
+- `Build_and_Install`: installed 0.1.247 and verified the installed payload.
+
+Not run: the find check, which on macOS stops before its first section, and the
+code-highlighting check; `npm run test:all`
+as one command. Not exercised: Windows, an input method while a list is open, a screen reader,
+a folder with thousands of notes, a multi-root workspace, themes other than the default dark
+one.
+
+### Review (2026-12-02)
+
+The `invariant-reviewer` read the change and found every document change to be one transaction
+through the ordinary edit path, the new message checked before it is used, no file read that
+the webview names or that lies outside the listed notes, and no change to the Content Security
+Policy or to link opening. Corrected after it, each with a case that failed first where a unit
+test can reach it:
+
+- Keys held while the list waited were replayed after keys typed later, against a newer list,
+  and from a microtask without regard to composition. They are now dropped when the text or
+  the selection changes before the answer arrives, and not replayed while text is composed.
+  No host check reaches this path: it needs an answer slower than a keystroke.
+- Backspace between `[[` and `]]` removed three characters inside code. It now deletes one there.
+- Choosing a tag replaced the rest of the line, a YAML comment included. The tag now ends
+  before a comment.
+- The note being edited counted its tags as they were when the folder was first read, so a tag
+  half typed then stayed offered. It now counts by its current text, without its properties.
+- An alias holding a bracket or a line break wrote a broken link; it is no longer offered. A tag
+  query longer than the host accepts no longer waits five seconds for nothing. Only the first
+  request in a folder waits for its notes to be read.
+- The host check's suggestion sections each start from the draft note now, and the text file
+  measured for the stock widget is reverted.
+- `yaml`, which the host bundle now carries as well as the webview bundle, had no notice, nor
+  had `@codemirror/lint` and `crelt`, both bundled before this milestone.
+  `node scripts/record-markdown-bundle-impact.mjs` added the three.
+
+Not changed, recorded as gaps: `editor.autoClosingBrackets` set to `never` does not stop the
+`]]`; a link chosen inside the properties is written without the quotes Obsidian expects there;
+an open note other than the one being edited counts by the text it had when it was first read,
+until it is saved. Measured after the review: at 50,000 files a query costs the host 9 to 22 ms,
+and an empty one is served from a list sorted once per listing.
+
+## Milestone 10: user-facing defects (2026-12-29)
+
+A review of the editor for defects a user would meet, corrected under A24. Behavior is in the
+[README](../README.md); the messages and the code map are in [ARCHITECTURE](ARCHITECTURE.md).
+
+**Text that was changed or lost**
+
+- Leaving the properties rewrote numbers (`01234` became `1234`, `12e345678` became `.inf`, long
+  identifiers were rounded) and wrote `[[Note]]` as `[ [ Note ] ]`. Values keep their source text.
+- Copy, cut and paste in the find box acted on the document: a pasted search term was written
+  into the note, over the current match. The find box now keeps its own clipboard.
+- A line copied with nothing selected was pasted into the middle of a line, not as a line.
+- `$'`, `$&` and `$$` in a pasted web table put other text in their place, and blank lines in
+  pasted code were dropped.
+- A document VS Code treats as read-only accepted typing, table edits and Undo. The webview
+  refuses them and the host refuses them again.
+
+**Opening and moving about**
+
+- An opened editor has the keyboard; before, it took no keys until it was clicked.
+- A paste leaves the caret in view, and Undo and Redo bring the changed place into view, in a
+  table that was off screen as well.
+- A table of more than about 120,000 rows stopped its document from opening. Document text or a
+  failing highlighter can no longer stop start-up.
+- `[[Note#A#C]]` is found when a heading level is skipped, and `[[v1.2 notes]]` gets its `.md`
+  outside a folder as well.
+- The history keeps fingerprints; before, it kept up to 201 full texts of every open document
+  in the host and 200 more in the webview.
+
+**Matching the stock editor**
+
+- Rows are whole pixels high, as in the stock editor. At a 13 px font on macOS they were 19.5
+  px against 20.
+- Ligatures that are switched off stay off. `[markdown]` values of the line height, spacing and
+  the other metrics count, and a change applies to open editors. Table columns allow for the
+  letter spacing.
+
+**Choices made while building, each an agent's judgment:** a file that only lacks write
+permission stays editable, as in the stock editor, which asks at the save. A read-only document
+announces that it is read-only when a key would have changed it.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24, on the final source.
+
+- `npm run compile`: exit 0. `npm test`: exit 0, 52 of 52 test files, both bundle checks. New:
+  `src/test/editorHtml.test.ts` and `src/test/readOnlyDocument.test.ts`.
+- The new `node scripts/edh-editor-state-check.mjs`: exit 0, 11 of 11 sections. On 0.1.247 seven
+  of the eight sections it had then failed; the find box and letter spacing cases were added
+  later and failed before their corrections. The start-up section passes on the old build too,
+  so that defect is shown by its unit test only. The section on auto-save passes without any
+  change here: it guards what VS Code 1.150 does.
+- Visual, structure controls, toggle, save and typing, editing surface, wikilinks (18 of 18),
+  rendering (25 of 25) and whole-surface release (17 of 17) host checks: each exit 0.
+- `node scripts/edh-find-check.mjs`: exit 0, 22 of 22, after it was given the platform's keys;
+  with the Windows keys seven sections failed on macOS.
+- `node scripts/edh-code-highlighting-check.mjs`: exit 0 in three runs of three, after its
+  Go to Line key was corrected for macOS. No color differs in nine languages and three themes.
+- `node scripts/edh-markdown-release-check.mjs --live-preview-only`: 15 of 15 checks, exit 1 for
+  the console warning of Q10, as before.
+- Opened: `qa/edh-stock.png` and `qa/edh-live.png`, where rows, gutter and text line up;
+  `qa/edh-find-stock.png` and `qa/edh-find-live.png`, with the same twelve matches; and
+  `qa/edh-state-metrics.png`, with 31 px rows and 1 px of letter spacing in text, gutter and table.
+- `npm run check:docs`, `npm run check:privacy`, `npm run test:agent`: each exit 0.
+- `Build_and_Install`: installed 0.1.249 and verified the installed payload.
+
+Not exercised: Windows and Linux, an input method, a screen reader, the system clipboard with
+real applications, and `npm run test:all` as one command.
+
+### Review (2026-12-29)
+
+The `invariant-reviewer` found no unvalidated write, lost acknowledgement or reordered edit. It
+found the find box's clipboard defect, Undo in a read-only document, a pixel line height scaled
+by the wrong font size, and the missing test of the host's read-only gate; all four are corrected
+above, and `scripts/check-markdown-host-lifecycle.mjs` covers the gate and the read-only settings.
+The line-height case rests on a unit test of the value, not on a window. Three smaller points
+were corrected without a check, listed under known gaps in [TESTING](TESTING.md).
+
+`src/test/markdownLivePreview.test.ts` failed now and then on a busy machine, on the last commit
+as well (4 of 84 runs, against 7 of 84 with this change): CodeMirror parses for at most 20 ms of
+wall clock per state. The clock stands still in that test now, and 0 of 84 runs failed.
+
+## Milestone 11: package updates (2026-12-29)
+
+Decision A33. Two shipped packages had published advisories. Those of `dompurify` concern options
+the editor does not use; two of `markdown-it` could make copying or pasting unusual text slow
+enough to freeze the editor. Nothing that ships has a known advisory now.
+
+- Shipped in the webview bundle: `dompurify` 3.4.11 to 3.5.1 (MPL-2.0 or Apache-2.0), `turndown`
+  7.2.4 to 7.2.5, `@codemirror/view` 6.43.4 to 6.44.3, `@codemirror/state` 6.7.0 to 6.7.6,
+  `@codemirror/language` 6.12.4 to 6.13.1, `@codemirror/commands` 6.10.4 to 6.11.2,
+  `@codemirror/lang-markdown` 6.5.0 to 6.5.3, and patch releases of the other CodeMirror packages.
+- Shipped in both bundles: `markdown-it` 14.3.0 to 14.3.3, `yaml` 2.8.3 to 2.9.1 (ISC),
+  `vscode-textmate` 9.3.2 to 9.4.1, `@lezer/markdown` 1.6.4 to 1.8.3, `@lezer/common` 1.5.2 to
+  1.5.7 and `@lezer/highlight` 1.2.3 to 1.2.5. MIT where no license is named.
+- New through them: `@codemirror/streamparser` 6.0.0, MIT, by the author of CodeMirror: types that
+  were part of `@codemirror/language` before.
+- Not shipped: `@vscode/vsce` 3.9.2 to 4.1.1, `esbuild` 0.28.2, `undici` 7.30.5 and type packages.
+  The advisory count went from 22 packages to 2, and installed packages from 330 to 173.
+- Every updated package is pinned to an exact version. Kept back: `@types/vscode`, which should
+  not run further ahead of the oldest supported VS Code, and the new major versions of
+  `typescript` and `markdown-it`.
+- `THIRD_PARTY_NOTICES.md` lists the 42 bundled packages at their versions. The tool that writes
+  it only appends, so the 18 entries for replaced versions were removed. The notice of Oniguruma,
+  whose code `vscode-oniguruma` contains, stood under one of them and went with it; running the
+  tool again put it back. Builds 0.1.250 and 0.1.251 lacked it, 0.1.252 has it, and the texts of all 44
+  license files were compared with the notices.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24.
+
+- `npm ci` and `npm test` from the lockfile: exit 0, 52 of 52 test files, both bundle checks; the
+  tests also passed after each of the three steps before.
+- All ten gating host checks and the code-highlighting check: each exit 0.
+- `node scripts/edh-markdown-release-check.mjs --live-preview-only`: 15 of 15
+  checks, exit 1 for the console warning of Q10, as before.
+- `qa/edh-live.png` and `qa/edh-stock.png` opened: text, line numbers and tables are right.
+- The webview bundle grew from 1,859,973 to 1,886,936 bytes and the host bundle from 930,160 to
+  937,429. The package holds the same files.
+- `Build_and_Install`: installed 0.1.250 and verified the installed payload.
+
+Not exercised: Windows and Linux, the performance benchmarks.
+
+## Milestone 12: checks on GitHub (2026-12-29)
+
+Decision A34. `.github/workflows/checks.yml` runs `npm ci`, `npm test`, `npm run check:docs`,
+`npm run check:privacy` and `npm run test:agent` on every push, on Linux, macOS and Windows with
+Node.js 24. It uses `actions/checkout` 7.0.1 and `actions/setup-node` 7.2.0, both MIT and pinned
+to the commit of the release. What it does not cover is in [TESTING](TESTING.md#on-github).
+
+### Verification
+
+- The workflow's own commands, read from the file and run in order in two fresh checkouts with a
+  bare environment: one on a case-sensitive volume, one with CRLF line endings. Each command
+  exit 0 in both: 52 of 52 test files, 42 of 42 agent tests. The built bundle had no difference
+  from the tracked one.
+- The file read by GitHub's own workflow parser: no errors; two copies broken on purpose were
+  reported.
+- `Build_and_Install`: installed 0.1.251 and verified the installed payload. The package holds the
+  same files; the workflow is not among them.
+
+Not exercised: a run on GitHub, and real Windows and Linux machines.
+
 ## Known gaps and findings
 
-- **An editor opened by a link does not have the keyboard.** The note is shown at the right
-  place, but its text takes no keys until it is clicked: the wikilink check reports the opened
-  editor as not focused. The same is true of any live editor when it first opens (milestone 8).
+- **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
+  `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written
+  without the quotes Obsidian expects there; an open note other than the one being edited
+  counts its tags by the text it had when first read, until it is saved.
+
 - **Two facts about Obsidian are unconfirmed** (Q12, Q13): which of several same-named notes it
   opens when none is at the root or beside the linking note, and how it shows a heading link
   at rest. The editor's order in the first case is its own (milestone 8).
-- **On macOS three host checks fail for reasons that are not the editor's**: two expect the
-  Windows line height, and the find check uses a Windows key. See "On macOS" in
-  [TESTING](TESTING.md) and Q07. `npm run test:all` therefore cannot pass on macOS yet.
 - **A view state set for a note that never opens stays** until that note is next opened in the
   live editor, which then starts at that position once (milestone 8). No way to reach this was
   found; the toggle has the same pattern.
@@ -744,42 +997,51 @@ note is next opened.
 
 - **An editor that stays blank after its window was minimized is reported and not
   reproduced** (milestone 6). The debug log now records what happens when a window shows again.
-- **Three reliability defects from the audit of 2026-11-13 are not fixed.** A read-only
-  document accepts typing (reproduced); the host keeps up to 201 full copies of every document
-  opened; document text or a highlighter failure can stop start-up in uncommon configurations.
-  See the [reliability audit](reports/reliability-audit-2026-11-13.md).
-- **Auto-save with `files.trimTrailingWhitespace` removes the space under the caret**
-  (found 2026-11-13, not fixed). VS Code spares trailing whitespace at the cursor of its own
-  editor on an auto-save; it knows no cursor for the live editor, so the space just typed is
-  trimmed and the changed text is sent to the webview. Measured with a probe that is not in the
-  repository, auto-save after 1000 ms: a word and a space, then the next word about a second
-  later, 24 times. The two words were joined 19 times, the second word was rejected and lost
-  4 times, and the text was right once. The save-and-typing check turns trimming off, so it
-  does not cover this.
+- **A read-only state set for one session is not seen** (milestone 10): no extension API shows
+  it, so the live editor still accepts edits there. With `files.readonlyFromPermissions` on, a
+  change of a file's permissions is noticed when its tab is next activated.
+- **In a read-only document that starts with a table**, leaving the table upward needs an empty
+  line that cannot be added, so the caret goes below the table (milestone 10, from reading).
+- **Rich text pasted into a code block brings its own fence** (milestone 10, P14).
+- **Pasted task lists lose their checkboxes** (milestone 10). Keeping them changes clipboard
+  sanitization, which needs approval.
+- **On older versions of VS Code an auto-save removes the space under the caret** when
+  `files.trimTrailingWhitespace` is on. Measured on 1.146 on 2026-11-13, auto-save after 1000
+  ms: a word and a space, then the next word about a second later, 24 times. The two words were
+  joined 19 times, the second word was lost 4 times, and the text was right once. VS Code 1.150
+  leaves the document alone on an auto-save while a custom editor shows it, and the space stays
+  (six of six, checked on 2026-12-29 by the editor-state check). The versions between were not
+  tried. The extension supports 1.101 and later; P13 records why it adds no setting of its own.
 - **A console warning in the preview-only host run** (Q10). Until it is explained, that run is
   not a gate.
-- **The code-highlighting check has not run against its new fixture**, and it times out on
-  roughly one run in four for an unknown reason.
+- **The code-highlighting check timed out on roughly one run in four on Windows** for an unknown
+  reason. Against its new fixture it passed three runs of three on macOS (milestone 10); it
+  becomes a gate once it has done so on Windows.
 - **Quote guides, callout accents and code token precedence have no assertion** in the real
   editor (P10).
 - **A01-A16 are unconfirmed reconstructions.**
-- **No CI and no linter** (Q05, Q06).
-- **Mixed version pinning.** Most runtime dependencies are exact; `dompurify`, `markdown-it`,
-  `turndown` and `turndown-plugin-gfm` use caret ranges. The lockfile keeps installs
-  reproducible, so this matters only when dependencies are next changed.
+- **The workflow on GitHub has not run yet**: it starts with the first push that contains it. That
+  run is also the first of milestones 9 to 12 on Windows and Linux.
+- **No linter** (Q06).
+- **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
+  `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.
 - **Performance targets are unmeasured for the current design.** The spec's large-file targets
   were last measured on version 0.1.174.
-- **Manual coverage never recorded:** OS input method sessions, a screen reader, and the host
-  checks on macOS (Q07).
+- **Manual coverage never recorded:** OS input method sessions and a screen reader.
 - **`scripts/` is flat**, and some case modules are named for when they were written (P08).
 - **The README screenshot is the only image.** It shows the dark theme.
 
 ## Next steps
 
-From milestone 8: use wikilinks in a real folder of notes. Answer Q12 and Q13 by looking in
-Obsidian. Then decide on the steps of P12, one at a time: suggestions while typing `[[`,
-creating a missing note and updating links on rename (both write files), and links in table
-cells.
+From milestone 10: decide P14 (rich text pasted into a code block), and use the editor with a read-only folder once.
+
+From milestone 9: use the suggestions in a real folder of notes, including a large one, and
+watch for a list that is slow to answer. The next steps of P12, each after its own approval:
+headings and blocks after `#` and `^`, creating a missing note and updating links on rename
+(both write files), and links in table cells. Suggesting tags while typing `#` in the text, as
+Obsidian does, would reuse the tag reading; it is not yet proposed.
+
+From milestone 8: answer Q12 and Q13 by looking in Obsidian.
 
 From milestone 7: try find, replace and multiple cursors in daily use, and decide whether the
 widget should move the first lines down as the stock one does, whether the occurrence commands
@@ -792,12 +1054,11 @@ From the earlier milestones:
 1. Try the corrections of milestone 6 in daily use, with the applications the paste reports
    came from. Answer Q11 once the typing delay has been tried. If the editor stays blank after
    a minimized window again, turn the `debug` setting on and keep the output channel's lines.
-2. Decide which of the open reliability findings to fix: the three that remain from the audit
-   and the trimming on auto-save.
+2. Try the text-losing auto-save of older VS Code versions again only if support for them matters.
 3. Review A01-A16 in DECISIONS and correct any that misstate intent.
 4. Answer Q02 (must documentation-only changes run `Build_and_Install`?) and Q03 (branch
    policy); both affect every later session.
-5. Run the code-highlighting check against its new fixture several times and record the result.
+5. Run the code-highlighting check several times on Windows and record the result.
 6. Investigate Q10, starting from the table height estimate, then make the preview-only run a
    gate.
 7. Carry out P10 so the removed checks have a pixel-based replacement.

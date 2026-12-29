@@ -32,6 +32,10 @@ const workspaceChanges = eventHub();
 const configChanges = eventHub();
 let provider;
 let applied = 0;
+const executed = [];
+// `files.*` settings, and the patterns `languages.match` accepts.
+let filesSettings = {};
+let matching = new Set();
 const vscode = {
   Disposable,
   FilePermission: { Readonly: 1 },
@@ -50,15 +54,18 @@ const vscode = {
   },
   commands: {
     registerCommand() { return new Disposable(); },
-    executeCommand() { return Promise.resolve(); },
+    executeCommand(command) { executed.push(command); return Promise.resolve(); },
   },
+  RelativePattern: class { constructor(folder, pattern) { this.pattern = `${folder.name}/${pattern}`; } },
+  languages: { match({ pattern }) { return matching.has(pattern.pattern ?? pattern) ? 10 : 0; } },
   extensions: { onDidChange() { return new Disposable(); } },
   workspace: {
     fs: {
       isWritableFileSystem() { return true; },
       stat() { return new Promise(resolve => queries.push({ resolve })); },
     },
-    getConfiguration() { return { get(_key, fallback) { return fallback; } }; },
+    getConfiguration(section) { return { get(key, fallback) { return section === "files" && key in filesSettings ? filesSettings[key] : fallback; } }; },
+    getWorkspaceFolder() { return { name: "notes" }; },
     onDidChangeTextDocument: workspaceChanges.event,
     onDidChangeConfiguration: configChanges.event,
     applyEdit() { applied++; return Promise.resolve(true); },
@@ -182,6 +189,46 @@ assert.equal(applied, 0, "task must use its readonly result despite a concurrent
 assert.equal(racePanel.messages.at(-1).source, "webviewReject");
 racePanel.closed.fire();
 
+// What the stock editor would refuse to edit, the host refuses as well: an edit
+// that was on its way when the document became read-only, and Undo.
+async function refusal({ settings = {}, matches = [], permissions = 0 }) {
+  filesSettings = settings; matching = new Set(matches);
+  const document = fixture(), target = panel();
+  const opening = provider.resolveCustomTextEditor(document.document, target);
+  queries.shift()?.resolve({ permissions });
+  await opening;
+  const appliedBefore = applied; executed.length = 0;
+  target.received.fire({ type: "change", changeId: 7, beforeText: "- [ ] task", text: "- [ ] tasks",
+    changes: [{ from: 10, to: 10, text: "s" }], baseRevision: 0 });
+  await flushMicrotasks();
+  const rejected = target.messages.at(-1)?.source === "webviewReject", edited = applied > appliedBefore;
+  target.closed.fire();
+  const undoTarget = panel(), undoDocument = fixture();
+  const reopening = provider.resolveCustomTextEditor(undoDocument.document, undoTarget);
+  queries.shift()?.resolve({ permissions });
+  await reopening;
+  undoTarget.received.fire({ type: "editorCommand", command: "undo", beforeText: "- [ ] task", baseRevision: 0 });
+  await flushMicrotasks();
+  undoTarget.closed.fire();
+  queries.length = 0; filesSettings = {}; matching = new Set();
+  return { rejected, edited, undone: executed.includes("undo") };
+}
+const refused = { rejected: true, edited: false, undone: false }, accepted = { edited: true, undone: true };
+const include = { readonlyInclude: { "fixed/**": true, "off/**": false } };
+assert.deepEqual(await refusal({ permissions: 1 }), refused, "a file the file system calls read-only");
+assert.deepEqual(await refusal({ settings: include, matches: ["fixed/**"] }), refused, "a configured pattern");
+assert.deepEqual(await refusal({ settings: include, matches: ["notes/fixed/**"] }), refused, "a pattern relative to the workspace folder");
+for (const [name, options] of Object.entries({
+  "an ordinary file": {},
+  "a pattern that does not match": { settings: include },
+  "a pattern that is switched off": { settings: include, matches: ["off/**"] },
+  "an excluded file": { settings: { ...include, readonlyExclude: { "fixed/a.md": true } }, matches: ["fixed/**", "fixed/a.md"] },
+})) {
+  const { edited, undone } = await refusal(options);
+  assert.deepEqual({ edited, undone }, accepted, `${name} can be edited`);
+}
+
+const appliedBeforeClosing = applied;
 for (const closeDocument of [false, true]) {
   for (const permissions of [0, 1]) {
     const closed = fixture();
@@ -195,7 +242,7 @@ for (const closeDocument of [false, true]) {
     else closedPanel.closed.fire();
     query.resolve({ permissions });
     await flushMicrotasks();
-    assert.equal(applied, 0, "no task WorkspaceEdit after panel/document closes during permission query");
+    assert.equal(applied, appliedBeforeClosing, "no task WorkspaceEdit after panel/document closes during permission query");
     assert.equal(closedPanel.messages.length, 0, "closed action produces no late webview posts");
     if (closeDocument) closedPanel.closed.fire();
   }

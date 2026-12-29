@@ -10,10 +10,12 @@ import { createMarkdownPresentationExtensions } from "./markdownPresentation";
 import { createMarkdownLivePreviewExtensions } from "./markdownLivePreview";
 import { createMarkdownListEditing } from "./markdownListEditing";
 import { createMarkdownProperties } from "./markdownProperties";
+import { createMarkdownSuggestions } from "./markdownSuggestions";
 import { createMarkdownListStructure } from "./markdownListStructure";
 import { createMarkdownSelectionWrapping } from "./markdownSelectionWrapping";
 import { createMarkdownCompositionTracking, markdownComposing, markdownRenderTreeField, markdownRenderTree as syntaxTree } from "./markdownRenderTree";
 import { createMarkdownBlockExtensions, markdownBlockLanguageExtensions, markdownCodeLanguages } from "./markdownBlocks";
+import { createReadOnlyDocument } from "../readOnlyDocument";
 import {
   classifyMarkdownMarkers, findTaskAtCaret, markdownParserExtensions,
   MarkdownMarker, MarkdownTaskMarker, planTaskToggle,
@@ -23,7 +25,10 @@ export interface MarkdownRenderingOptions {
   enabled: boolean;
   showHeadingMarkers?: boolean;
   screenReaderOptimized: boolean;
+  /** Commands that change the document are switched off. */
   readOnly: boolean;
+  /** The stock editor would refuse any edit, typing included. */
+  refusesEdits?: boolean;
 }
 
 export const markdownRenderingCompartment = new Compartment();
@@ -73,8 +78,9 @@ const editingOwnerTracker = ViewPlugin.fromClass(class {
 
 /** Recovery restores the original parser/input configuration as well as appearance. */
 export function createMarkdownRenderingExtensions(options: MarkdownRenderingOptions): Extension {
-  return [optionsFacet.of(options), editingOwnerTracker, createMarkdownCompositionTracking(), createMarkdownSelectionWrapping(options.readOnly), options.enabled
-    ? [createMarkdownProperties(options.readOnly), createMarkdownListEditing(options.readOnly),
+  return [optionsFacet.of(options), editingOwnerTracker, createMarkdownCompositionTracking(), createMarkdownSelectionWrapping(options.readOnly),
+    options.refusesEdits ? createReadOnlyDocument() : [], options.enabled
+    ? [createMarkdownProperties(options.readOnly), createMarkdownSuggestions(options.readOnly), createMarkdownListEditing(options.readOnly),
       markdown({ extensions: [markdownParserExtensions, markdownBlockLanguageExtensions], codeLanguages: markdownCodeLanguages }),
       markdownRenderTreeField,
       createMarkdownListStructure(options.screenReaderOptimized),

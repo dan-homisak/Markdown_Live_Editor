@@ -1,8 +1,8 @@
-import { autocompletion, completionKeymap, completionStatus, CompletionContext, CompletionResult, startCompletion } from "@codemirror/autocomplete";
+import { completionStatus, CompletionContext, CompletionResult, startCompletion } from "@codemirror/autocomplete";
 import { Diagnostic, linter } from "@codemirror/lint";
 import { ChangeSpec, EditorState, Extension, Prec, Text, Transaction, TransactionSpec } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import { isAlias, isCollection, isMap, isNode, isScalar, parseDocument, visit } from "yaml";
+import { isAlias, isCollection, isMap, isNode, isScalar, parseDocument, visit, type Tags } from "yaml";
 import { findMarkdownFrontmatter, MarkdownFrontmatterBounds } from "./markdownBlockSyntax";
 
 const boundsCache = new WeakMap<Text, MarkdownFrontmatterBounds | null>();
@@ -11,8 +11,15 @@ export function propertyBounds(doc: Text): MarkdownFrontmatterBounds | null {
   return boundsCache.get(doc)!;
 }
 
+/** Numbers are printed as they were written. YAML would print the number it
+ * read: `01234` as 1234, `12e345678` as infinity, a long identifier rounded. */
+const asWritten = (tags: Tags): Tags => tags.map(tag => typeof tag === "string" || tag.collection || !tag.test ? tag : {
+  ...tag,
+  stringify: (item, ctx, onComment, onChompKeep) => item.source ?? tag.stringify?.(item, ctx, onComment, onChompKeep) ?? String(item.value),
+});
+
 function parse(source: string) {
-  return parseDocument(source, { prettyErrors: false, strict: true, uniqueKeys: true });
+  return parseDocument(source, { prettyErrors: false, strict: true, uniqueKeys: true, customTags: asWritten });
 }
 
 /** Validate YAML itself, rather than a regex approximation of property values. */
@@ -51,7 +58,8 @@ export function formattedPropertyBody(body: string): string | null {
   const yaml = parse(body);
   if (yaml.errors.length || yaml.warnings.length || yaml.contents && !isMap(yaml.contents)) return null;
   if (!body.trim()) return body;
-  try { return yaml.toString({ indent: 2, indentSeq: true, lineWidth: 0 }); }
+  // No padding inside brackets: YAML reads `[[Note]]` as a list in a list, and `[ [ Note ] ]` is no wikilink.
+  try { return yaml.toString({ indent: 2, indentSeq: true, lineWidth: 0, flowCollectionPadding: false }); }
   catch { return null; }
 }
 
@@ -216,11 +224,8 @@ class PropertyEditing {
 
 export function createMarkdownProperties(readOnly = false): Extension {
   return [linter(view => propertyDiagnostics(view.state.doc), { delay: 250 }), readOnly ? [] : [
+    // Key suggestions are one source of the shared completion in markdownSuggestions.ts.
     propertyInputFilter,
-    autocompletion({ override: [propertyCompletions], defaultKeymap: false, icons: false,
-      tooltipClass: () => "mlrt-property-suggestions", optionClass: () => "mlrt-property-option",
-      activateOnTypingDelay: 80, interactionDelay: 0 }),
-    Prec.highest(keymap.of(completionKeymap)),
     Prec.high(keymap.of([
       { key: "Enter", run(view) { if (view.composing || view.compositionStarted) return false; const plan = planPropertyEnter(view.state); if (!plan) return false; view.dispatch(plan); return true; } },
       { key: "Tab", run: view => indent(view, false), shift: view => indent(view, true) },

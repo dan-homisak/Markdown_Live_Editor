@@ -67,4 +67,16 @@ const formatted = formattedPropertyBody(complex); assert(formatted);
 assert.deepEqual(parseDocument(formatted).toJS(), parseDocument(complex).toJS(), "formatting preserves scalar types, multiline contents and aliases");
 assert(formatted.includes('# keep comment') && formatted.includes('# keep inline') && formatted.includes('"001"'));
 assert(formatted.includes('tags:\n  - one\n  - two\n'));
+// Tidying lays the block out again; it never rewrites a value. YAML reads each
+// of these as a number, and printing the number would lose what was written.
+for (const written of ["01234", "007", "00", "+15551234567", "12345678901234567890", "9007199254740993", "12e345678", "1234567e8",
+  "1e3", "1E5", "+5", ".5", "5.", "1.10", "3.14159265358979323846", "0x1F", "0o17", "-0", "-.INF", ".NaN", "TRUE", "False", "~", "Null"]) {
+  assert.equal(formattedPropertyBody(`value:   ${written}\nlist:\n    - ${written}\nflow: {a: ${written}}\n`),
+    `value: ${written}\nlist:\n  - ${written}\nflow: {a: ${written}}\n`, `keeps ${written} as written`);
+}
+// A wikilink is a list in a list to YAML; it must come out as a wikilink.
+for (const link of ["[[Note]]", "[[Folder/Note|Alias]]", "[[Note#Heading]]"]) {
+  assert.equal(formattedPropertyBody(`related:   ${link}\nlist:\n    - ${link}\n`), `related: ${link}\nlist:\n  - ${link}\n`);
+}
+assert.equal(formattedPropertyBody("tags: [one,two]\n"), "tags: [one, two]\n");
 console.log("YAML properties creation, formatting, validation and keyboard plans passed.");

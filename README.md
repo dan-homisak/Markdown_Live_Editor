@@ -140,13 +140,26 @@ in Obsidian's terms.
 When several notes share a name, the one at the folder's root opens, then the one beside the
 current note, then the one nearest the root. You are never asked to choose.
 
+Type `[[` and the closing `]]` appears after the caret, with a list of the folder's notes below
+it. Keep typing to narrow the list: a note matches by its name, by a folder in its path, or by
+one of its aliases. Use Up and Down to move, `Enter` or a click to choose, `Escape` to close,
+`Ctrl+Space` to bring the list back. The note is written with the shortest name that opens it,
+`[[Plan]]`, or `[[projects/Plan]]` when another note shares the name, and the caret moves past
+`]]`. An alias writes `[[Plan|Roadmap]]`. Images, PDFs and other attachments are offered by
+their full name; other files are not. Typing `]` steps over the closing brackets, and
+Backspace right after `[[` takes the `]]` away again. The list looks like VS Code's own
+suggestions, in your color theme.
+
 A wikilink to a note that does not exist is dimmed. Following it tells you the note is missing
 and creates nothing. A followed link opens in VS Code's preview tab, as a file you click in the
 Explorer does.
 
 Nothing is stored for this. The editor lists the file names in the folder when a document first
-needs them, keeps them in memory, and lists them again after files are created or deleted. It
-writes no index, cache or settings file, and it reads a note only when you follow a link to it.
+needs them, keeps them in memory, and lists them again after files are created or deleted. For
+aliases and tags it reads the folder's notes the first time you ask for suggestions there, and
+reads a note again when it is saved; a note larger than 2 MB is skipped. What it learns stays in
+memory and is forgotten when the last live editor in the folder closes. It writes no index,
+cache or settings file.
 `node_modules` folders and anything `files.exclude` hides are left out. A folder with more than
 50,000 files is listed only that far; a note beyond that is still found beside the current note,
 and its link is not dimmed. In the first moment after a folder is opened, a link to a note that
@@ -170,10 +183,14 @@ YAML front matter at the top of a file is shown as colored source inside a frame
 - On an empty row, suggestions offer common keys such as `tags` and `aliases`. Use Up, Down and
   `Enter` to pick one, `Escape` to dismiss, `Ctrl+Space` to bring them back. Any name works: type
   it followed by `:`.
+- In a `tags` list, and in `tags: a, b` or `tags: [a, b]`, suggestions offer the tags used in the
+  folder's notes, in their properties or as `#tags` in their text, most used first and without
+  the ones the note already has. On an empty item the list opens with nothing chosen, so `Enter`
+  still ends the list: press Down to reach it. A tag typed out in full needs one `Enter`.
 - `Enter` continues a list; an empty item ends it. `Tab` and `Shift+Tab` indent by two spaces.
 - Invalid YAML, including duplicate keys, is underlined with an explanation on hover.
 - When you leave the block after editing, valid YAML is tidied to two-space indentation with
-  values, comments and quoting preserved. A file is never reformatted just by opening it.
+  values, comments and quoting preserved, numbers and wikilinks included. A file is never reformatted just by opening it.
 
 ### Callouts
 
@@ -231,9 +248,15 @@ When two tables are joined, the second table's header becomes an ordinary row. T
 different column counts are not joined; you are told the two counts instead.
 
 **Undo** and **Redo** are in the editor title bar and on their usual shortcuts. They use
-VS Code's own history for the file, so they work the same in both editors.
+VS Code's own history for the file, so they work the same in both editors. The place that
+changed is brought into view.
 
 ### Your document is protected
+
+A document VS Code treats as read-only, by its file system, `files.readonlyInclude` or
+`files.readonlyFromPermissions`, can be read, searched and copied from but not changed. A file
+that only lacks write permission can be edited, and VS Code asks what to do when you save it. A
+read-only state set for one session only is not visible to extensions, so it has no effect here.
 
 Each table edit is checked against the document at the moment it is applied and must land
 exactly on the cell or table it was made for. If the file changed underneath, for example from
@@ -339,6 +362,9 @@ damage it:
   editors and chat assistants copy. The plain text must contain all of the rendered text and
   write its headings, lists, tables, links and emphasis in Markdown syntax.
 
+With nothing selected, **Copy** and **Cut** on the keyboard take the whole line, and **Paste**
+puts it back as a line above the one with the caret.
+
 **Paste Rich** always converts.
 
 ## Settings
@@ -362,7 +388,9 @@ All settings start with `markdownLiveRenderTables.`.
 | `debug` | `false` | Write diagnostics to the **Markdown Live Editor** output channel |
 
 The editor also follows VS Code's own `editor.wordWrap`, `editor.roundedSelection`,
-`editor.renderWhitespace`, `editor.multiCursorModifier` and font settings.
+`editor.renderWhitespace`, `editor.multiCursorModifier` and font settings. A change to them, or
+to their `[markdown]` values, applies to editors that are already open. The font's family, size
+and weight are the ones VS Code gives every extension page, without `[markdown]` values.
 
 ## Commands
 
@@ -384,9 +412,10 @@ Available from the Command Palette under **Markdown Live Editor**.
 - HTML is shown as text, not rendered.
 - Images and embedded notes are not displayed; their source stays editable.
 - Math and diagrams are not rendered.
-- It is an editor, not a vault: there is no graph, backlinks panel, note creation or link
-  completion, and renaming a note does not update the links to it.
-- Links inside table cells are shown as text.
+- It is an editor, not a vault: there is no graph, backlinks panel or note creation, and
+  renaming a note does not update the links to it. Suggestions after `[[` offer notes and their
+  aliases, not a note's headings or blocks.
+- Links inside table cells are shown as text, and typing in a cell offers no suggestions.
 - A file can be open in one live editor at a time.
 - VS Code's screen-reader mode shows literal Markdown markers instead of hiding them. Behavior
   with a screen reader, and with input methods for languages such as Chinese and Japanese, has
@@ -395,6 +424,8 @@ Available from the Command Palette under **Markdown Live Editor**.
 ## Privacy and safety
 
 - The editor makes no network requests and collects no telemetry.
+- To suggest tags and aliases it reads the Markdown files in your workspace folder. What it reads
+  stays in memory.
 - Documents are never executed: HTML is inert, code blocks only display, and images are not
   fetched.
 - Links open through VS Code. Script, command and data links are refused.

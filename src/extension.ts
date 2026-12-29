@@ -1,4 +1,6 @@
+import { DOCUMENT_ACCESS_SETTINGS, DocumentAccess, readDocumentAccess } from "./host/documentAccess";
 import { HistoryAvailability } from "./shared/historyAvailability";
+import { editorFontFeatureSettings, editorFontVariationSettings, editorLineHeight, inlineScriptJson, sanitizeCssValue } from "./shared/editorHtml";
 import { DEFAULT_TABLE_SHORTCUTS, normalizeTableShortcuts, TableShortcuts } from "./shared/keyboardBinding";
 import { normalizeTableResizeDelay } from "./shared/tableResizeDelay";
 import * as fs from "fs";
@@ -13,6 +15,9 @@ import {
 import { validateDocumentChangeClaim } from "./shared/documentChangeValidation";
 import { EditorSourcePosition, EditorViewState, isEditorViewState } from "./shared/editorViewState";
 import { WorkspaceNoteIndex } from "./host/workspaceNoteIndex";
+import { extractNoteMetadata } from "./shared/noteMetadata";
+import { isSuggestionRequest, replaceNoteTags, Suggestion, SuggestionResult, suggestNotes, suggestTags } from "./shared/noteSuggestions";
+import { MAX_NOTE_BYTES, WorkspaceNoteMetadata } from "./host/workspaceNoteMetadata";
 import { resolveWikiLinkPath, splitWikiDestination, wikiLinkExists } from "./shared/wikiLinkResolution";
 import {
   isWikiLinkStatusRequest,
@@ -47,6 +52,11 @@ const TABLE_NAVIGATION_MODIFIER_KEY_SETTING =
   "tableNavigation.modifierKey";
 const MARKDOWN_RENDERING_ENABLED_SETTING = "markdownRendering.enabled";
 const REOPEN_ACTIVE_EDITOR_WITH_COMMAND = "reopenActiveEditorWith";
+/** How long a suggestion waits for a folder's first listing, and for its notes to be read. */
+const SUGGESTION_LISTING_WAIT_MS = 2000;
+const SUGGESTION_TAG_WAIT_MS = 2000;
+/** Aliases are a bonus: the first suggestions do not wait long for them. */
+const SUGGESTION_ALIAS_WAIT_MS = 250;
 const DEFAULT_EDITOR_ID = "default";
 
 let debugOutputChannel: vscode.OutputChannel | undefined;
@@ -115,6 +125,8 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   private activeLiveDocumentUri: vscode.Uri | undefined;
   /** File names per workspace folder, for wikilinks. In memory only. */
   private readonly noteIndex = new WorkspaceNoteIndex();
+  /** Tags and aliases of the notes in those folders, for suggestions. In memory only. */
+  private readonly noteMetadata = new WorkspaceNoteMetadata();
 
   public constructor(private readonly context: vscode.ExtensionContext) {
     // Raw grammar/theme data can be reused after its panel is disposed. Keep
@@ -122,6 +134,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     const invalidate = (): void => this.initialHighlightingByDocument.clear();
     context.subscriptions.push(
       this.noteIndex,
+      this.noteMetadata,
       vscode.window.onDidChangeActiveColorTheme(invalidate),
       vscode.extensions.onDidChange(invalidate),
       vscode.workspace.onDidChangeConfiguration(invalidate),
@@ -261,6 +274,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       disposed = true;
       readOnlyQueryGeneration++;
       this.noteIndex.release(clipboardDocumentToken);
+      this.noteMetadata.release(clipboardDocumentToken);
       if (this.panelsByDocument.get(documentKey) === webviewPanel) {
         this.panelsByDocument.delete(documentKey);
         this.viewStateReaders.delete(documentKey);
@@ -270,7 +284,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       }
       vscode.Disposable.from(...disposables).dispose();
     }));
-    let knownReadOnly = await isDocumentKnownReadOnly(document.uri);
+    let access = await readDocumentAccess(document);
     if (disposed || document.isClosed) return;
 
     this.panelsByDocument.set(documentKey, webviewPanel);
@@ -332,7 +346,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         editorOptions: getEditorOptions(
           document.uri,
           clipboardDocumentToken,
-          knownReadOnly,
+          access,
         ),
         source,
         ackId,
@@ -354,21 +368,26 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         editorOptions: getEditorOptions(
           document.uri,
           clipboardDocumentToken,
-          knownReadOnly,
+          access,
         ),
       } satisfies HostSetEditorOptionsMessage);
     };
 
+    let metricsChanged = false;
+    const postEditorMetrics = (): void => {
+      void webview.postMessage({ type: "editorMetrics", metrics: getEditorMetrics(document.uri) });
+    };
+
     const refreshReadOnly = async (): Promise<boolean> => {
       const generation = ++readOnlyQueryGeneration;
-      const nextReadOnly = await isDocumentKnownReadOnly(document.uri);
-      if (!disposed && !document.isClosed && generation === readOnlyQueryGeneration && nextReadOnly !== knownReadOnly) {
-        knownReadOnly = nextReadOnly;
+      const nextAccess = await readDocumentAccess(document);
+      if (!disposed && !document.isClosed && generation === readOnlyQueryGeneration && nextAccess !== access) {
+        access = nextAccess;
         postEditorOptions();
       }
       // A queued action validates its own query result. A concurrent older
       // ready/activation query must not change that decision via shared state.
-      return nextReadOnly;
+      return nextAccess !== "editable";
     };
 
     const applyFromWebview = (message: ChangeMessage): void => {
@@ -402,6 +421,13 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
               rejectWebviewChange(message.changeId);
               return;
             }
+          }
+          if (access === "readOnly") {
+            // The webview refuses to edit such a document. This is for an edit
+            // made before it was told, and for the document's sake.
+            logDebug(`reject webview change ${message.changeId ?? "unknown"}: read-only document`);
+            rejectWebviewChange(message.changeId);
+            return;
           }
           const authoritativeBeforeText = normalizeDocumentText(
             document.getText(),
@@ -754,6 +780,11 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         ) {
           postEditorOptions();
         }
+        if (DOCUMENT_ACCESS_SETTINGS.some(name => event.affectsConfiguration(name, document.uri))) void refreshReadOnly();
+        if (EDITOR_METRIC_SETTINGS.some(name => event.affectsConfiguration(`editor.${name}`, markdownEditorScope))) {
+          metricsChanged = true;
+          postEditorMetrics();
+        }
       }),
       webviewPanel.onDidChangeViewState((event) => {
         if (event.webviewPanel.active) {
@@ -806,6 +837,8 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         if (isReadyMessage(message)) {
           webviewReady = true;
           postDocument();
+          // A page that loads again starts from the metrics it was made with.
+          if (metricsChanged) postEditorMetrics();
           void refreshReadOnly();
           return;
         }
@@ -839,6 +872,36 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           return;
         }
 
+        if (isSuggestionRequest(message)) {
+          // Like the question about which names exist, this reads the folder
+          // and changes nothing, so it does not wait behind edits.
+          if (message.sessionToken !== clipboardDocumentToken) return;
+          const vault = document.isUntitled ? undefined : this.noteIndex.for(document.uri, clipboardDocumentToken);
+          void (async () => {
+            const answer = (items: Suggestion[]): Thenable<boolean> => webview.postMessage({
+              type: "suggestions", requestId: message.requestId, items,
+            } satisfies SuggestionResult);
+            const listing = vault && (vault.notes ?? await within(vault.listed, SUGGESTION_LISTING_WAIT_MS));
+            if (disposed) return;
+            if (!vault || !listing) { await answer([]); return; }
+            const notes = this.noteMetadata.for(vault.folder, listing, clipboardDocumentToken);
+            // Tags exist only in what the notes say; a note's name needs no reading.
+            await notes.settled(message.kind === "tag" ? SUGGESTION_TAG_WAIT_MS : SUGGESTION_ALIAS_WAIT_MS);
+            if (disposed) return;
+            if (message.kind === "note") {
+              await answer(suggestNotes(message.query, vault.sourcePath, listing, notes.metadata));
+              return;
+            }
+            // This note counts by its text now: what was read may hold a tag half typed,
+            // and the tags in its properties are listed or being typed.
+            const text = document.getText();
+            const now = text.length <= MAX_NOTE_BYTES ? extractNoteMetadata(text, { properties: false }).tags : [];
+            const tags = replaceNoteTags(notes.tags(), notes.metadata.get(vault.sourcePath)?.tags ?? [], now);
+            await answer(suggestTags(message.query, tags, message.exclude));
+          })().catch(error => logDebug(`Suggestions failed: ${String(error)}`));
+          return;
+        }
+
         if (isEditorCommandMessage(message)) {
           logDebug(`editor command requested: ${message.command}`);
           applyQueue = applyQueue
@@ -867,6 +930,10 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
                 logDebug(
                   `drop ${message.command}: the requesting live editor is no longer active`,
                 );
+                return;
+              }
+              if (access === "readOnly") {
+                logDebug(`drop ${message.command}: read-only document`);
                 return;
               }
               await vscode.commands.executeCommand(message.command);
@@ -907,7 +974,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       normalizeDocumentText(document.getText()),
       document.uri,
       clipboardDocumentToken,
-      knownReadOnly,
+      access,
       initialHighlighting,
       initialViewState,
     );
@@ -1170,6 +1237,14 @@ interface OpenClipboardSettingsMessage {
   type: "openClipboardSettings";
 }
 
+/** The promise's value, or undefined if it has not settled after `timeout` ms. */
+function within<T>(promise: Promise<T>, timeout: number): Promise<T | undefined> {
+  return new Promise<T | undefined>(resolve => {
+    const timer = setTimeout(() => resolve(undefined), timeout);
+    promise.then(value => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(undefined); });
+  });
+}
+
 function isReadyMessage(message: unknown): message is ReadyMessage {
   return isMessageRecord(message) && message.type === "ready";
 }
@@ -1290,20 +1365,17 @@ function getEditorHtml(
   initialText: string,
   documentUri: vscode.Uri,
   clipboardDocumentToken: string,
-  readOnly: boolean,
+  access: DocumentAccess,
   initialHighlighting?: InitialCodeHighlighting,
   initialViewState?: EditorViewState,
 ): string {
   const nonce = getNonce();
-  const initialDocumentScript = JSON.stringify(initialText).replace(
-    /<\/script/gi,
-    "<\\/script",
-  );
+  const initialDocumentScript = inlineScriptJson(initialText);
   const editorMetricsCss = getEditorMetricsCss(documentUri);
-  const editorOptionsScript = JSON.stringify(
-    getEditorOptions(documentUri, clipboardDocumentToken, readOnly),
+  const editorOptionsScript = inlineScriptJson(
+    getEditorOptions(documentUri, clipboardDocumentToken, access),
   );
-  const highlightingScript = JSON.stringify(initialHighlighting ?? null).replace(/<\/script/gi, "<\\/script");
+  const highlightingScript = inlineScriptJson(initialHighlighting);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1327,15 +1399,24 @@ ${styleText}
     window.__MLRT_INITIAL_DOCUMENT__ = ${initialDocumentScript};
     window.__MLRT_EDITOR_OPTIONS__ = ${editorOptionsScript};
     window.__MLRT_CODE_HIGHLIGHTING__ = ${highlightingScript};
-    window.__MLRT_INITIAL_VIEW_STATE__ = ${JSON.stringify(initialViewState ?? null)};
+    window.__MLRT_INITIAL_VIEW_STATE__ = ${inlineScriptJson(initialViewState)};
   </script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
 }
 
+/** Settings the page takes its own metrics from. The font's family, size and
+ * weight are not among them: VS Code injects those as webview variables. */
+const EDITOR_METRIC_SETTINGS = ["lineHeight", "letterSpacing", "padding", "cursorWidth", "fontLigatures", "fontVariations", "fontSize"] as const;
+
 function getEditorMetricsCss(documentUri: vscode.Uri): string {
-  const editorConfig = vscode.workspace.getConfiguration("editor", documentUri);
+  return Object.entries(getEditorMetrics(documentUri)).map(([name, value]) => `      ${name}: ${value};`).join("\n");
+}
+
+function getEditorMetrics(documentUri: vscode.Uri): Record<string, string> {
+  // `[markdown]` overrides count, as they do in the stock editor.
+  const editorConfig = vscode.workspace.getConfiguration("editor", { uri: documentUri, languageId: "markdown" });
   const fontSize = clampNumber(
     editorConfig.get<number>("fontSize", 14),
     6,
@@ -1370,38 +1451,27 @@ function getEditorMetricsCss(documentUri: vscode.Uri): string {
     editorConfig.get<string>("fontWeight", "normal"),
     "normal",
   );
-  const fontFeatureSettings = getFontFeatureSettings(editorConfig);
-  const fontVariationSettings = getFontVariationSettings(editorConfig);
-  // Match Monaco's BareFontInfo calculation. VS Code intentionally uses a
-  // taller default on macOS and a denser default on Windows/Linux; values
-  // below its 8px minimum are interpreted as em multipliers.
-  const defaultLineHeightRatio = process.platform === "darwin" ? 1.5 : 1.35;
-  const lineHeightRatio =
-    configuredLineHeight === 0
-      ? defaultLineHeightRatio
-      : configuredLineHeight < 8
-        ? configuredLineHeight
-        : configuredLineHeight / fontSize;
-
-  return [
-    `      --mlrt-editor-font-family: var(--vscode-editor-font-family, ${fontFamily});`,
-    `      --mlrt-editor-font-size: var(--vscode-editor-font-size, ${fontSize}px);`,
-    `      --mlrt-editor-font-weight: var(--vscode-editor-font-weight, ${fontWeight});`,
-    `      --mlrt-editor-line-height: calc(var(--mlrt-editor-font-size) * ${lineHeightRatio.toFixed(4)});`,
-    `      --mlrt-editor-letter-spacing: ${letterSpacing}px;`,
-    `      --mlrt-editor-font-feature-settings: ${fontFeatureSettings};`,
-    `      --mlrt-editor-font-variation-settings: ${fontVariationSettings};`,
-    `      --mlrt-editor-cursor-width: ${cursorWidth}px;`,
-    `      --mlrt-editor-top-padding: ${paddingTop}px;`,
-    `      --mlrt-editor-bottom-padding: ${paddingBottom}px;`,
-    `      --mlrt-editor-gutter-left-padding: 2.5ch;`,
-    `      --mlrt-editor-line-number-width: 3ch;`,
-    `      --mlrt-editor-gutter-right-padding: 26px;`,
-    `      --mlrt-editor-right-padding: var(--mlrt-editor-gutter-right-padding);`,
-    `      --mlrt-editor-gutter-width: calc(var(--mlrt-editor-gutter-left-padding) + var(--mlrt-editor-line-number-width) + var(--mlrt-editor-gutter-right-padding));`,
-    `      --mlrt-live-content-width: calc(100vw - var(--mlrt-editor-right-padding));`,
-    `      --mlrt-live-gutter-width: var(--mlrt-editor-gutter-width);`,
-  ].join("\n");
+  const fontFeatureSettings = editorFontFeatureSettings(editorConfig.get<boolean | string>("fontLigatures", false));
+  const fontVariationSettings = editorFontVariationSettings(editorConfig.get<boolean | string>("fontVariations", false));
+  return {
+    "--mlrt-editor-font-family": `var(--vscode-editor-font-family, ${fontFamily})`,
+    "--mlrt-editor-font-size": `var(--vscode-editor-font-size, ${fontSize}px)`,
+    "--mlrt-editor-font-weight": `var(--vscode-editor-font-weight, ${fontWeight})`,
+    "--mlrt-editor-line-height": editorLineHeight(configuredLineHeight, process.platform === "darwin"),
+    "--mlrt-editor-letter-spacing": `${letterSpacing}px`,
+    "--mlrt-editor-font-feature-settings": `${fontFeatureSettings}`,
+    "--mlrt-editor-font-variation-settings": `${fontVariationSettings}`,
+    "--mlrt-editor-cursor-width": `${cursorWidth}px`,
+    "--mlrt-editor-top-padding": `${paddingTop}px`,
+    "--mlrt-editor-bottom-padding": `${paddingBottom}px`,
+    "--mlrt-editor-gutter-left-padding": `2.5ch`,
+    "--mlrt-editor-line-number-width": `3ch`,
+    "--mlrt-editor-gutter-right-padding": `26px`,
+    "--mlrt-editor-right-padding": `var(--mlrt-editor-gutter-right-padding)`,
+    "--mlrt-editor-gutter-width": `calc(var(--mlrt-editor-gutter-left-padding) + var(--mlrt-editor-line-number-width) + var(--mlrt-editor-gutter-right-padding))`,
+    "--mlrt-live-content-width": `calc(100vw - var(--mlrt-editor-right-padding))`,
+    "--mlrt-live-gutter-width": `var(--mlrt-editor-gutter-width)`,
+  };
 }
 
 /**
@@ -1412,7 +1482,7 @@ function getEditorMetricsCss(documentUri: vscode.Uri): string {
 function getEditorOptions(
   documentUri: vscode.Uri,
   clipboardDocumentToken: string,
-  readOnly: boolean,
+  access: DocumentAccess,
 ): {
   lineWrapping: boolean;
   lineHighlight: boolean;
@@ -1431,6 +1501,7 @@ function getEditorOptions(
     showHeadingMarkers: boolean;
     screenReaderOptimized: boolean;
     readOnly: boolean;
+    refusesEdits: boolean;
   };
   markdownLinks: {
     documentUri: string | null;
@@ -1477,7 +1548,8 @@ function getEditorOptions(
       // injected body class. This covers the explicit host preference too.
       screenReaderOptimized:
         editorConfig.get<string>("accessibilitySupport", "auto") === "on",
-      readOnly,
+      readOnly: access !== "editable",
+      refusesEdits: access === "readOnly",
     },
     tableResizeDelay: normalizeTableResizeDelay(extensionConfig.get<number>("tableLayout.typingResizeDelay", 0)),
     tableShortcuts: normalizeTableShortcuts(Object.fromEntries(Object.entries(DEFAULT_TABLE_SHORTCUTS).map(([name, key]) =>
@@ -1499,35 +1571,6 @@ function getEditorOptions(
       "auto",
     ),
   };
-}
-
-async function isDocumentKnownReadOnly(uri: vscode.Uri): Promise<boolean> {
-  if (vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false) {
-    return true;
-  }
-  try {
-    const stat = await vscode.workspace.fs.stat(uri);
-    if (
-      stat.permissions !== undefined &&
-      (stat.permissions & vscode.FilePermission.Readonly) !== 0
-    ) {
-      return true;
-    }
-  } catch {
-    // Untitled and provider-backed documents may not expose a FileStat.
-    // Unknown permission is left to the authoritative WorkspaceEdit result.
-  }
-  if (uri.scheme === "file") {
-    try {
-      await fs.promises.access(uri.fsPath, fs.constants.W_OK);
-    } catch (error: unknown) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 function isSingleTaskToggleClaim(message: ChangeMessage): boolean {
@@ -1558,45 +1601,12 @@ function readEnumSetting<const T extends readonly string[]>(
   return allowed.includes(value) ? (value as T[number]) : fallback;
 }
 
-function getFontFeatureSettings(
-  editorConfig: vscode.WorkspaceConfiguration,
-): string {
-  const fontLigatures = editorConfig.get<boolean | string>(
-    "fontLigatures",
-    false,
-  );
-  if (typeof fontLigatures === "string") {
-    return sanitizeCssValue(fontLigatures, "normal");
-  }
-
-  return fontLigatures ? '"liga" on, "calt" on' : "normal";
-}
-
-function getFontVariationSettings(
-  editorConfig: vscode.WorkspaceConfiguration,
-): string {
-  const fontVariations = editorConfig.get<boolean | string>(
-    "fontVariations",
-    false,
-  );
-  if (typeof fontVariations === "string") {
-    return sanitizeCssValue(fontVariations, "normal");
-  }
-
-  return fontVariations ? "normal" : "normal";
-}
-
 function clampNumber(value: number, minimum: number, maximum: number): number {
   if (!Number.isFinite(value)) {
     return minimum;
   }
 
   return Math.min(maximum, Math.max(minimum, value));
-}
-
-function sanitizeCssValue(value: string, fallback: string): string {
-  const cleaned = value.replace(/[;{}<>]/g, "").trim();
-  return cleaned.length > 0 ? cleaned : fallback;
 }
 
 function getNonce(): string {

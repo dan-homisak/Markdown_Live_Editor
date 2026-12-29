@@ -8,6 +8,11 @@ import { classifyMarkdownLists } from "../editor/markdown/markdownListStructure"
 import { getParsedTables } from "../shared/tableModel";
 import { markdownRenderTreeField, markdownRenderTree } from "../editor/markdown/markdownRenderTree";
 
+// CodeMirror parses for at most 20 ms of wall clock per state and finishes later. On a busy
+// machine that left these small documents half parsed, so the clock stands still here.
+const testStart = Date.now();
+Date.now = () => testStart;
+
 const text = (source: string): Text => Text.of(source.split("\n"));
 const project = (source: string, showHeadingMarkers = true) => { const doc = text(source); return classifyMarkdownPreview(doc, markdownRenderingParser.parse(source), getParsedTables(doc), [{ from: 0, to: doc.length }], showHeadingMarkers); };
 const source = '# Header\n\n**bold *nested*** ` code ` [label](file.md "title") [[Note|Alias]]\n\n```js\nconst n = 1;\n```\n\n> [!INFO]- Title\n> body\n';

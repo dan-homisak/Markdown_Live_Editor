@@ -12,8 +12,12 @@ export function rectangleCells(rectangle: CellRectangle): SelectedTableCell[] {
 }
 
 export function selectedCellsBounds(cells: readonly SelectedTableCell[]): CellRectangle {
-  return { top: Math.min(...cells.map(cell => cell.row)), bottom: Math.max(...cells.map(cell => cell.row)),
-    left: Math.min(...cells.map(cell => cell.column)), right: Math.max(...cells.map(cell => cell.column)) };
+  const bounds = { top: Infinity, bottom: -Infinity, left: Infinity, right: -Infinity };
+  for (const { row, column } of cells) {
+    bounds.top = Math.min(bounds.top, row); bounds.bottom = Math.max(bounds.bottom, row);
+    bounds.left = Math.min(bounds.left, column); bounds.right = Math.max(bounds.right, column);
+  }
+  return bounds;
 }
 
 export function toggleSelectedCells(current: readonly SelectedTableCell[], target: readonly SelectedTableCell[]): SelectedTableCell[] {

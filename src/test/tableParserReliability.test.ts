@@ -7,6 +7,7 @@ import {
   parseMarkdownTables,
   rowToDisplayValues,
 } from "../shared/tableModel";
+import { selectedCellsBounds } from "../shared/tableSelectionSet";
 import { insertTableColumnEdit } from "../shared/tableStructureEdits";
 
 function applyEdit(
@@ -374,4 +375,13 @@ function assertMarkdownItCells(
   if (preservedText) {
     assert.match(html, new RegExp(`<${tag}>${preservedText}</${tag}>`));
   }
+}
+
+{
+  // As many rows as this cannot be passed to a function as arguments; the document must still open.
+  const rows = 150_000, [table] = parseMarkdownTables(`| a |\n| --- |\n${"| b |\n".repeat(rows)}| c | d |\n`);
+  assert.equal(table.body.length, rows + 1);
+  assert.equal(table.columnCount, 2, "a longer row still widens the table");
+  assert.deepEqual(selectedCellsBounds(Array.from({ length: rows }, (_, row) => ({ row: row + 2, column: row % 3 }))),
+    { top: 2, bottom: rows + 1, left: 0, right: 2 });
 }

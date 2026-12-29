@@ -159,7 +159,10 @@ async function section(name, run) {
   try { await restoreDocument(); }
   catch (error) { failures.push(`${name}: the document was not restored: ${error.message}`); console.log(`FAIL ${name}: the document was not restored`); }
 }
-const CTRL = 2, SHIFT = 8, ALT = 1;
+const MAC = process.platform === "darwin";
+// The keys are the platform's own, as in the stock editor: CTRL is Cmd on macOS.
+const CTRL = MAC ? 4 : 2, SHIFT = 8, ALT = 1;
+const OPTION = MAC ? CTRL | ALT : ALT, REPLACE_ALL = MAC ? CTRL : CTRL | ALT;
 let wb;
 try {
   const target = await until(async () => (await targets().catch(() => [])).find(t => /workbench\.html/.test(t.url)), "workbench");
@@ -204,6 +207,7 @@ try {
   const run = body => evaluate(live, liveExpression(body));
   const key = (name, code, vk, modifiers = 0) => press(live, name, code, vk, modifiers);
   const enter = (modifiers = 0) => key("Enter", "Enter", 13, modifiers);
+  const openReplace = () => MAC ? key("f", "KeyF", 70, CTRL | ALT) : key("h", "KeyH", 72, CTRL);
   const escape = () => key("Escape", "Escape", 27);
   const read = async (wait = 3) => run(`await frames(${wait}); return state();`);
   const typeInto = async (field, value) => {
@@ -318,21 +322,21 @@ try {
 
   await section("match case, whole word, regular expressions and a bad pattern", async () => {
     await typeInto(0, "tracker");
-    await key("c", "KeyC", 67, ALT);
+    await key("c", "KeyC", 67, OPTION);
     const matchCase = await read();
-    await key("c", "KeyC", 67, ALT);
+    await key("c", "KeyC", 67, OPTION);
     await typeInto(0, "track");
     const partial = await read();
-    await key("w", "KeyW", 87, ALT);
+    await key("w", "KeyW", 87, OPTION);
     const wholeWord = await read();
-    await key("w", "KeyW", 87, ALT);
+    await key("w", "KeyW", 87, OPTION);
     await typeInto(0, "tr\\w+r\\b");
     const literal = await read();
-    await key("r", "KeyR", 82, ALT);
+    await key("r", "KeyR", 82, OPTION);
     const regex = await read();
     await typeInto(0, "(tracker");
     const invalid = await read();
-    await key("r", "KeyR", 82, ALT);
+    await key("r", "KeyR", 82, OPTION);
     const asText = await read();
     results.options = { matchCase: matchCase.count, partial: partial.count, wholeWord: wholeWord.count, literal: literal.count, regex: regex.count, invalid: invalid.count, invalidTitle: invalid.invalidTitle, asText: asText.count };
     assert.match(matchCase.count, new RegExp(` of ${TOTAL - 1}$`), "Match Case leaves out the capitalized word");
@@ -372,13 +376,13 @@ try {
     const typed = await read(2);
     // A raw key press does not run the browser's own editing command, which a real key
     // press does unless a handler cancels it. These presses carry the command.
-    const editKey = async (name, code, vk, command) => {
-      await live.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code, windowsVirtualKeyCode: vk, modifiers: CTRL, commands: [command] });
-      await live.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: vk, modifiers: CTRL });
+    const editKey = async (name, code, vk, command, modifiers = CTRL) => {
+      await live.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code, windowsVirtualKeyCode: vk, modifiers, commands: [command] });
+      await live.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: vk, modifiers });
     };
     await editKey("z", "KeyZ", 90, "undo");
     const undone = await read(2);
-    await editKey("y", "KeyY", 89, "redo");
+    await (MAC ? editKey("z", "KeyZ", 90, "redo", CTRL | SHIFT) : editKey("y", "KeyY", 89, "redo"));
     const redone = await read(2);
     for (let index = 0; index < 8; index++) { await editKey("z", "KeyZ", 90, "undo"); await sleep(50); }
     await sleep(500);
@@ -396,7 +400,7 @@ try {
 
   await section("a key press that belongs to a composition does nothing in the widget", async () => {
     await caretAt("# Find check");
-    await key("h", "KeyH", 72, CTRL);
+    await openReplace();
     await typeInto(0, "Alpha");
     await typeInto(1, "Beta");
     const current = await read(3);
@@ -446,7 +450,7 @@ try {
     assert.equal(opened.open, true);
     assert.equal(opened.replaceOpen, true, "the replace row is shown");
     await closeWidget();
-    await key("h", "KeyH", 72, CTRL);
+    await openReplace();
     assert.equal((await read(3)).replaceOpen, true, "Ctrl+H shows it too");
   });
 
@@ -477,7 +481,7 @@ try {
 
   await section("replace one in prose, undone by one Undo", async () => {
     await caretAt("# Find check");
-    await key("h", "KeyH", 72, CTRL);
+    await openReplace();
     await typeInto(0, "Alpha");
     await typeInto(1, "Beta");
     await enter();
@@ -493,7 +497,7 @@ try {
 
   await section("replace one in a table cell", async () => {
     await caretAt("# Find check");
-    await key("h", "KeyH", 72, CTRL);
+    await openReplace();
     await typeInto(0, "other");
     await typeInto(1, "an|other");
     const found = await read();
@@ -512,11 +516,11 @@ try {
 
   await section("replace all across prose and tables is one Undo step", async () => {
     await caretAt("# Find check");
-    await key("h", "KeyH", 72, CTRL);
+    await openReplace();
     await typeInto(0, "tracker");
     await typeInto(1, "T|X");
     assert.match((await read()).count, new RegExp(` of ${TOTAL}$`));
-    await enter(CTRL | ALT);
+    await enter(REPLACE_ALL);
     const expected = source.split("\n").map(line => line.replace(/tracker/gi, line.startsWith("|") ? "T&#124;X" : "T|X")).join("\n");
     await waitForText(expected, "replace all");
     const after = await read(4);
@@ -734,10 +738,10 @@ try {
       options.markdownRendering = { ...options.markdownRendering, readOnly: true };
       win.dispatchEvent(new win.MessageEvent('message', { data: { type: 'setEditorOptions', editorOptions: options } })); await frames(3); return true;`);
     await caretAt("# Find check");
-    await key("h", "KeyH", 72, CTRL);
+    await openReplace();
     await typeInto(0, "tracker");
     const readOnly = await read();
-    await enter(CTRL | ALT);
+    await enter(REPLACE_ALL);
     await sleep(300);
     results.readOnly = { disabled: readOnly.replaceDisabled, count: readOnly.count };
     assert.equal(readOnly.replaceDisabled, true, "the replace buttons are disabled");
@@ -760,11 +764,11 @@ try {
     await closeWidget();
     await run(`view.focus(); view.dispatch({ changes: { from: view.state.doc.length, insert: ${JSON.stringify(hostLines)} }, selection: { anchor: 0 } }); await frames(3); return true;`);
     await answered(hostDocument.length);
-    await key("h", "KeyH", 72, CTRL);
+    await openReplace();
     await typeInto(0, "tracker");
     await typeInto(1, "t");
     const started = performance.now();
-    await enter(CTRL | ALT);
+    await enter(REPLACE_ALL);
     await answered(hostExpected.length);
     const hostMs = Math.round(performance.now() - started);
     const hostText = await run(`return text();`);
