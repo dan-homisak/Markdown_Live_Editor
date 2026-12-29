@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: results of the ten older host checks and of the review, a measurement on a large
-  document, PROGRESS (milestone 15), then pull request, merge, install, and step 2
+- Next step: fix the review findings of checkpoint 8, each with a test; run the checks again; then
+  push, pull request, merge, install, and step 2
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -133,3 +133,31 @@ Status: open · Updated: 2026-12-29
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
   line's background with `!important`. Anything that colors such a line has to paint there.
 - Bundle sizes since the record before the dependency: webview +46,924 bytes, host +97,033 bytes.
+
+### 8. Older checks, measurement, review
+
+- All ten older host checks exit 0; `scripts/edh-diff-check.mjs` 12 of 12, now with a repository
+  whose comparisons Source Control opens, working tree and index. Milestone 15 is in PROGRESS.
+- 18,338 lines, 416 changes: shown in 2.8 s; typing 248 ms a key, 254 ms in the ordinary live editor
+  alone. Cause: `classifyMarkdownLists` compares every node with every table on each edit. Older than
+  this work and proposed as a task of its own.
+- Row and column matching for step 2 is written and tested outside the tree (`tableMatch.ts`: align
+  columns by name and content, then rows by the columns both sides have).
+- Review findings on step 1, none of them a wrong write to a file. To fix, with a test each:
+  1. `focusTableCellAfterRender` and two more lookups in `src/webview/liveEditor.ts` search the whole
+     page, so Undo of a cell edit can focus the original's cell.
+  2. The task and link commands act on the modified side while the original has the focus; so may
+     Undo through `beforeinput`.
+  3. Next and previous leave the focus in a table cell; the caret guard of
+     `src/shared/tableSourceProtection.ts` asks the whole page which element has the focus.
+  4. A change inside a folded callout shows no color.
+  5. A change of only a table's delimiter row shows no color.
+  6. Asking for another original that cannot be read keeps the old one under the new title.
+  7. The original is matched by document object, so it goes stale once VS Code releases it.
+  8. `OriginalEditor.setOptions` destroys the highlighting engine, so the original loses code colors.
+  9. The diff blocks the extension host for up to `diffEditor.maxComputationTime` after each pause.
+  10. `comparisonField.ts` scans all inner changes of a block for each of its lines.
+  11. The overview and the gaps are recomputed for all changes on each scroll.
+  Also: composition is not respected by `align`, `showWaiting` and `goTo`; `reapply` keeps stale
+  measurements; the README says what is stored is for an open comparison, but entries stay; the time
+  limit in `src/test/diffComputer.test.ts` can fail on a slow computer.
