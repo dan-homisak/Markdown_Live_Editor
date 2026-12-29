@@ -394,15 +394,21 @@ raw comparison.
 - **The right side is the file itself.** Edit it as in the live editor, with the same Undo and
   Save. The left side can be selected, copied and searched, not changed. When the right side is an
   earlier version, it cannot be changed either.
+- **Bring changes over with the arrows** between the two sides. They appear while the pointer is
+  there: each one puts the original's text back for the change beside it. Select something on the
+  right first, and a single arrow brings over only that: words, lines, cells, or text in a cell. In a
+  table, a row or a column that was added or removed comes over when it is selected as a whole.
+  Each arrow is one Undo step.
 - Drag the divider to give one side more room, and double-click it to make them equal again.
 
 Some extensions keep a comparison open while they wait for you to accept or reject it. Such a tab
-stays as it is, and the rendered comparison opens in a second tab beside it. Going back to raw
-with unsaved changes also leaves the rendered tab open, because VS Code would ask you to save
-before closing it.
+stays as it is, and the rendered comparison opens in a second tab beside it. What you change there
+is part of the proposal; go back with the eye button to accept or reject it. The second tab closes
+with the first. Going back to raw with unsaved changes also leaves the rendered tab open, because
+VS Code would ask you to save before closing it.
 
 The comparison follows VS Code's own `diffEditor.wordWrap`, `diffEditor.renderIndicators`,
-`diffEditor.ignoreTrimWhitespace` and `diffEditor.maxComputationTime`. As in VS Code, spaces at the
+`diffEditor.renderGutterMenu` (the arrows), `diffEditor.ignoreTrimWhitespace` and `diffEditor.maxComputationTime`. As in VS Code, spaces at the
 start and the end of a line are not compared unless `diffEditor.ignoreTrimWhitespace` is off.
 
 ## Settings
@@ -456,8 +462,8 @@ Available from the Command Palette under **Markdown Live Editor**.
   aliases, not a note's headings or blocks.
 - Links inside table cells are shown as text, and typing in a cell offers no suggestions.
 - A file can be open in one live editor at a time, and in one rendered comparison.
-- A rendered comparison is always side by side. It cannot stage or revert single changes; switch
-  to the raw comparison for that. Links open from the right side only.
+- A rendered comparison is always side by side. It cannot stage single changes; switch to the raw
+  comparison for that. Links open from the right side only.
 - VS Code's screen-reader mode shows literal Markdown markers instead of hiding them. Behavior
   with a screen reader, and with input methods for languages such as Chinese and Japanese, has
   been tested only through automation, not with the real tools.

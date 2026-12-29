@@ -53,7 +53,8 @@ Each step is a branch and a pull request, merged and installed when its checks p
 2. Tables: row, column and cell matching, cell colors, filler rows, equal row heights. Done
    (milestone 16).
 3. Bringing changes over: arrows for blocks, selected characters, table rows and selected cells.
-   Try the approval flow of the Claude Code extension: accept, reject, edit then save.
+   Try the approval flow of the Claude Code extension: accept, reject, edit then save. Done
+   (milestone 17).
 4. The inline view and collapsed unchanged regions, with the automatic switch to inline when the
    window is narrow.
 5. Automatic opening through the new setting.
