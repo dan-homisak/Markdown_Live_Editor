@@ -140,6 +140,11 @@ try {
     await sleep(250);
     return page;
   };
+  /** The rendered diff of an untouched pair, also when a section runs on its own. */
+  const shown = async () => {
+    if (!(await tabs()).some(tab => tab.kind === "Markdown Diff Editor")) { await openStock(); await stockChanges(); await toggle(); }
+    return rendered();
+  };
   const closeAll = () => api(`for (const document of vscode.workspace.textDocuments) if (document.isDirty) { await vscode.window.showTextDocument(document); await vscode.commands.executeCommand("workbench.action.files.revert"); }
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");`);
   const documentText = file => api(`return (await vscode.workspace.openTextDocument(${uri(file)})).getText();`);
@@ -167,7 +172,9 @@ try {
         if (element.style.visibility !== "hidden" && element.textContent) rows[element.textContent] = Math.round((element.getBoundingClientRect().top - frame.top) * 100) / 100;
       }
       const number = view.dom.querySelector(".cm-lineNumbers .cm-gutterElement:not([style*=hidden])");
-      return { rows, line: color(".cm-line.mlrt-diff-line"), text: color(".mlrt-diff-text"), gutter: color(".cm-gutterElement.mlrt-diff-number"),
+      // The line's color is an image over whatever the line itself has.
+      const tint = win.getComputedStyle(view.dom.querySelector(".cm-line.mlrt-diff-line")).backgroundImage;
+      return { rows, line: tint.slice(tint.lastIndexOf("rgb")).match(/^[^)]*\\)/)[0], text: color(".mlrt-diff-text"), gutter: color(".cm-gutterElement.mlrt-diff-number"),
         changed: { left: line.getBoundingClientRect().left - frame.left, right: line.getBoundingClientRect().right + padding - frame.left },
         number: number.getBoundingClientRect().right - parseFloat(win.getComputedStyle(number).paddingRight) - frame.left,
         border: win.getComputedStyle(doc.querySelector(".mlrt-diff-pane-" + (view === old ? "original" : "modified"))).borderLeft };
@@ -203,7 +210,7 @@ try {
   });
 
   await section("level: unchanged lines stand at the same height through the document", async () => {
-    const page = await rendered();
+    const page = await shown();
     let compared = 0;
     for (let step = 0; step < 30; step++) {
       const result = await page.run(`const map = new Map();
@@ -233,6 +240,12 @@ try {
       await sleep(120);
     }
     assert.ok(compared > 120, `${compared} lines compared`);
+    await page.run("const at = now.state.doc.toString().indexOf('const changed'); now.dispatch({ effects: now.constructor.scrollIntoView(at, { y: 'center' }) }); return true;");
+    await sleep(200);
+    const code = await page.run(`const line = [...now.contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")].find(element => element.textContent.startsWith("const changed"));
+      const style = win.getComputedStyle(line, "::before"); return { image: style.backgroundImage, color: style.backgroundColor };`);
+    assert.match(code.image, /^linear-gradient\(.*, linear-gradient\(rgba?\((?!0, 0, 0, 0\))/, `a changed line of code is tinted, not ${code.image}`);
+    assert.notEqual(code.color, "rgba(0, 0, 0, 0)", "and keeps the color of its block");
     // As its scrollbar does: a press on that side, then the scroll.
     await page.run("old.scrollDOM.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true })); old.scrollDOM.scrollTop = 0; return true;");
     await sleep(120);
@@ -240,7 +253,7 @@ try {
   });
 
   await section("wheel: both sides move in the same frame", async () => {
-    const page = await rendered();
+    const page = await shown();
     await page.run(`win.__frames = [];
       const apart = () => {
         const pane = now.scrollDOM.getBoundingClientRect();

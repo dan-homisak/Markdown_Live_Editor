@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: alignment by measured lines (checkpoint 5), then all sections of
-  `scripts/edh-diff-check.mjs`, documents, review, pull request
+- Next step: finish step 1 as listed in checkpoint 6: full test run, regression host checks,
+  bundle record, documents, review, pull request, merge, install
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -103,3 +103,17 @@ Status: open · Updated: 2026-12-29
   scroll position of one side derived from the top line of the other.
 - Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
   modified file or the document is open in another group (`doHandleCloseConfirmation`).
+
+### 6. Step 1 works in the real window
+
+- Done: a4f06b9. All eight sections of `scripts/edh-diff-check.mjs` pass in the default theme (about
+  15 s), and `--only=swap` passes in light and high contrast. Screenshots opened in all three.
+- Unsaved changes: the way into the rendered diff goes through the plain file and "reopen with", which
+  replaces a tab without asking. The way back to raw leaves the rendered tab open in the background,
+  because VS Code would ask to save.
+- Left of step 1: fixture contract in `src/test/fixtures.test.ts` and the fixtures README, a case in
+  `scripts/check-markdown-host-lifecycle.mjs`, `npm test`, `npm run test:agent`,
+  `node scripts/record-markdown-bundle-impact.mjs`, the regression host checks one after another,
+  README, DESIGN_SPEC, ARCHITECTURE, TESTING, DECISIONS and PROGRESS, `invariant-reviewer`.
+- Known limits to document: links open only from the modified side; the original offers no
+  wiki-link status.

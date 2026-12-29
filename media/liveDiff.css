@@ -74,12 +74,21 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 
 /* The shadows carry the color on through the room beside the text, without any effect on layout. */
 .cm-line.mlrt-diff-line {
-  background-color: var(--mlrt-diff-line);
-  box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
+  --mlrt-diff-over: transparent;
+  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
+  box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
 }
-.cm-line.mlrt-diff-whole {
-  background-image: linear-gradient(var(--mlrt-diff-text), var(--mlrt-diff-text));
-  box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-text), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
+.cm-line.mlrt-diff-whole { --mlrt-diff-over: var(--mlrt-diff-text); }
+
+/* Code and quotes paint their own fill on a layer below the selection, so the change is painted there, over it. */
+.mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line:is(.mlrt-markdown-block-code, .mlrt-markdown-block-quote)::before {
+  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
+  background-size: auto;
+  box-shadow: inset var(--mlrt-markdown-block-guide-width, 0px) 0 var(--mlrt-markdown-block-accent, transparent), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
+}
+.mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line.mlrt-markdown-block-quote::before {
+  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)), repeating-linear-gradient(to right, var(--mlrt-markdown-block-accent) 0 1px, transparent 1px 16px);
+  background-size: auto, auto, calc((var(--mlrt-quote-depth, 1) - 1) * 16px + 1px) 100%;
 }
 .mlrt-diff-text { background-color: var(--mlrt-diff-text); }
 
@@ -133,6 +142,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   bottom: 0;
   right: 3px;
   width: 11px;
+  color: var(--vscode-editor-foreground);
   opacity: 0.7;
   background: var(--mlrt-diff-stroke) center top / 8px var(--mlrt-editor-line-height, 1.5em) repeat-y,
     var(--mlrt-diff-upright) center top / 1px var(--mlrt-editor-line-height, 1.5em) repeat-y;
@@ -170,14 +180,31 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-marks > div { position: absolute; left: 0; right: 0; }
 .mlrt-diff-marks-original { left: 0; }
 .mlrt-diff-marks-modified { right: 0; }
-.mlrt-diff-marks-original > div { background: var(--vscode-diffEditorOverview-removedForeground, rgb(from var(--mlrt-diff-removed-text) r g b / calc(alpha * 2))); }
-.mlrt-diff-marks-modified > div { background: var(--vscode-diffEditorOverview-insertedForeground, rgb(from var(--mlrt-diff-inserted-text) r g b / calc(alpha * 2))); }
+.mlrt-diff-marks-original > div { background: var(--vscode-diffEditorOverview-removedForeground, rgb(from var(--vscode-diffEditor-removedTextBackground, rgb(255 0 0 / 20%)) r g b / calc(alpha * 2))); }
+.mlrt-diff-marks-modified > div { background: var(--vscode-diffEditorOverview-insertedForeground, rgb(from var(--vscode-diffEditor-insertedTextBackground, rgb(155 185 85 / 20%)) r g b / calc(alpha * 2))); }
 
 .mlrt-diff-viewport { position: absolute; left: 0; right: 0; background: var(--vscode-scrollbarSlider-background, #79797966); }
 .mlrt-diff-viewport:hover { background: var(--vscode-scrollbarSlider-hoverBackground, #646464b3); }
 .mlrt-diff-overview-active .mlrt-diff-viewport { background: var(--vscode-scrollbarSlider-activeBackground, #bfbfbf66); }
 
-body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.mlrt-diff-text, .cm-line.mlrt-diff-line, .mlrt-diff-line > .mlrt-table-cell) {
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.mlrt-diff-text, .mlrt-diff-line-break, .mlrt-diff-line > .mlrt-table-cell) {
+  outline: 1px dashed var(--mlrt-diff-border);
+  outline-offset: -1px;
+}
+
+/* The frame of a line reaches the edge of the pane, where an outline of the line would end at its text. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line { position: relative; }
+
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line:not(.mlrt-markdown-rule-row, .mlrt-markdown-block-frontmatter.mlrt-markdown-block-start)::after {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--mlrt-editor-right-padding)) 0 0;
+  border: 1px dashed var(--mlrt-diff-border);
+  pointer-events: none;
+}
+
+/* These lines draw something of their own there. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line:is(.mlrt-markdown-rule-row, .mlrt-markdown-block-frontmatter.mlrt-markdown-block-start) {
   outline: 1px dashed var(--mlrt-diff-border);
   outline-offset: -1px;
 }
