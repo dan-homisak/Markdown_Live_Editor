@@ -1280,8 +1280,9 @@ Differences that are left:
 - The box of a changed word, or of a word like the one at the caret, can be up to one device pixel narrower, and a selected row that goes on in the next one can end
   one pixel earlier. The stock editor measures by the width of the pane, with its fraction.
 - Inline, the red marks of old lines that wrap are as high as the lines. Stock counts each as one row.
-- In high contrast the held slider of the stock editor vanishes. It stays here. The dashes of a frame can start elsewhere, stock frames
+- In high contrast the held slider of the stock editor vanishes. It stays here. The dashes of a frame can start elsewhere, letters that touch one are blended with it in stock and not here, stock frames
   the start of a line whose line break changed, and inline it moves old lines by the width of their frame.
+- Inline, a table whose columns changed is two tables, the old above the new. Where they touch, both borders show. Stock has no tables to compare with.
 - `##` headings are red in the stock light theme and black here, a color of the ordinary live editor.
 
 Found on the way, older, and corrected in the ordinary live editor too:
