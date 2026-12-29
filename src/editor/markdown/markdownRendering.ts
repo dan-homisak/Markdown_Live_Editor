@@ -1,5 +1,6 @@
 import { markdown } from "@codemirror/lang-markdown";
 import { focusedElementIn } from "../editorScope";
+import { revealedSource, sourceRevealed } from "./sourceReveal";
 import { syntaxTreeAvailable } from "@codemirror/language";
 import { Annotation, Compartment, EditorSelection, EditorState, Extension, Facet, Prec, Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
@@ -246,7 +247,7 @@ function markerDecorations(state: EditorState, value: Omit<MarkerState, "decorat
     const reveal = task ? { from: task.itemFrom, to: task.to } : marker;
     // Keep complex bidi source literal; compact controls cannot safely share
     // a marker position across reordered text runs.
-    const literal = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u.test(line.text) ||
+    const literal = sourceRevealed(state.facet(revealedSource), marker, reveal) || /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u.test(line.text) ||
         value.projected && value.projected.from < marker.to && value.projected.to > marker.from ||
         state.selection.ranges.some(range => range.empty
           ? value.focused && range.head >= reveal.from && range.head <= reveal.to && value.focusedFrom !== task?.from
@@ -300,6 +301,7 @@ export const markdownMarkerField = StateField.define<MarkerState>({
         context.disabled === value.disabled && context.projected?.from === value.projected?.from && context.projected?.to === value.projected?.to &&
         context.failed === value.failed && sameWindows(context.windows, value.windows) &&
         transaction.state.readOnly === transaction.startState.readOnly &&
+        transaction.state.facet(revealedSource) === transaction.startState.facet(revealedSource) &&
         transaction.state.facet(optionsFacet) === transaction.startState.facet(optionsFacet)) return value;
     const markers = sourceChanged ? classifyMarkdownMarkers(transaction.state.doc, syntaxTree(transaction.state), getParsedTables(transaction.state.doc)) : value.markers;
     const next = { ...context, markers, composing: false };
@@ -474,6 +476,7 @@ class MarkerView {
     if (view.state.facet(optionsFacet).screenReaderOptimized) return true;
     const selection = view.state.selection;
     const reveal = marker.kind === "task" ? { from: marker.itemFrom, to: marker.to } : marker;
+    if (sourceRevealed(view.state.facet(revealedSource), marker, reveal)) return true;
     const projected = getDocumentSelectionProjection(view.dom, selection.main);
     if (projected && projected.anchor !== projected.head &&
         Math.min(projected.anchor, projected.head) < marker.to && Math.max(projected.anchor, projected.head) > marker.from) return true;

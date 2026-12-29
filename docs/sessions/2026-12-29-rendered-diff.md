@@ -6,9 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: the host side. `resolveCustomTextEditor` takes a view type and an optional comparison
-  instead of being split up; a comparison session loads the original and posts diffs. Then the
-  page: two shells in `src/editor/diff/`, then `scripts/edh-diff-check.mjs`
+- Next step: the page, `src/editor/diff/`, following checkpoint 4; then `media/liveDiff.css`,
+  `.vscodeignore` if needed, `scripts/edh-diff-check.mjs`, documents, review, pull request
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -67,3 +66,21 @@ Status: open · Updated: 2026-12-29
 - Learned: the engine's package is an ES module only, so tests load it through esbuild, as shipped.
 - Open, to try in the host check: closing a stock diff tab whose document has unsaved changes may
   ask to save. If so, that tab stays open and the rendered diff opens beside it.
+
+### 4. Host side and revealed source done; design of the page
+
+- Done: 5e5a10c (`openSession` serves both editors, `src/host/comparisonSession.ts`, eye button both
+  ways, next and previous commands with Alt+F5), `src/editor/markdown/sourceReveal.ts`.
+- The host puts `window.__MLRT_COMPARISON__` (a `ComparisonState` with the original text) in the
+  page, then posts `comparison` messages; `comparisonCommand` carries next and previous. A diff
+  counts only when `modifiedText` is the fingerprint of the page's current text; until then the
+  blocks are mapped through the edits.
+- Design (agent): the page mounts `.mlrt-diff` with the original pane, a sash, the modified pane and
+  a 30 px overview (15 px per side). `initializeEditor` gets the modified pane instead of `#app`.
+  The original is a second `EditorView` from `createLiveEditorExtensions`, read-only, with its own
+  code highlighter that never asks the host.
+- Design (agent): one state field per editor holds the blocks and provides line, character, gutter
+  and filler decorations and `revealedSource`. Fillers are block widgets whose heights are measured
+  so that the pairs from `alignedLines` meet. Table rows get a class on the rendered row.
+- Stock title bar order: previous 10, next 11, whitespace toggle 20. Both arrows need changes to
+  exist to be enabled.

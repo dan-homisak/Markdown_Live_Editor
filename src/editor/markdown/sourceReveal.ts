@@ -1,0 +1,32 @@
+import { Facet } from "@codemirror/state";
+import { MarkdownRange } from "./markdownSyntax";
+
+const none: readonly MarkdownRange[] = [];
+
+/**
+ * Ranges whose source has to be readable although no caret is there: the changes of a comparison,
+ * in order and without overlaps. Syntax a change touches is shown as written, because a color on
+ * hidden characters says nothing.
+ */
+export const revealedSource = Facet.define<readonly MarkdownRange[], readonly MarkdownRange[]>({
+  combine: values => values.find(ranges => ranges.length > 0) ?? none,
+});
+
+/**
+ * Whether one of `ranges` touches the hidden `part` of `owner`. An empty range, which marks where
+ * the other side has more, counts strictly inside. A range that covers the whole owner does not:
+ * then the visible text is colored too, and nothing about the change is lost.
+ */
+export function sourceRevealed(ranges: readonly MarkdownRange[], part: MarkdownRange, owner: MarkdownRange = part): boolean {
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (ranges[middle].to <= part.from) low = middle + 1;
+    else high = middle;
+  }
+  for (let index = low; index < ranges.length && ranges[index].from < part.to; index++) {
+    const range = ranges[index];
+    if (!(range.from <= owner.from && range.to >= owner.to)) return true;
+  }
+  return false;
+}

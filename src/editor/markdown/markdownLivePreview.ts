@@ -1,5 +1,6 @@
 import { markdownChangedWindows, markdownRenderTree as syntaxTree } from "./markdownRenderTree";
 import { focusedElementIn } from "../editorScope";
+import { revealedSource, sourceRevealed } from "./sourceReveal";
 import { ChangeDesc, EditorSelection, EditorState, Extension, Facet, Range, StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, keymap, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import { SyntaxNode, Tree } from "@lezer/common";
@@ -357,11 +358,17 @@ function decorations(state: EditorState, value: Omit<PreviewState, "decorations"
   // Parts are source ordered. A single endpoint handles nested replacements
   // without rescanning every earlier block on each selection/scroll update.
   let coveredTo = -1;
+  // Every part of a construct opens together, whichever of them a change touches.
+  const changes = state.facet(revealedSource), revealed = new Set<string>();
+  const ownerKey = (part: PreviewPart): string => `${part.owner.from}:${part.owner.to}`;
+  if (changes.length) for (const part of value.parts) {
+    if (sourceRevealed(changes, part, part.owner)) revealed.add(ownerKey(part));
+  }
   for (const part of value.parts) {
     if (markdownListRangeHidden(state, part)) continue;
-    const active = part.orderedNumber
+    const active = revealed.has(ownerKey(part)) || (part.orderedNumber
       ? value.focused && state.selection.ranges.some(range => range.from < part.to && range.to >= part.from)
-      : previewOwnerActive(part.owner, state.selection, value.focused, value.projected);
+      : previewOwnerActive(part.owner, state.selection, value.focused, value.projected));
     // Fence rows belong to the document and gutter in both modes. Concealing
     // their glyphs keeps wrapping, line height, and the closing padding row fixed.
     if (part.fence) {
@@ -418,6 +425,7 @@ export const markdownPreviewField = StateField.define<PreviewState>({
     const changed = syntaxChanged || windows !== value.windows || transaction.state.facet(headingMarkersFacet) !== transaction.startState.facet(headingMarkersFacet);
     if (!changed && !transaction.selection && focused === value.focused && composing === value.composing &&
         projected === value.projected && folds === value.folds &&
+        transaction.state.facet(revealedSource) === transaction.startState.facet(revealedSource) &&
         transaction.state.field(markdownListField, false) === transaction.startState.field(markdownListField, false)) return value;
     let parts = value.parts;
     if (transaction.docChanged && !value.composing) {
