@@ -31,6 +31,7 @@ import { allowTableSourceChange } from "../shared/tableSourceProtection";
 import { escapeMarkdownText } from "../shared/markdownEscape";
 import { distributePaste, joinCopiedSelections } from "../shared/multiCursorModel";
 import { HtmlClipboardStructure, insertConvertedTables, plainTextPasteReason } from "../shared/clipboardPasteSource";
+import { insideCodeText } from "./markdown/markdownCodeContext";
 import { deleteBetweenTables } from "./tableBoundaryNavigation";
 import { planTableDeletion, TableDeletionBehavior } from "../shared/tableDeletion";
 import { editorDragPosition } from "./dragPosition";
@@ -421,7 +422,8 @@ export function installDocumentClipboard(
     }
     const mode = armedDocumentPasteMode ?? readPasteMode(doc);
     armedDocumentPasteMode = null;
-    const markdown = documentPasteMarkdown(data, mode);
+    const { from, to } = view.state.selection.main;
+    const markdown = documentPasteMarkdown(data, mode, mode === "auto" && insideCodeText(view.state, from, to));
     if (markdown === null) {
       if (atomicDocumentSelection(view)) {
         event.preventDefault();
@@ -1947,6 +1949,7 @@ function readTransferType(
 function documentPasteMarkdown(
   data: ClipboardReadData,
   mode: ClipboardPasteMode,
+  insideCode: boolean,
 ): string | null {
   if (mode === "auto") {
     const privatePayload = readPrivatePayload(data);
@@ -1955,6 +1958,10 @@ function documentPasteMarkdown(
     }
     if (privatePayload?.kind === "grid") {
       return markdownForGridPayload(privatePayload);
+    }
+    if (insideCode && data.plain) {
+      // Code shows every character: converted formatting would be read as part of it.
+      return normalizeText(data.plain);
     }
   }
   if (mode === "markdown") {

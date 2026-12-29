@@ -4,11 +4,11 @@ Status: closed · Updated: 2026-12-29
 
 ## State now
 
-- Working on: nothing; milestones 9 to 13 reach `main` through pull requests.
-- Next step: decide P14 in DECISIONS.
-- Waiting on a decision: P14, rich text pasted into a code block.
+- Working on: nothing; milestones 9 to 14 reach `main` through pull requests.
+- Next step: the list in PROGRESS.
+- Waiting on a decision: nothing.
 - Uncommitted: nothing.
-- Installed: the build of `main` after the merge of milestone 13.
+- Installed: the build of `main` after the merge of milestone 14.
 
 ## Direction
 
@@ -149,3 +149,8 @@ Status: closed · Updated: 2026-12-29
 
 - → A37: GitHub refuses a change to `main` without a pull request and passing checks.
 - Milestones 9 to 13 are on `main` (pull requests 2 and 3); installed 0.1.254 from there.
+
+### 12. Pasting inside code
+
+- → A38: Automatic paste takes the plain text inside a code block or inline code. P14 is done.
+- Reproduced first in a real window: a web code block pasted into a block arrived with its own fence.

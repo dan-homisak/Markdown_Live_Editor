@@ -7,11 +7,12 @@ Updated: 2026-12-29.
 - Git: agents work on a branch and worktree per task and merge through pull requests (A35).
   `main` is the only long-lived branch. The history was rewritten on 2026-11-13 (milestone 4), so
   every commit hash cited in these documents is the one in use after that rewrite.
-- Product source differs from 047e615 in six places: the list-nesting fix of milestone 3, the
+- Product source differs from 047e615 in these places: the list-nesting fix of milestone 3, the
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
-  typing in milestone 9, and the corrections of milestone 10. The extension
-  version counts the commits on `main` (A36). The installed version is the one of the last merge.
+  typing in milestone 9, the corrections of milestone 10, and pasting inside code in
+  milestone 14. The extension version counts the commits on `main` (A36). The installed version
+  is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
@@ -997,6 +998,28 @@ Not exercised: the lock, the counted version and the install guard on Windows wi
 unit tests of the lock pass there. The install at `origin/main` follows the merge of this milestone,
 so its result is not recorded here.
 
+## Milestone 14: pasting inside code (2026-12-29)
+
+Decision A38. Automatic paste converted rich content everywhere, so code copied from a web page
+arrived in a code block with a fence of its own, and bold or italic words arrived in inline code
+with their asterisks. The plain text is pasted there now. `insideCodeText` in
+`src/editor/markdown/markdownCodeContext.ts` decides from the syntax tree, for a caret and for a
+selection. Rich content without plain text is still converted, so that nothing is lost.
+
+### Verification
+
+- Red first, in a real window: a web code block pasted into a fenced block arrived with its own
+  fence, and formatted words arrived with asterisks and a backslash. A second case, a clipboard
+  whose plain text is empty, pasted nothing with the first version of the fix; it is corrected.
+- `npm test`: exit 0, 53 of 53 test files and both bundle checks. New:
+  `src/test/markdownCodeContext.test.ts`, 27 positions in and around code.
+- `scripts/edh-editing-surface-check.mjs`, the visual check, the editor-state check and the
+  whole-surface release check: each exit 0 on macOS with VS Code 1.150. The live screenshot was
+  opened and shows no change.
+
+Not exercised: the other host checks, because nothing they cover changed; what real applications
+put on the clipboard; host checks on Windows and Linux.
+
 ## Known gaps and findings
 
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
@@ -1036,7 +1059,6 @@ so its result is not recorded here.
   change of a file's permissions is noticed when its tab is next activated.
 - **In a read-only document that starts with a table**, leaving the table upward needs an empty
   line that cannot be added, so the caret goes below the table (milestone 10, from reading).
-- **Rich text pasted into a code block brings its own fence** (milestone 10, P14).
 - **Pasted task lists lose their checkboxes** (milestone 10). Keeping them changes clipboard
   sanitization, which needs approval.
 - **On older versions of VS Code an auto-save removes the space under the caret** when
@@ -1067,7 +1089,7 @@ so its result is not recorded here.
 
 ## Next steps
 
-From milestone 10: decide P14 (rich text pasted into a code block), and use the editor with a read-only folder once.
+From milestone 10: use the editor with a read-only folder once.
 
 From milestone 9: use the suggestions in a real folder of notes, including a large one, and
 watch for a list that is slow to answer. The next steps of P12, each after its own approval:

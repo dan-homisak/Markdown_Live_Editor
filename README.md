@@ -353,19 +353,20 @@ than the selection grows the table instead of spilling out of it. Pasted text ke
 fill-in blanks such as `____` and identifiers such as `snake_case` as written.
 
 Rich content is converted to Markdown, with `#` headings and one space after a list marker.
-Automatic paste takes the plain text unchanged instead in two cases, where converting would only
-damage it:
+Automatic paste takes the plain text unchanged instead in three cases, where converting would
+only damage it:
 
 - The text was copied in a code editor, VS Code's own included: the rich version is the same
   text with colors.
 - The plain text is already Markdown and the rich version is a rendering of it, as Markdown
   editors and chat assistants copy. The plain text must contain all of the rendered text and
   write its headings, lists, tables, links and emphasis in Markdown syntax.
+- The caret or the selection is in the text of a code block or of inline code.
 
 With nothing selected, **Copy** and **Cut** on the keyboard take the whole line, and **Paste**
 puts it back as a line above the one with the caret.
 
-**Paste Rich** always converts.
+**Paste Rich** always converts, inside code too.
 
 ## Settings
 

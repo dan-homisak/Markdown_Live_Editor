@@ -459,7 +459,11 @@ try {
 
   // 7. Automatic paste. Each case replaces the marker line and is undone afterwards.
   await section("automatic paste keeps source text and converts a web page", async () => {
-    const paste = data => run(`const at = text().indexOf('PASTE-HERE'); view.focus();
+    // `around` puts text before and after the marker line for one case, such as the fences of a block.
+    const paste = (data, around = ["", ""]) => run(`const [open, close] = ${JSON.stringify(around)};
+      const line = text().indexOf('PASTE-HERE'), at = line + open.length; view.focus();
+      view.dispatch({ changes: [{ from: line, insert: open }, { from: line + 'PASTE-HERE'.length, insert: close }] });
+      await frames(2);
       view.dispatch({ selection: { anchor: at, head: at + 'PASTE-HERE'.length } });
       await frames(2);
       const before = text(), transfer = new win.DataTransfer();
@@ -468,7 +472,7 @@ try {
       await frames(3);
       const after = text(), tail = before.length - (at + 'PASTE-HERE'.length);
       const inserted = after.slice(at, after.length - tail);
-      view.dispatch({ changes: { from: at, to: after.length - tail, insert: 'PASTE-HERE' } });
+      view.dispatch({ changes: { from: line, to: after.length - tail + close.length, insert: 'PASTE-HERE' } });
       await frames(2);
       return inserted;`);
     const escapeHtml = value => value.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -494,6 +498,13 @@ try {
       webCode: await paste({ "text/plain": "const a = 1;\n    indented();", "text/html": `<pre><code class="language-js">const a = 1;\n    indented();\n</code></pre>` }),
       webWords: await paste({ "text/plain": "use the * operator on a_b", "text/html": `<p>use the * operator on a_b</p>` }),
     };
+    const webCode = { "text/plain": "const a = 1;\n    indented();", "text/html": `<pre><code class="language-js">const a = 1;\n    indented();\n</code></pre>` };
+    const webFormatted = { "text/plain": "run a_b * 2 now", "text/html": `<p>run <strong>a_b</strong> * 2 <em>now</em></p>` };
+    pasted.inFence = await paste(webCode, ["```js\n", "\n```"]);
+    pasted.inFenceFormatted = await paste(webFormatted, ["```\nfirst\n", "\nlast\n```"]);
+    pasted.inInlineCode = await paste(webFormatted, ["Type `", "` here"]);
+    pasted.inFenceRichOnly = await paste({ "text/plain": "", "text/html": "<p>only rich</p>" }, ["```\n", "\n```"]);
+    pasted.afterInlineCode = await paste(webFormatted, ["Type `x` ", ""]);
     results.paste = pasted;
     assert.equal(pasted.codeEditor, tasks, "text copied in a VS Code editor is pasted as it is");
     assert.equal(pasted.codeEditorWithoutType, tasks, "the same when only the HTML shows it is preformatted source");
@@ -503,6 +514,10 @@ try {
       "a web page is converted, with # headings and one space after a list marker");
     assert.equal(pasted.webLists, "- one\n  - two\n\n1. first\n2. second", "nested and numbered lists keep their shape");
     assert.equal(pasted.webCode, "```js\nconst a = 1;\n    indented();\n```", "a code block from a web page is still fenced");
+    assert.deepEqual([pasted.inFence, pasted.inFenceFormatted, pasted.inInlineCode],
+      [webCode["text/plain"], webFormatted["text/plain"], webFormatted["text/plain"]], "inside code the plain text is pasted");
+    assert.equal(pasted.inFenceRichOnly, "only rich", "inside code, content without plain text is not lost");
+    assert.equal(pasted.afterInlineCode, "run **a_b** \\* 2 *now*", "beside inline code a web page is still converted");
     assert.equal(pasted.webWords, "use the \\* operator on a_b", "plain words from a web page are still escaped");
   });
 
