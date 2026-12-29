@@ -11,7 +11,7 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  and rendered comparisons in milestones 15 and 16. The extension version counts the commits on `main` (A36). The installed version
+  and rendered comparisons in milestones 15 to 17. The extension version counts the commits on `main` (A36). The installed version
   is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
@@ -1122,6 +1122,23 @@ windows had no focus; the comparison and rendering checks emulated it.
 
 Not exercised: Windows and Linux; a window with the real focus on the final code; a screen reader;
 input methods.
+
+## Milestone 17: bringing changes over in rendered comparisons (2026-12-29)
+
+Step 3 of [the plan](plans/2026-12-29-rendered-diff.md). Arrows between the two sides put the original's
+text back: for a change, or for what is selected of it. The behavior is in section 13 of the
+[design spec](DESIGN_SPEC.md), the code in [ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **Tables have rules of their own.** Applied by character like text, the changes of one selected cell
+  put the text of a removed column into the cell beside it, and left an added column's empty cells.
+  Now cells come over as cells, and rows and columns only as a whole.
+- **An older defect fixed:** the line with the caret lost the color of its change while text or table
+  cells were selected.
+- **Tried with the Claude Code extension** 2.1.346 in an isolated window, with proposals opened through
+  its own channel. Its tab stays in place, and accept and reject work there after going back to it. Edits
+  and arrows in the rendered tab reach the proposal. Closing the rendered tab answers nothing, and it
+  closes with the proposal. A save counts as an answer only while the extension's own tab is in
+  front, so saving in the rendered tab does not accept.
 
 ## Known gaps and findings
 
