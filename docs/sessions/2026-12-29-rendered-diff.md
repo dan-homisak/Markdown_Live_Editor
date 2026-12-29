@@ -111,10 +111,6 @@ Status: open · Updated: 2026-12-29
 - Unsaved changes: the way into the rendered diff goes through the plain file and "reopen with", which
   replaces a tab without asking. The way back to raw leaves the rendered tab open in the background,
   because VS Code would ask to save.
-- Left of step 1: fixture contract in `src/test/fixtures.test.ts` and the fixtures README, a case in
-  `scripts/check-markdown-host-lifecycle.mjs`, `npm test`, `npm run test:agent`,
-  `node scripts/record-markdown-bundle-impact.mjs`, the regression host checks one after another,
-  README, DESIGN_SPEC, ARCHITECTURE, TESTING, DECISIONS and PROGRESS, `invariant-reviewer`.
 - Known limits to document: links open only from the modified side; the original offers no
   wiki-link status.
 
@@ -149,8 +145,7 @@ Status: open · Updated: 2026-12-29
 
 ### 9. Failing cases for the review findings
 
-- Sections `focus:`, `hidden:`, `settings:` and `slow:` in `scripts/edh-diff-check.mjs`, and two
-  comparison cases in `scripts/check-markdown-host-lifecycle.mjs`. Seen to fail before the fixes.
+- In `scripts/edh-diff-check.mjs` and `scripts/check-markdown-host-lifecycle.mjs`, seen to fail first.
 
 ### 10. Review findings fixed; tables need to stand out more
 
