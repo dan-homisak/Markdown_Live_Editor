@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: finish step 1 as listed in checkpoint 6: full test run, regression host checks,
-  bundle record, documents, review, pull request, merge, install
+- Next step: results of the ten older host checks and of the review, a measurement on a large
+  document, PROGRESS (milestone 15), then pull request, merge, install, and step 2
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -117,3 +117,19 @@ Status: open · Updated: 2026-12-29
   README, DESIGN_SPEC, ARCHITECTURE, TESTING, DECISIONS and PROGRESS, `invariant-reviewer`.
 - Known limits to document: links open only from the modified side; the original offers no
   wiki-link status.
+
+### 7. Tests and documents of step 1
+
+- Done: cb3f457 and 58efebe. `npm test` 102 of 102 with both bundle checks; the lifecycle check has
+  a comparison section. `scripts/edh-diff-check.mjs` has eleven sections, all passing.
+- Two defects found by the new sections and fixed: find, asked for again from the original's find
+  box, opened on the other side; a document that an extension only provides the text of was
+  editable, though the stock editor shows it read-only. The second also applies to the ordinary
+  live editor.
+- A test helper with a default parameter replaces an explicit `undefined` by the default. A case that
+  meant "unknown file system" tested a writable one until the old rule was run against it.
+- VS Code keeps a closed document in memory for minutes, so deleting the original's file does not
+  make it unreadable until the window reloads.
+- Code and quote lines paint their fill on a layer of their own below the selection and clear the
+  line's background with `!important`. Anything that colors such a line has to paint there.
+- Bundle sizes since the record before the dependency: webview +46,924 bytes, host +97,033 bytes.

@@ -10,15 +10,15 @@ Updated: 2026-12-29.
 - Product source differs from 047e615 in these places: the list-nesting fix of milestone 3, the
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
-  typing in milestone 9, the corrections of milestone 10, and pasting inside code in
-  milestone 14. The extension version counts the commits on `main` (A36). The installed version
+  typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
+  and rendered comparisons in milestone 15. The extension version counts the commits on `main` (A36). The installed version
   is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
 - Gates that pass: unit tests; the visual, structure-control, toggle, save-and-typing,
-  editing-surface, editor-state, find, wikilink, rendering and whole-surface release host
-  checks; the documentation and privacy checks; the agent tooling tests; and the install. They
+  editing-surface, editor-state, find, wikilink, comparison, rendering and whole-surface release
+  host checks; the documentation and privacy checks; the agent tooling tests; and the install. They
   pass on macOS as well since 2026-12-29. Two host runs are not gates: the preview-only run, which reports a
   console warning, and the code-highlighting check, which times out on some runs. See
   [TESTING](TESTING.md).
@@ -1020,7 +1020,52 @@ selection. Rich content without plain text is still converted, so that nothing i
 Not exercised: the other host checks, because nothing they cover changed; what real applications
 put on the clipboard; host checks on Windows and Linux.
 
+## Milestone 15: rendered comparisons, side by side (2026-12-29)
+
+Decisions A39 to A42; step 1 of [the plan](plans/2026-12-29-rendered-diff.md). The eye button on a stock
+Markdown diff shows both versions rendered in the same tab, with the stock colors, signs, gaps,
+divider, marks and shortcuts, and switches back. The behavior is in section 13 of the
+[design spec](DESIGN_SPEC.md), the code in [ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **New package:** `@vscode/diff` 0.0.2-145, MIT, no dependencies, in the host bundle only. It
+  makes no network request. Its result is verified before use.
+- **State per editor.** Table selection, selection ownership and clipboard state were kept once
+  per page. They are kept per editor now, because two editors share the page of a comparison.
+- **Two defects found on the way.** A document that an extension only provides the text of, with
+  no file system behind it, could be edited in the live editor until the host refused the edit; it is
+  read-only now, as in the stock editor. The find box of the original side opened find on the other
+  side when asked again.
+- **Leveling was redone once.** Gaps computed from absolute heights never settled below rendered
+  tables, because CodeMirror guesses the height of lines it has not drawn and every gap changes
+  the guess. They come from lines measured on both sides now.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24.
+
+- `npm test`: exit 0, 102 of 102 and both bundle checks, with a comparison section in the lifecycle
+  check. `npm run test:agent`: 50 of 50.
+- `node scripts/edh-diff-check.mjs`: 11 of 11 sections in the default theme. The first section also
+  with `Default Light Modern` and `Default High Contrast`. The stock and the rendered screenshots
+  of all three themes were opened side by side: rows, signs, colors, frames and marks agree.
+- All ten older host checks: each exit 0. `qa/edh-stock.png` and `qa/edh-live.png` opened; the
+  ordinary live editor is unchanged.
+- A document of 18,338 lines with 416 changes, `--measure`: shown after 2.8 s, against 1.0 s for the
+  live editor alone; scrolling 14 ms a frame in the median and 36.5 ms at worst; typing 248 ms a
+  key, against 254 ms in the live editor alone. See the finding on lists below.
+- The webview bundle grew by 46,924 bytes (11,097 compressed) and the host bundle by 97,033
+  (19,913 compressed).
+
+Not exercised: Windows and Linux; a comparison opened by GitLens or Source Control itself, which
+the check stands in for with ordinary `vscode.diff` tabs; a screen reader; input methods.
+
 ## Known gaps and findings
+
+- **Typing is slow in a long document full of lists.** 254 ms a key at 18,338 lines with 1,667
+  short lists and tables, measured on 2026-12-29 in the ordinary live editor; a comparison adds
+  nothing to it. A profile puts 90% of the time in `classifyMarkdownLists` and
+  `markdownDocumentIndex`, which appear to run over the whole document on each key. Milestone 7
+  measured 28 ms at 100,000 lines on another document.
 
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
   `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written

@@ -66,8 +66,12 @@ async function connect(target) {
     const message = JSON.parse(event.data);
     pending.get(message.id)?.(message); pending.delete(message.id);
   });
-  await new Promise(resolve => socket.addEventListener("open", resolve, { once: true }));
+  // A page that goes away answers nothing any more; whoever asked it looks for another one.
+  let closed = false;
+  socket.addEventListener("close", () => { closed = true; for (const answer of pending.values()) answer({}); pending.clear(); });
+  await new Promise(resolve => { for (const event of ["open", "close", "error"]) socket.addEventListener(event, resolve, { once: true }); });
   return { send: (method, params = {}) => new Promise(resolve => {
+    if (closed) { resolve({}); return; }
     pending.set(++id, resolve); socket.send(JSON.stringify({ id, method, params }));
   }) };
 }
@@ -107,6 +111,23 @@ async function comparisonPage() {
     }
     return null;
   }, "the rendered comparison");
+}
+/** The page of an ordinary live editor on show, and an evaluator with its editor in scope. */
+async function livePage() {
+  return until(async () => {
+    for (const target of (await targets()).filter(({ type }) => type === "iframe")) {
+      if (!clients.has(target.id)) clients.set(target.id, await connect(target));
+      const run = body => evaluate(clients.get(target.id), `(() => {
+        const win = [window, ...Array.from(document.querySelectorAll("iframe"), frame => frame.contentWindow)]
+          .find(candidate => { try { return candidate.__MLRT_EDITOR_VIEW__ && !candidate.__MLRT_ORIGINAL_VIEW__; } catch { return false; } });
+        if (!win) return null;
+        const doc = win.document, now = win.__MLRT_EDITOR_VIEW__;
+        ${body}
+      })()`);
+      if (await run("return doc.visibilityState === 'visible' && now.state.doc.length > 0 && !!now.contentDOM.querySelector('.cm-line');").catch(() => false)) return run;
+    }
+    return null;
+  }, "the live editor");
 }
 let workbench;
 async function screenshot(name) {
@@ -397,6 +418,50 @@ try {
     await until(async () => (await readFile(files.modified, "utf8")) === modified.replace("both.\n", "both. Typed.\n").replace(/\n/g, "\r\n"), "a file that changed only there");
     await closeAll();
     await writeFile(files.modified, modified);
+  });
+
+  // Numbers and no judgment: `--measure`, on a document of 20,000 lines with 400 changes.
+  if (process.argv.includes("--measure")) await section("measure: a large document", async () => {
+    await closeAll();
+    const block = index => `## Part ${index}\n\nA paragraph with **strong** text, \`code\` and a [link](https://example.com/${index}).\n\n- one\n- two\n\n| A | B |\n| --- | --- |\n| ${index} | cell |\n\n`;
+    const big = Array.from({ length: 1667 }, (_, index) => block(index)).join("");
+    let count = 0;
+    const changed = big.replace(/and a \[link\]/g, text => ++count % 4 === 0 ? "and another [link]" : text);
+    await writeFile(path.join(workspace, "big-before.md"), big);
+    await writeFile(path.join(workspace, "big.md"), changed);
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(path.join(workspace, "big-before.md"))}, ${uri(path.join(workspace, "big.md"))}, "big");`);
+    await stockChanges();
+    const started = performance.now();
+    await toggle();
+    const page = await rendered();
+    console.log(`     ${big.split("\n").length} lines, ${Math.floor(count / 4)} changes: shown after ${Math.round(performance.now() - started)} ms`);
+    const frames = await page.run(`const times = []; let last = performance.now();
+      return new Promise(resolve => { const step = () => { const time = win.performance.now(); times.push(time - last); last = time;
+        if (times.length > 121) { times.splice(0, 2); times.sort((a, b) => a - b); resolve({ median: times[60], p95: times[114], worst: times.at(-1) }); return; }
+        now.scrollDOM.scrollTop += 240; win.requestAnimationFrame(step); }; win.requestAnimationFrame(step); });`);
+    console.log(`     scrolling 240 px a frame: median ${frames.median.toFixed(1)}, 95% ${frames.p95.toFixed(1)}, worst ${frames.worst.toFixed(1)} ms`);
+    const typeIn = `const line = now.state.doc.lineAt(now.viewport.from + 200), times = [];
+      for (let index = 0; index < 40; index++) { const start = win.performance.now(); now.dispatch({ changes: { from: line.to, insert: "x" }, userEvent: "input.type" }); now.measure?.(); times.push(win.performance.now() - start); await new Promise(resolve => win.setTimeout(resolve, 60)); }
+      times.sort((a, b) => a - b); return { median: times[20], worst: times.at(-1) };`;
+    const typing = await page.run(`return (async () => { ${typeIn} })();`);
+    console.log(`     typing: median ${typing.median.toFixed(1)}, worst ${typing.worst.toFixed(1)} ms in the page`);
+    await sleep(2000);
+    const apart = await page.run(`const rows = view => new Map([...view.contentDOM.querySelectorAll(".cm-line")].filter(line => /^## Part/.test(line.textContent)).map(line => [line.textContent, line.getBoundingClientRect().top]));
+      const left = rows(old), out = []; for (const [text, top] of rows(now)) if (left.has(text)) out.push(Math.abs(left.get(text) - top)); return out;`);
+    assert.ok(apart.length > 2 && Math.max(...apart) <= 0.5, `level once the changes are known: ${apart}`);
+
+    // The same document in an ordinary live editor, to tell what the comparison adds.
+    await closeAll();
+    const opened = performance.now();
+    await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(path.join(workspace, "big.md"))}, "markdownLiveRenderTables.liveEditor");`);
+    clients.clear();
+    const alone = await livePage();
+    console.log(`     the live editor alone: shown after ${Math.round(performance.now() - opened)} ms`);
+    await sleep(500);
+    await alone("now.scrollDOM.scrollTop = 30000; return true;");
+    await sleep(500);
+    const own = await alone(`return (async () => { ${typeIn} })();`);
+    console.log(`     typing there: median ${own.median.toFixed(1)}, worst ${own.worst.toFixed(1)} ms in the page`);
   });
 
   await section("beside: a comparison another extension waits on keeps its tab", async () => {
