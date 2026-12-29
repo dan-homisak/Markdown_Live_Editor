@@ -551,7 +551,8 @@ try {
         const cells = [...view.dom.querySelectorAll(".mlrt-table-cell")], cell = text => cells.find(cell => cell.textContent.trim() === text);
         const word = [...view.contentDOM.querySelectorAll(".mlrt-diff-text")].find(element => element.closest(".cm-line").textContent.includes("task"));
         const line = word.closest(".cm-line"), plain = [...view.contentDOM.querySelectorAll(".cm-line")].find(line => line.textContent === "# Title");
-        all[name] = { word: at(word, 1), line: at(line, line.getBoundingClientRect().width - 40), plain: at(plain, plain.getBoundingClientRect().width - 40),
+        const characters = [...win.CSS.highlights.get("mlrt-diff-cell-text")].find(range => view.dom.contains(range.startContainer));
+        all[name] = { word: at(word, 1), characters: at(characters, 1), line: at(line, line.getBoundingClientRect().width - 40), plain: at(plain, plain.getBoundingClientRect().width - 40),
           changedCell: at(cell(name === "original" ? "old" : "new"), 3), changedRow: at(cell("one"), 3), plainCell: at(cell("c"), 3), header: at(cell("A"), 3),
           changedHeader: at(cell("C"), 3), signs: [...view.dom.querySelectorAll(".mlrt-table-source-line")].map(number => [number.textContent.trim(),
             win.getComputedStyle(number, "::after").content !== "none"]) };
@@ -562,10 +563,10 @@ try {
       const color = Object.fromEntries(Object.entries(points).map(([name, { x, y }]) => [name, pixel(x, y)]));
       const apart = (a, b) => Math.hypot(...oklab(color[a]).map((value, index) => value - oklab(color[b])[index]));
       const word = apart("word", "plain"), line = apart("line", "plain");
-      const seen = { word, line, cell: apart("changedCell", "plainCell"), "cell and header": apart("changedCell", "header"), row: apart("changedRow", "plainCell"), "header row": apart("changedHeader", "header") };
+      const seen = { word, line, cell: apart("changedCell", "plainCell"), "cell and header": apart("changedCell", "header"), row: apart("changedRow", "plainCell"), "header row": apart("changedHeader", "header"), characters: apart("characters", "changedCell") };
       if (process.argv.includes("--colors")) console.log(side, color, seen);
       assert.ok(word > 0.02 || /High Contrast/.test(theme), `changed words are colored: ${word}`);
-      for (const [name, least] of [["cell", word], ["cell and header", word], ["row", line], ["header row", line]]) {
+      for (const [name, least] of [["cell", word], ["cell and header", word], ["row", line], ["header row", line], ["characters", apart("word", "line")]]) {
         assert.ok(seen[name] >= least * 0.95, `${side}, ${name}: ${seen[name].toFixed(3)} against ${least.toFixed(3)} in the text`);
       }
       assert.deepEqual(signs, [["3", false], ["5", true], ["12", true], ["14", false]], "signs beside the changed rows");
