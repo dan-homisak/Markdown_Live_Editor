@@ -11,7 +11,7 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  and rendered comparisons in milestones 15 to 17. The extension version counts the commits on `main` (A36). The installed version
+  and rendered comparisons in milestones 15 to 17 and 19. The extension version counts the commits on `main` (A36). The installed version
   is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
@@ -1170,6 +1170,54 @@ that changes code decides which arrows are measured. What ran on it, and what on
 
 Not exercised: Windows and Linux windows; a window with the real focus; GitLens itself; a screen reader;
 input methods.
+
+## Milestone 19: inline view and unchanged regions in rendered comparisons (2026-12-29)
+
+Step 4 of [the plan](plans/2026-12-29-rendered-diff.md), decision A44. A rendered comparison has the stock
+diff's inline view, also by itself in a narrow window, and leaves out unchanged regions, by the same
+settings. The behavior is in section 13 of the [design spec](DESIGN_SPEC.md), the code in
+[ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **A defect of milestone 15 fixed.** With the caret at the start of a line below a hatched gap, Backspace joined
+  the wrong lines: the browser deletes in ordinary text, and it joined what it found beyond the gap.
+  Undo brought the text back. Beside a bar it would have deleted every hidden line. Lines are now joined
+  by the text, and a typed edit that reaches over hidden lines nobody selected is refused.
+- **Keys at a bar were measured in the stock diff:** they pass over it. The rows a table leaves out are passed
+  over the same way.
+- **A large table stays quick to type in.** The inline view rebuilt all old rows on every key. It keeps those that did
+  not change: in a table of 2,000 rows with 1,000 changed ones, a key takes about 50 ms (median) instead of 628. The
+  slowest of twelve keys still takes about 800 ms.
+
+### Review (2026-12-29)
+
+The read-only reviewer found no way to corrupt a document. Fixed, each with a test that failed first:
+
+- The inline view threw, or paired lines that differ, when only one side has a table with several changes in it.
+- Only the main caret left hidden lines. Now every caret and both ends of a selection do.
+- A `[toc]` line that was added or removed had nothing to color, and in the inline view a removed one was invisible.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24. The test windows had no focus; the checks emulated it. The commits after the
+last one that changes code change only the check script and documents.
+
+- `npm test` parts: 212 of 212 unit tests and both bundle checks. `npm run test:agent`, 50 of 50.
+- All 35 sections of `node scripts/edh-diff-check.mjs` in the default theme. The sections for the inline view, unchanged
+  regions, tables, rows, arrows and the narrow window also in `Default Light Modern` and `Default High Contrast`.
+- The visual, structure-control, toggle, save-and-typing, editing-surface, editor-state, find, wikilink,
+  table-deletion, rendering and release host checks, all exit 0.
+- Screenshots opened: unchanged regions side by side, inline, in a table and opened, in the dark theme; a table inline
+  in the light theme; regions in high contrast; `qa/edh-stock.png` and `qa/edh-live.png`.
+- `--measure`: a table of 2,000 rows with 1,000 changed is shown after 2.9 s, inline after 6.0 s, and takes 267 ms a
+  key side by side, 47 ms inline (slowest 757 ms), against 209 ms in the live editor alone. A document of
+  18,000 lines with 416 changes is shown after 2.7 s; a key takes 271 ms there, against 260 ms in the live editor
+  alone, and scrolling 17 ms a frame.
+- Once, in high contrast, an arrow in the inline view did nothing when it was clicked with rows and text selected.
+  The same step then passed 52 times in a row, so the cause is not known. The check now reports what lay under the
+  pointer.
+
+Not exercised: Windows and Linux windows; a window with the real focus; GitLens itself; a screen reader;
+input methods. In the inline view, old rows of a table cannot be selected or copied.
 
 ## Known gaps and findings
 

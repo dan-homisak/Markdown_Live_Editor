@@ -40,7 +40,7 @@ import {
 import { readRenderedCellAddress, refuseTableEdit } from "../table/tableSourceWrite";
 import { tableNavigationModifierFacet, tableShortcutsFacet } from "../tableNavigation";
 import { findOwnTransaction, planReplaceTransactions } from "./findReplace";
-import { findConfig, FindQueryChange, findStateField, refreshFind, ResolvedFindConfig, setFindState } from "./findState";
+import { findConfig, FindQueryChange, findStateField, goesToCell, refreshFind, ResolvedFindConfig, setFindState } from "./findState";
 import { FindWidget } from "./findWidget";
 
 /**
@@ -480,7 +480,7 @@ export class FindController {
     this.view.dispatch({
       // The match that was current in prose is current no longer.
       selection: main.empty ? undefined : EditorSelection.cursor(main.head),
-      effects: [refreshFind.of(null), EditorView.scrollIntoView(match.cellFrom, { y: "nearest", yMargin: REVEAL_MARGIN_PX })],
+      effects: [refreshFind.of(null), goesToCell.of(match.cellFrom), EditorView.scrollIntoView(match.cellFrom, { y: "nearest", yMargin: REVEAL_MARGIN_PX })],
       annotations: findOwnTransaction.of(true),
     });
     this.showCell(match, 8, !keepFocus, this.view.dom.ownerDocument.activeElement);

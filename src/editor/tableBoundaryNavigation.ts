@@ -1,4 +1,4 @@
-import { EditorSelection, Extension } from "@codemirror/state";
+import { EditorSelection, EditorState, Extension } from "@codemirror/state";
 import { focusedElementIn } from "./editorScope";
 import { EditorView, keymap } from "@codemirror/view";
 import {
@@ -8,7 +8,8 @@ import {
 } from "../shared/tableModel";
 import { findCell, focusCellAtVerticalEdge } from "./table/cellSelection";
 import { TABLE_CELL_SELECTOR } from "./table/cellSelection";
-import { TABLE_WIDGET_SELECTOR } from "./table/tableWidgetState";
+import { TABLE_HIDDEN_ROW_CLASS, TABLE_WIDGET_SELECTOR } from "./table/tableWidgetState";
+import { hiddenLines, pastHidden } from "./hiddenLines";
 import { selectVisibleTableBoundary } from "./tableBoundaryInput";
 import { markdownListRangeHidden } from "./markdown/markdownListStructure";
 import { joinTablesAcrossDeletion } from "../shared/tableStructureEdits";
@@ -85,6 +86,8 @@ function focusTableAcrossBoundary(
 
   const head = view.state.selection.main.head;
   const line = view.state.doc.lineAt(head);
+  const beyond = direction === "down" ? line.to + 1 : line.from - 1;
+  if (isHidden(view.state, beyond)) return focusTableAt(view, pastHidden(view.state, beyond, direction === "down"), direction);
   const tables = getParsedTables(view.state.doc);
   for (const table of tables) {
     if (markdownListRangeHidden(view.state, table)) continue;
@@ -118,6 +121,28 @@ function focusTableAcrossBoundary(
   return false;
 }
 
+const isHidden = (state: EditorState, position: number): boolean => state.facet(hiddenLines).some(({ from, to }) => from <= position && to >= position);
+
+function focusTableAt(view: EditorView, position: number | null, direction: "up" | "down"): boolean {
+  const table = position === null ? undefined : getParsedTables(view.state.doc).find(({ from, to }) => from <= position && to >= position);
+  return !!table && focusRenderedTableCell(view, table, direction === "down" ? "first" : "last");
+}
+
+/**
+ * Where a comparison leaves out the lines beside a table, the caret goes on to the next place that
+ * shows, or stays in its cell when there is none. False when the line beside the table shows.
+ */
+export function passHiddenLinesBeside(view: EditorView, table: ParsedTable, side: "before" | "after"): boolean {
+  const forward = side === "after", beside = forward ? table.to + 1 : table.from - 1;
+  if (!isHidden(view.state, beside)) return false;
+  const position = pastHidden(view.state, beside, forward);
+  if (position === null || focusTableAt(view, position, forward ? "down" : "up")) return true;
+  findCell(focusedElementIn(view))?.blur();
+  view.focus();
+  view.dispatch({ selection: EditorSelection.cursor(position, forward ? 1 : -1), scrollIntoView: true });
+  return true;
+}
+
 function focusRenderedTableCell(
   view: EditorView,
   table: ParsedTable,
@@ -128,7 +153,7 @@ function focusRenderedTableCell(
   );
   const cells = Array.from(
     wrapper?.querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR) ?? [],
-  );
+  ).filter(candidate => !candidate.closest(`.${TABLE_HIDDEN_ROW_CLASS}`));
   const caret = view.coordsAtPos(view.state.selection.main.head);
   let cell = cells[0];
   if (target === "last") {

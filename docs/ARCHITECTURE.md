@@ -52,7 +52,7 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview |
 | `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, and what cell highlights share (`src/editor/cellHighlight.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
-| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
+| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), what each editor shows in the inline view (`src/editor/diff/inlineView.ts`) and the old rows drawn into its tables (`src/editor/diff/wovenTables.ts`), which unchanged lines are left out (`src/editor/diff/regions.ts`) and the bars in their place (`src/editor/diff/regionBar.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
 | `src/editor/multiCursor.ts` | Multiple cursors: turning them on, the keys that act while several exist, the occurrence commands, mouse cursors and column selection |
 | `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), how several selections are copied and pasted (`src/shared/multiCursorModel.ts`), the changes of a comparison (`src/shared/diffModel.ts`), those in its tables (`src/shared/tableDiff.ts`), the edits that bring them over (`src/shared/diffRevert.ts`, `src/shared/tableRevert.ts`) and which rows and columns belong together (`src/shared/tableMatch.ts`), and which comparisons may lose their tab, with what is stored about them (`src/shared/comparison.ts`) |
 | `src/highlighting/` | Host-side grammar and theme collection for code blocks |
@@ -76,7 +76,7 @@ string on both sides before changing it.
 | `markdownTaskCommand`, `markdownLinkCommand` | Command Palette actions aimed at the caret |
 | `findCommand` | Open find, or find and replace, from the Command Palette |
 | `comparison` | The changes between the two sides, with a fingerprint of the modified text they were computed from, and the original when it is new. The page drops one computed from another text |
-| `comparisonCommand` | Go to the next or the previous change |
+| `comparisonCommand` | Go to the next or the previous change, collapse or show all unchanged regions |
 | `markdownLinkResult` | Outcome of a link request |
 | `revealSourcePosition` | Put the caret at a line and column and bring it to the top: a link into this document was followed, here or in another editor |
 | `wikiLinkStatus`, `wikiLinksChanged` | Which of the asked wikilink targets exist; and that files were created or deleted, so earlier answers are stale |
@@ -309,6 +309,23 @@ open in both.
   selection into the source that is shown as selected. Every row written is parsed again before it is
   used. The controller dispatches the edits as one transaction, with the claim `tables` when they are
   all inside tables, and from there they are an edit like any other. It does so only while the text is the one the diff was made from.
+- **Inline view.** Both editors stay in the page and stand in the same box. `inlinePieces` cuts the
+  changes into pieces that can stand above each other, `inlineView` says which lines of the original
+  show and which arrow they belong to, and leveling makes the room for them as for any gap.
+  `wovenTables` finds the old rows a table takes in; they are drawn like the rows for gaps. The view
+  commands write the stock settings (`src/host/diffSettings.ts`), and the page follows those.
+- **Unchanged regions.** The controller holds them as lines (`Region`): a full extent, and how much of
+  it shows above and below. `findRegions` makes them for each new diff and carries over what was on
+  show; `cutAtTables` ends them at tables. The state field of each side draws a bar as a block
+  replacement of the highest precedence over whole lines, whole tables included, and maps it through
+  edits to whole lines. This is the one rendering that covers the source of a table: the table is
+  not drawn at all then, and a caret that gets there shows it first (A44). In a table that is only
+  partly in a region the rows keep their elements without height, so that Find can reach them.
+- **Hidden lines and keys.** `src/editor/hiddenLines.ts` holds what both the text and the tables need to
+  know: which lines a comparison leaves out (a facet), where the keys come out beyond them, and how
+  lines join. The browser deletes in ordinary text, and beside a gap or a bar it would join whatever it
+  finds beyond, so a comparison handles deleting at the ends of a line itself, and refuses typed
+  edits that reach over hidden lines nobody selected. An ordinary live editor has none of this.
 - **Styles.** `media/liveDiff.css` is added to the page of a comparison only.
 
 ## Paste

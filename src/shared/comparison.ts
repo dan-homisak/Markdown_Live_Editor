@@ -13,7 +13,29 @@ export interface ComparisonState {
 /** Stands where a fingerprint goes while the changes are still being looked for. It matches no text. */
 export const NOT_COMPARED = "";
 
+export interface ViewModeOptions {
+  /** `diffEditor.renderSideBySide` */
+  sideBySide: boolean;
+  /** `diffEditor.useInlineViewWhenSpaceIsLimited` */
+  inlineWhenNarrow: boolean;
+  /** `diffEditor.renderSideBySideInlineBreakpoint`, in CSS pixels */
+  breakpoint: number;
+}
+
+export interface RegionOptions {
+  /** `diffEditor.hideUnchangedRegions.enabled` */
+  enabled: boolean;
+  /** `diffEditor.hideUnchangedRegions.contextLineCount`: lines that stay beside a change. */
+  contextLines: number;
+  /** `diffEditor.hideUnchangedRegions.minimumLineCount`: fewer lines than this are not worth hiding. */
+  minimumLines: number;
+  /** `diffEditor.hideUnchangedRegions.revealLineCount`: how many show with one click. */
+  revealLines: number;
+}
+
 export interface ComparisonOptions {
+  view: ViewModeOptions;
+  regions: RegionOptions;
   /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
   indicators: boolean;
   /** `diffEditor.renderGutterMenu`: the arrows between the sides. */
@@ -21,7 +43,9 @@ export interface ComparisonOptions {
 }
 
 export interface ComparisonMessage extends ComparisonState { type: "comparison" }
-export interface ComparisonCommandMessage { type: "comparisonCommand"; command: "nextChange" | "previousChange" }
+export const COMPARISON_COMMANDS = ["nextChange", "previousChange", "automaticView", "collapseAllRegions", "showAllRegions"] as const;
+export type ComparisonCommand = typeof COMPARISON_COMMANDS[number];
+export interface ComparisonCommandMessage { type: "comparisonCommand"; command: ComparisonCommand }
 
 /** A short stand-in for a text, to tell whether two sides mean the same one. */
 export function comparisonFingerprint(text: string): string {

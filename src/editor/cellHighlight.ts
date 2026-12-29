@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { TABLE_HIDDEN_ROW_CLASS } from "./table/tableWidgetState";
 
 /**
  * Painting text highlights inside rendered table cells.
@@ -79,7 +80,7 @@ export function collectCellRings(
   className?: string,
 ): void {
   const scroll = cell.closest<HTMLElement>(".mlrt-table-scroll");
-  if (!scroll) return;
+  if (!scroll || cell.closest(`.${TABLE_HIDDEN_ROW_CLASS}`)) return;
   const origin = scroll.getBoundingClientRect();
   let list = rings.get(scroll);
   if (!list) {

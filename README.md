@@ -14,8 +14,8 @@ can type into, select and paste across. Your file stays plain Markdown the whole
   table cells alike.
 - **Multiple cursors.** `Ctrl+D`, `Ctrl+Shift+L`, `Alt+click` and the other multi-cursor
   commands of VS Code, for typing in many places at once.
-- **Compare versions.** Any Markdown comparison in VS Code can be shown rendered, side by side,
-  with the colors, alignment and shortcuts of VS Code's own diff editor.
+- **Compare versions.** Any Markdown comparison in VS Code can be shown rendered, side by side or
+  inline, with the colors, alignment and shortcuts of VS Code's own diff editor.
 - **Nothing proprietary.** Every edit is written straight to the `.md` file through VS Code's own
   document and Undo history. Switch back to the standard editor at any time.
 - **Feels like VS Code.** Your font, theme, line numbers and selection colors carry over.
@@ -400,6 +400,15 @@ raw comparison.
   table, a row or a column that was added or removed comes over when it is selected as a whole.
   Each arrow is one Undo step.
 - Drag the divider to give one side more room, and double-click it to make them equal again.
+- **The inline view** shows one text, with the original's lines above the ones that replaced them. It
+  comes by itself when the window is narrow. Choose **Inline**, **Side by Side** or **Automatic**
+  under **Diff View** in the `…` menu of the title bar. A table shows its old rows in the table itself,
+  above the new ones; when columns were added or removed, the old table stands above the new one.
+  Removed lines can be selected and copied, old rows inside a table cannot.
+- **Unchanged regions can be collapsed** with the map icon in the title bar. A bar says how many lines
+  are left out and under which headings. Click its upper or lower edge to show 20 more lines, drag it
+  to show as many as you like, or select its icon to show them all. A long table keeps its header and the
+  rows around a change. Going to a hidden line, also with Find, shows it.
 
 Some extensions keep a comparison open while they wait for you to accept or reject it. Such a tab
 stays as it is, and the rendered comparison opens in a second tab beside it. What you change there
@@ -408,8 +417,12 @@ with the first. Going back to raw with unsaved changes also leaves the rendered 
 VS Code would ask you to save before closing it.
 
 The comparison follows VS Code's own `diffEditor.wordWrap`, `diffEditor.renderIndicators`,
-`diffEditor.renderGutterMenu` (the arrows), `diffEditor.ignoreTrimWhitespace` and `diffEditor.maxComputationTime`. As in VS Code, spaces at the
-start and the end of a line are not compared unless `diffEditor.ignoreTrimWhitespace` is off.
+`diffEditor.renderGutterMenu` (the arrows), `diffEditor.ignoreTrimWhitespace` and
+`diffEditor.maxComputationTime`. As in VS Code, spaces at the start and the end of a line are not
+compared unless `diffEditor.ignoreTrimWhitespace` is off. The commands for the inline view and for
+unchanged regions change VS Code's settings for them, so raw and rendered comparisons always agree:
+`diffEditor.renderSideBySide`, `diffEditor.useInlineViewWhenSpaceIsLimited`,
+`diffEditor.renderSideBySideInlineBreakpoint` and `diffEditor.hideUnchangedRegions`.
 
 ## Settings
 
@@ -450,6 +463,8 @@ Available from the Command Palette under **Markdown Live Editor**.
 | Replace | `Ctrl+H` (`Cmd+Option+F` on macOS) |
 | Undo, Redo | VS Code's own shortcuts |
 | Next Change, Previous Change | `Alt+F5`, `Shift+Alt+F5` in a rendered comparison |
+| Toggle Inline View, Toggle Collapse Unchanged Regions | |
+| Collapse All Unchanged Regions, Show All Unchanged Regions | |
 | Show Debug Log | |
 
 ## Limitations
@@ -462,8 +477,8 @@ Available from the Command Palette under **Markdown Live Editor**.
   aliases, not a note's headings or blocks.
 - Links inside table cells are shown as text, and typing in a cell offers no suggestions.
 - A file can be open in one live editor at a time, and in one rendered comparison.
-- A rendered comparison is always side by side. It cannot stage single changes; switch to the raw
-  comparison for that. Links open from the right side only.
+- A rendered comparison cannot stage single changes; switch to the raw comparison for that. Links
+  open from the changed file only.
 - VS Code's screen-reader mode shows literal Markdown markers instead of hiding them. Behavior
   with a screen reader, and with input methods for languages such as Chinese and Japanese, has
   been tested only through automation, not with the real tools.

@@ -826,6 +826,7 @@ assert.deepEqual(
     ["redo", "markdownLiveRenderTables.liveEditor"],
     ["previousChange", "'Markdown Diff Editor'"],
     ["nextChange", "'Markdown Diff Editor'"],
+    ["toggleCollapseUnchangedRegions", "'Markdown Diff Editor'"],
   ],
 );
 assert.match(extensionSource, /reopenActiveEditorWith/);

@@ -4,13 +4,12 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
-  over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Next step: merge pull request 9 when GitHub's checks pass on its last commit, install from `main`, then
-  step 4 (checkpoint 17)
-- Waiting on a decision: nothing
-- Uncommitted: nothing after the commit that adds this journal
-- Installed: 0.1.258, with steps 1 and 2
+- Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
+  collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
+- Next step: merge pull request 10 (step 4) when its checks are green, install; then step 5 on its own branch
+- Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
+- Uncommitted: nothing
+- Installed: 0.1.259, with steps 1 to 3
 
 ## Direction
 
@@ -22,43 +21,17 @@ Status: open · Updated: 2026-12-29
 
 ## Checkpoints
 
-### 1. Route chosen and tried
+### 1. to 6. Route, and how the page holds two editors (step 1)
 
 - Learned: in VS Code 1.150 a custom editor opened on the changed file replaces a stock diff tab
   that is in preview. A pinned one stays and must be closed, after looking the tab up again: the
-  earlier reference throws. Title, Undo, Redo, Save and the unsaved mark work. The swap took 16 to
-  23 ms with a trivial page; the real page is not measured.
+  earlier reference throws. The swap took 16 to 23 ms with a trivial page; the real page is not measured.
 - Rejected: a custom editor shown by the stock diff (two separate pages, and Undo does not reach
   the document), and the proposed `customEditorDiffs` API (needs a launch flag on every machine).
-- Learned, from code and not tried: a view type whose file pattern matches nothing should stay out
-  of the list of editors; Claude Code finds its diff by its tab and takes the tab closing as a
-  rejection.
-- Learned: the engine merges an edited table cell with a row inserted after it, so tables need
-  their own row, column and cell matching. Four small cases were correct; 8,000 lines with 83
-  changes took 13 ms.
-
-### 2. How the page holds two editors
-
-- Decided (agent): both editors share one page. State kept in maps keyed by `Document` moves to
-  the editor's own element, and page-wide listeners act only for the editor that owns the event.
-- Rejected: the original in a nested frame. It would isolate all state, but VS Code forwards
-  shortcuts and copy only from the outer page, so they would fail in the original's side.
-- Learned: the stock diff takes its colors from `diffEditor.*` with fallbacks (gutter to line to
-  text color), marks an empty character range with a 3 px bar, and draws filler as 8 px diagonal
-  stripes at -45 degrees.
-
-### 3. State per editor, change model, engine
-
-- Done: state per editor (dd47440, 33aff7c), `src/editor/editorScope.ts`; `src/shared/diffModel.ts`,
-  `src/host/diffComputer.ts`, `src/shared/comparison.ts` with unit tests.
-- Decided (agent): the original's pane scrolls in step with the modified one from one wheel
-  handler, as the stock editor scrolls both from script; following scroll events would lag a frame.
-- Decided (agent): hidden syntax is revealed where a change touches the hidden part itself. Not in
-  a block that exists on one side only, where the whole line is colored.
-- Decided (agent): `diffEditor.ignoreTrimWhitespace` is followed, on by default as in stock.
-
-### 5. and 6. The page works in the real window (7c24b6e, a4f06b9)
-
+- Learned: Claude Code finds its diff by its tab and takes the tab closing as a rejection.
+- Rejected: the original in a nested frame. VS Code forwards shortcuts and copy only from the outer page.
+- Decided (agent): both panes scroll from one wheel handler, as the stock editor does; following scroll
+  events would lag a frame. Hidden syntax is revealed where a change touches the hidden part itself.
 - The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
   breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
   "Reopen Editor With...".
@@ -73,11 +46,6 @@ Status: open · Updated: 2026-12-29
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
   line's background with `!important`. Anything that colors such a line has to paint there.
 
-### 8. Older checks, measurement, review
-
-- Typing is slow in long documents with many lists because of
-  `classifyMarkdownLists`; older than this work and proposed as a task of its own.
-
 ### 10. and 11. Review of step 1 fixed (f881331), ready to merge
 
 - Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
@@ -86,54 +54,14 @@ Status: open · Updated: 2026-12-29
   table has. The section `tables:` compares painted colors (OKLab); `--colors` prints them.
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
 
-### 12. Design of step 2
+### 12. to 14. Step 2: tables
 
-- `matchTables` is in `src/shared/tableMatch.ts` with its tests. It pairs columns, then rows.
-- Design (agent): the worker does all of it. After the text diff it parses the tables of both texts,
-  pairs tables by the lines the diff leaves paired around and in them, runs `matchTables`, and compares
-  the characters of each paired cell with the same engine. `DocumentDiff` gets `tables`, each with its
-  lines, column and row pairs, and changed cells with their inner changes in offsets.
-- Inside a paired table the blocks come from its rows and not from the engine, which merges an
-  edited cell with a row inserted after it. Navigation, marks, leveling and later the arrows use
-  blocks, so they follow.
-- Method (agent), in `src/shared/tableDiff.ts`: only tables that a block touches matter. A table is
-  paired with the likeliest table in the lines its own lines map to, in order. For each pair, the
-  blocks that overlap it, with the equal lines up to the edges of both tables, form a region;
-  overlapping regions merge. In a region the text before, between and after the paired tables is
-  compared again on its own, and each paired table gives blocks from its rows, adjacent ones merged.
-- Property to test and to verify at run time, with the engine's blocks as the way back: without the
-  lines in blocks, both sides are the same lines (by the whitespace rule in force).
-- Colors: row with the line color; in it a changed cell; in that the changed characters through
-  `setCellHighlight` (`src/editor/cellHighlight.ts`), because a cell's DOM must not change. Changed
-  characters have to stand out from their cell as changed words do from their line; the section
-  `tables:` measures it. A column only one side has is colored as a whole.
-- A row that differs only in padding is tinted without a marked cell; extra cells of a ragged row
-  tint the row; a changed alignment marks the header cell of its column.
-- Level rows: a hatched `tr` in the table for a row the other side has, and equal heights for paired
-  rows. CodeMirror cannot put room inside a table, which is one replaced widget. Only
-  `src/editor/table/TableWidget.ts` (twice) and `src/editor/table/tableStructureControls.ts` (once) count
-  `tbody tr` by position; they have to skip such rows.
-
-### 13. Step 2 is written, not yet seen in a window
-
-- Host: `src/shared/tableDiff.ts` replaces the engine's blocks around paired tables. 6,000 random pairs
-  of documents: 5,147 used it, none fell back. 10,000 rows with 200 edits take 46 ms in all.
-- `matchTables` divides a long stretch by equal rows, then by single columns whose values name a row.
-- Page: `src/editor/diff/comparisonTables.ts` draws colors, changed characters, gaps and heights into the
-  mounted tables; `src/editor/diff/tableLeveling.ts` finds the heights. A natural height cannot be read
-  while a least height is set, so only the lower row of a pair ever gets one, and it settles in steps.
-- A cell shows its source where rendering would hide a change (`data-shows-source`), by the rule the
-  text uses. Rows for gaps have the class `mlrt-table-gap`; code that counts rows uses `tableBodyRows`.
+- The worker pairs columns, then rows (`tableMatch.ts`, `tableDiff.ts`), and verifies: without the lines in blocks,
+  both sides are the same lines. 6,000 random pairs of documents: none fell back to the engine's blocks.
+- A natural row height cannot be read while a least height is set, so only the lower row of a pair ever gets one.
 - Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
-### 14. Seen in the window: rows, gaps, cells
-
-- New sections `rows:`, `wrap:` and `tall:`; `--only` takes several names with commas. `rows:` and `tables:`
-  pass; the picture shows gaps, colors and numbers level on both sides.
-- Undo by key failed whenever the test window had no focus, also in a stock editor. Its trace log says why:
-  the chat input that VS Code opens at first start still counted as focused after the check had closed
-  its panel, and took the command. The check starts without that panel and emulates the focus when the
-  window has none. 20 of 20 sections pass so, behind a locked screen. No product failure.
-- The caret's guard scrolls as well, so a changed row is centered after the guard has run.
+- Undo by key failed whenever the test window had no focus, also in a stock editor: the chat input counted as focused.
+  The check starts without that panel and emulates the focus.
 
 ### 15. Review of step 2, fixed
 
@@ -171,16 +99,6 @@ Status: open · Updated: 2026-12-29
 - Fixed on the way: the line with the caret lost the color of its change while text or cells were selected.
 - A rendered tab beside another extension's comparison now closes with it, unless there is something to save.
 
-### 17. Stock facts for step 4
-
-- Settings: `diffEditor.renderSideBySide`, `useInlineViewWhenSpaceIsLimited` (on),
-  `renderSideBySideInlineBreakpoint` (900 px), `hideUnchangedRegions.enabled` (off), `.contextLineCount` 3,
-  `.minimumLineCount` 3, `.revealLineCount` 20. Commands: `toggle.diff.renderSideBySide`,
-  `diffEditor.setViewMode.inline`, `.sideBySide`, `.automatic`; `diffEditor.toggleCollapseUnchangedRegions` (icon `map`).
-- A collapsed region is a bar of 24 px in `diffEditor.unchangedRegionBackground` and `...Foreground`, 13 px text, with
-  4 px handles above and below that turn `focusBorder` under the pointer and can be dragged.
-- In the inline view the arrows have the `discard` icon in place of the arrow.
-
 ### 18. The review of step 3
 
 - Fixed, each with a test that failed first: arrows stayed behind after a short wheel scroll; a drag
@@ -193,8 +111,90 @@ Status: open · Updated: 2026-12-29
   focused editor without a native selection, as `edh-visual-check.mjs` demands. Chromium puts a caret at
   its start on the next mouse move, and CodeMirror reads it. That caret is now dropped before anyone hears
   of it (`keepNativeSelectionEmpty`). Rejected: writing the range back, which that check refuses.
-- On 91bf7fa all window checks pass, in the default theme and the arrow, table and tab sections in light and
-  high contrast; GitHub's three pass on pull request 9. `--measure` then showed 1,006 ms a key in a table of
-  2,000 rows: arrows were measured for every changed row of a drawn table. Now only those in view
-  (268 ms, 267 in step 2). After that change `npm test`, the full `edh-diff-check.mjs` and GitHub run again.
+- Merged as b85c7af. `--measure` had shown 1,006 ms a key in a table of 2,000 rows, because arrows were
+  measured for every changed row of a drawn table; now only those in view, 268 ms.
 - In high contrast, selected cells are unreadable in the ordinary live editor too. Older; a known gap.
+
+### 19. Design of step 4
+
+- Stock facts, inline: arrows' strip, then the original's numbers, then the modified editor with its own
+  numbers. Removed lines stand above their replacement and can be selected. Inner alignments of a block do not
+  count. Inline when `renderSideBySide` is off, or `useInlineViewWhenSpaceIsLimited` and the width is at most the
+  breakpoint. Widened past it in place, it stays inline until "Automatic" is chosen or another comparison opens.
+- Stock facts, menu: "Inline View" and the three view modes write `diffEditor.renderSideBySide` and
+  `diffEditor.useInlineViewWhenSpaceIsLimited`; "Toggle Collapse Unchanged Regions" writes
+  `diffEditor.hideUnchangedRegions.enabled` and is in the title bar.
+- Design, inline (agent): both editors stay, one over the other in the same box with equal text width. Of the
+  original only removed lines show, in room the modified side leaves above their replacement.
+- Tables with the same columns: the modified table shows the old rows in red above the new ones, drawn as rows of
+  their own like the gaps, and the original's table is hidden. With other columns the old table stands above.
+- Stock facts, regions: a stretch hides all but `contextLineCount` lines beside changes if at least
+  `minimumLineCount` remain. What was visible stays visible with a new diff. A caret that enters shows its line. A
+  click on a handle shows `revealLineCount` lines, a drag any number, the icon or a double click all. The bar names the
+  headings that begin in it and reach beyond it.
+- Design, regions (agent): a block replacement on both sides over whole lines and whole tables. A table that is
+  only partly in a region hides rows itself, keeps its header, and shows a bar of its own.
+- Measured in the stock window (inline): strip 35 px, the original's numbers 3ch without glyph margin, then the
+  modified gutter as ever, so the text starts at 5.5ch more. A removed line has the light color to the edge and the
+  dark one only as far as its text. An arrow's item covers the removed and the added lines.
+- Design, inline, in detail: a table whose columns all pair is woven: removed and old changed rows go into the modified
+  table, each above its replacement, with the original's number beside; the original's wrapper gets no height.
+  Any other table a change touches is shown whole above the new one, so a changed piece grows to whole tables.
+- Pull request 7: its conflict (only `docs/PROGRESS.md`) is resolved by the session that owns the branch.
+- An extension's menu cannot show a check mark, so the view modes are commands with the stock names.
+
+### 20. Inline built, regions designed
+
+- Built: `inlineView.ts` (what each editor shows, what each arrow covers), `wovenTables.ts`, `diffSettings.ts` (the
+  view commands write the stock settings), selection of the original kept within lines that show, find always in the
+  modified side when inline. Old table rows cannot be selected. A random test shows no removed line is left out.
+- Stock facts, regions: each has a full extent and a hidden rest, with rows shown above and below. On a new diff a
+  region is split around what was visible; if all of it was, it stays and can be folded again (glyph in the margin).
+  Its lines have `diffEditor.unchangedCodeBackground`. "Collapse/Show All Unchanged Regions" are commands too.
+- Design, regions (agent): `regions.ts` holds that by line. A region that covers part of a table is cut there: text
+  gets a block bar, rows of a table that both sides have get a bar as a row, with the hidden rows without height so that
+  the focus can still reach them and show them. Where one side has no table, those lines stay shown.
+- The bar: 24 px, `diffEditor.unchangedRegionBackground`, `...Foreground`, `...Shadow`; "N hidden lines", then headings
+  that begin in it and reach beyond; a click on an edge shows `revealLineCount` lines, a drag any number.
+
+### 21. Regions: how they are drawn
+
+- Stock, measured: bar 24 px, icon centered above the numbers, text where the text starts, no fold icon in the margin.
+  Handles 10 px of which 4 show. Lines of a region keep `diffEditor.unchangedCodeBackground` when they show.
+- Design (agent): the controller holds the regions; each side's field draws them as block replacements of highest
+  precedence and maps them through edits to whole lines. Not atomic: deleting a word there must not take the region.
+  Hidden table rows keep their elements without height, the first one 24 px for the bar, which lies over the table.
+- A caret that gets into hidden lines shows them; collapsing moves a caret out. Find says where it goes
+  with an effect, because a match in a cell changes no selection.
+- Fixed in the check: it took random ports and could drive the window of an earlier run. Now free ports, and the
+  window ends with the run. Another worktree's old window was left alone.
+
+### 22. Regions in the window
+
+- Passes against stock: bars, lines and shading at the same places, side by side and inline, also after switching back.
+  New section `regions at work:` opens bars by click, drag, icon, double click, caret, keys and find, also in a table.
+- A region is cut at a table for good, not only while it is drawn, and the header belongs to no region: otherwise
+  Collapse All after showing some lines gave other bars than at first. A drag counts from the regions at the press.
+- Opening from the stock diff starts at the bar when the first visible line stands right below one.
+- Stock always shows the arrow beside the caret, not only under the pointer; so does the comparison now.
+- An edited row becomes a change, so the context lines beside it show and stay on show after Undo, as in stock.
+- Stock, measured: arrow keys, also left and right, pass over a bar, and Backspace below one joins the two lines
+  there. In the text and in tables the same now; only jumps, Undo and Find open hidden lines.
+- Defect found, also in 0.1.259: Backspace at the start of a line below a hatched gap joined the wrong lines, because
+  the browser deletes in ordinary text. Below a bar it would have deleted all hidden lines. `hiddenLines.ts` now joins
+  by the text and refuses typed edits over hidden lines nobody selected.
+- Collapse All and Show All right after an edit wait for the diff of the new text; before, they did nothing.
+
+### 23. The review of step 4
+
+- Fixed, each with a test that failed first: the inline view threw, or paired wrong lines, when only one side has a
+  table with several changes (`inlinePieces` now grows a piece only to the next change and takes that in); a changed
+  `[toc]` had no line to carry a color, so its source shows; every caret and both ends of selections leave hidden
+  lines, not only the main one (`endsInHidden`, `selectionOutside`).
+- Collapse All while text is composed waits. A selection that ends right above a bar opens nothing.
+- Kept: a paste or Replace All can write into hidden rows, which then show as changes; A44 has to say so.
+- Old rows that did not change stay while typing. A key in a table of 2,000 rows, inline: median 628 to 49 ms, worst 1,057 to 802.
+- All checks passed on the final code (milestone 19). One arrow click inline did nothing once in 53 tries; not explained.
+- Step 5 needs `onStartupFinished`: without an activation event the first comparison opens before the extension runs.
+  Rules: only the active tab, only `replace` placements; one switched to raw, or open at the start, stays raw.
+- Step 5, to find out first: where the focus goes when `openWith` runs with `preserveFocus` over a focused diff.

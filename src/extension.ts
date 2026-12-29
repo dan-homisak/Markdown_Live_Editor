@@ -1,4 +1,5 @@
 import { ComparisonSession, ComparisonStore } from "./host/comparisonSession";
+import { diffSettingCommands } from "./host/diffSettings";
 import { DiffService } from "./host/diffService";
 import { ComparisonCommandMessage, comparisonPlacement, ComparisonState, StoredComparison } from "./shared/comparison";
 import { DOCUMENT_ACCESS_SETTINGS, DocumentAccess, readDocumentAccess } from "./host/documentAccess";
@@ -102,8 +103,13 @@ export function activate(context: vscode.ExtensionContext): void {
         },
       },
     ),
-    ...(["nextChange", "previousChange"] as const).map(command => vscode.commands.registerCommand(
+    ...(["nextChange", "previousChange", "collapseAllRegions", "showAllRegions"] as const).map(command => vscode.commands.registerCommand(
       `markdownLiveRenderTables.${command}`, () => provider.runComparisonCommand(command))),
+    ...Object.entries(diffSettingCommands).map(([command, run]) => vscode.commands.registerCommand(`markdownLiveRenderTables.${command}`, async () => {
+      await run(provider.activeComparison());
+      // What was widened after it had become too narrow is still inline until this is chosen.
+      if (command === "diffViewAutomatic") await provider.runComparisonCommand("automaticView");
+    })),
     vscode.commands.registerCommand(
       "markdownLiveRenderTables.toggleEditor",
       async (uri?: vscode.Uri) => {
@@ -225,6 +231,12 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     const key = editorKey(input.viewType, input.uri);
     const panel = this.panelsByDocument.get(key);
     return panel?.active ? { key, uri: input.uri, panel } : undefined;
+  }
+
+  /** The modified side of the comparison whose tab is active. */
+  public activeComparison(): vscode.Uri | undefined {
+    const active = this.activeEditor();
+    return active && this.comparisonSessions.has(active.key) ? active.uri : undefined;
   }
 
   public async runComparisonCommand(command: ComparisonCommandMessage["command"]): Promise<void> {

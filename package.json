@@ -98,6 +98,49 @@
         "category": "Markdown Live Editor",
         "icon": "$(arrow-down)",
         "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.toggleInlineView",
+        "title": "Toggle Inline View",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.diffViewInline",
+        "title": "Inline",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.diffViewSideBySide",
+        "title": "Side by Side",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.diffViewAutomatic",
+        "title": "Automatic",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.toggleCollapseUnchangedRegions",
+        "title": "Toggle Collapse Unchanged Regions",
+        "category": "Markdown Live Editor",
+        "icon": "$(map)",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.collapseAllRegions",
+        "title": "Collapse All Unchanged Regions",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.showAllRegions",
+        "title": "Show All Unchanged Regions",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
       }
     ],
     "keybindings": [
@@ -227,6 +270,12 @@
         "priority": "option"
       }
     ],
+    "submenus": [
+      {
+        "id": "markdownLiveRenderTables.diffView",
+        "label": "Diff View"
+      }
+    ],
     "menus": {
       "editor/title": [
         {
@@ -253,6 +302,44 @@
           "command": "markdownLiveRenderTables.nextChange",
           "when": "activeCustomEditorId == 'Markdown Diff Editor'",
           "group": "navigation@11"
+        },
+        {
+          "command": "markdownLiveRenderTables.toggleCollapseUnchangedRegions",
+          "when": "activeCustomEditorId == 'Markdown Diff Editor'",
+          "group": "navigation@22"
+        },
+        {
+          "submenu": "markdownLiveRenderTables.diffView",
+          "when": "activeCustomEditorId == 'Markdown Diff Editor'",
+          "group": "1_diff@10"
+        }
+      ],
+      "markdownLiveRenderTables.diffView": [
+        {
+          "command": "markdownLiveRenderTables.diffViewInline",
+          "group": "1_mode@1"
+        },
+        {
+          "command": "markdownLiveRenderTables.diffViewSideBySide",
+          "group": "1_mode@2"
+        },
+        {
+          "command": "markdownLiveRenderTables.diffViewAutomatic",
+          "group": "1_mode@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "markdownLiveRenderTables.diffViewInline",
+          "when": "false"
+        },
+        {
+          "command": "markdownLiveRenderTables.diffViewSideBySide",
+          "when": "false"
+        },
+        {
+          "command": "markdownLiveRenderTables.diffViewAutomatic",
+          "when": "false"
         }
       ]
     }
