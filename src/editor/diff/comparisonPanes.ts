@@ -12,6 +12,8 @@ export interface ComparisonPanes {
   /** Between the sides. */
   actions: HTMLElement;
   overview: HTMLElement;
+  /** Gives the strip for the arrows its room, or takes it away. */
+  showActions(shown: boolean): void;
   /** Calls back whenever the panes have a new size. */
   onLayout(listener: () => void): void;
 }
@@ -35,7 +37,7 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
   const sash = element("mlrt-diff-sash", root);
   const original = element("", originalPane), modified = element("", modifiedPane);
 
-  let ratio = 0.5;
+  let ratio = 0.5, actionsWidth = ACTIONS_WIDTH;
   const listeners: (() => void)[] = [];
   const layout = (): void => {
     const available = root.clientWidth - OVERVIEW_WIDTH;
@@ -44,7 +46,8 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
     const wanted = Math.floor(available * ratio);
     const width = available < 2 * MINIMUM_PANE_WIDTH ? Math.floor(available / 2)
       : Math.min(available - MINIMUM_PANE_WIDTH, Math.max(MINIMUM_PANE_WIDTH, wanted));
-    root.style.setProperty("--mlrt-diff-original-width", `${width - ACTIONS_WIDTH}px`);
+    root.style.setProperty("--mlrt-diff-original-width", `${width - actionsWidth}px`);
+    root.style.setProperty("--mlrt-diff-actions-width", `${actionsWidth}px`);
     for (const listener of listeners) listener();
   };
   sash.addEventListener("pointerdown", event => {
@@ -72,5 +75,10 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
   });
   new ResizeObserver(layout).observe(root);
   layout();
-  return { root, original, modified, actions, overview, onLayout: listener => { listeners.push(listener); } };
+  return { root, original, modified, actions, overview, onLayout: listener => { listeners.push(listener); }, showActions: shown => {
+    const width = shown ? ACTIONS_WIDTH : 0;
+    if (width === actionsWidth) return;
+    actionsWidth = width;
+    layout();
+  } };
 }

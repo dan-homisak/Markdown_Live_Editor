@@ -182,6 +182,7 @@ export class ComparisonSession implements vscode.Disposable {
   }
 
   private options(): ComparisonOptions {
-    return { indicators: vscode.workspace.getConfiguration("diffEditor", this.document.uri).get<boolean>("renderIndicators", true) };
+    const settings = vscode.workspace.getConfiguration("diffEditor", this.document.uri);
+    return { indicators: settings.get<boolean>("renderIndicators", true), arrows: settings.get<boolean>("renderGutterMenu", true) };
   }
 }

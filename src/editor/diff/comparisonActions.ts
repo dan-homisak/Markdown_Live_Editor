@@ -29,13 +29,13 @@ export class ComparisonActions {
       let known = this.shown.get(item.id);
       if (!known) this.shown.set(item.id, known = this.create(item));
       known.item = item;
-      const { element, button } = known, size = button.offsetHeight;
+      const { element, button } = known;
       element.style.top = `${item.top}px`;
       element.style.height = `${item.height}px`;
       element.classList.toggle("mlrt-diff-action-always", item.always);
       button.title = item.label;
       button.setAttribute("aria-label", item.label);
-      button.style.top = `${buttonTop(item, size, room)}px`;
+      button.style.top = `${buttonTop(item, BUTTON_ROOM, room)}px`;
     }
   }
 
@@ -59,6 +59,9 @@ export class ComparisonActions {
     return { element, button, item };
   }
 }
+
+/** The stock button's box is one pixel higher than what it paints. */
+const BUTTON_ROOM = 19;
 
 /** In the middle of the change, moved as far as it takes to be seen, and one button's height away from its ends. */
 export function buttonTop({ top, height }: Pick<ActionItem, "top" | "height">, size: number, room: number): number {

@@ -267,7 +267,7 @@ function pointBelow(blocks: readonly DiffBlock[], limit: Point, end: Point): Poi
 }
 
 /** The text of a cell without its padding. An empty one is a place in the padding. */
-function cellText(row: ParsedRow, column: number): TextRange | null {
+export function cellText(row: ParsedRow, column: number): TextRange | null {
   const cell = row.cells[column];
   if (!cell) return null;
   const text = cell.raw.trim();
