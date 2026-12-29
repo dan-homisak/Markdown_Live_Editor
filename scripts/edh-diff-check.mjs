@@ -22,7 +22,7 @@ const theme = option("theme"), only = option("only");
 const debugPort = await freePort(), driverPort = await freePort(), token = randomUUID();
 for (const directory of [path.join(profile, "User"), workspace, driver, qa]) await mkdir(directory, { recursive: true });
 const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.restoreWindows": "none", "workbench.secondarySideBar.defaultVisibility": "hidden",
-  "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on",
+  "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on", "window.dialogStyle": "custom",
   // Most sections measure the stock diff first. The one about automatic opening turns this on.
   "markdownLiveRenderTables.diff.openAutomatically": false,
   ...(theme ? { "workbench.colorTheme": theme } : {}) };
@@ -1552,17 +1552,54 @@ try {
       assert.equal(await documentText(far.modified), `Unsaved. ${text("new")}`);
       assert.equal(await readFile(far.modified, "utf8"), text("new"), "nothing was saved");
 
-      // One that was open while this was off waits until someone looks at it.
+      // One that someone read raw while this was off does not change later.
       await closeAll();
       await automatically(false);
-      await open(far, "waits", "preview: false"); await open(files, "in front", "preview: false");
+      await open(far, "read raw", "preview: false"); await open(files, "in front", "preview: false");
       await sleep(400);
       assert.deepEqual(await kinds(), ["stock", "stock*"], "off means raw");
       await automatically(true);
-      await sleep(300);
-      assert.deepEqual(await kinds(), ["stock", "stock*"]);
       await api(`await vscode.commands.executeCommand("workbench.action.openEditorAtIndex1");`);
-      await becomes([`${live}*`, "stock"], "rendered once it is in front");
+      await sleep(700);
+      assert.deepEqual(await kinds(), ["stock*", "stock"]);
+
+      // Going back passes the raw comparison at most once and gets to where one came from.
+      await closeAll();
+      await api(`await vscode.window.showTextDocument(${uri(files.original)}, { preview: false });`);
+      await open(far, "on the way");
+      await becomes(["other", `${live}* preview`], "the comparison to go back from");
+      await rendered();
+      const way = [];
+      for (let step = 0; step < 3 && way.at(-1) !== "other"; step++) {
+        await api(`await vscode.commands.executeCommand("workbench.action.navigateBack");`);
+        await sleep(900);
+        way.push((await tabs()).find(tab => tab.active)?.kind);
+      }
+      assert.equal(way.at(-1), "other", `going back: ${way}`);
+
+      // A raw one keeps its state when it moves, and a file that is rendered in another group stays there.
+      await closeAll();
+      await open(far, "moves", "preview: false");
+      await becomes([`${live}*`], "the comparison that will move");
+      await toggle();
+      await becomes(["stock*"], "raw before it moves");
+      await api(`await vscode.window.showTextDocument(${uri(files.original)}, { preview: false }); await vscode.commands.executeCommand("workbench.action.openEditorAtIndex1"); await vscode.commands.executeCommand("workbench.action.moveEditorToNextGroup");`);
+      await sleep(900);
+      assert.deepEqual(await kinds(), ["other*", "stock*"], "raw in the other group");
+      await closeAll();
+      await open(files, "stays", "preview: false");
+      await becomes([`${live}*`], "the comparison of the first group");
+      await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(far.modified)}, ${uri(files.modified)}, "second", { viewColumn: 2, preview: false });`);
+      await sleep(900);
+      assert.deepEqual((await tabs()).map(({ kind, label }) => [kind, label]), [[live, "stays"], ["stock", "second"]], "nothing is taken from another group");
+
+      // git difftool waits until its comparison closes, and then removes the original.
+      await closeAll();
+      const blob = path.join(workspace, "git-blob-a1B2c3", "far.md");
+      await mkdir(path.dirname(blob)); await writeFile(blob, text("old"));
+      await open({ original: blob, modified: far.modified }, "difftool", "preview: false");
+      await sleep(700);
+      assert.deepEqual(await kinds(), ["stock*"], "the comparison of git difftool");
 
       // From the list of Source Control: one click leaves the keyboard there, two go into the comparison.
       git("reset", "-q");
@@ -1599,13 +1636,19 @@ try {
       assert.equal(await keyboard(), "list", "the keyboard with an unsaved file");
       await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar");`);
 
-      // In a group that is not the active one, the other group keeps its editor.
+      // Beside a group that has the keyboard, which keeps it and its editor. VS Code makes the group of the diff the active one.
+      await closeAll();
+      const alone = await unsaved(far.modified);
+      await open(far, "unsaved, from a command");
+      await alone("an unsaved file only the live editor shows");
+      await until(async () => await keyboard() === "page", "the keyboard in it", 3000);
       await closeAll();
       const beside = await unsaved(far.modified);
       await api(`await vscode.window.showTextDocument(${uri(files.modified)}, { viewColumn: 2, preview: false });`);
       await open(far, "elsewhere", "viewColumn: 1, preserveFocus: true, preview: true");
       await beside("an unsaved file in the other group");
-      assert.deepEqual(await api(`return vscode.window.tabGroups.all[1].tabs.map(tab => tab.input instanceof vscode.TabInputText);`), [true], "the active group keeps its text editor");
+      assert.deepEqual(await api(`return vscode.window.tabGroups.all[1].tabs.map(tab => tab.input instanceof vscode.TabInputText);`), [true], "the other group keeps its text editor");
+      assert.equal(await evaluate(workbench, `!!document.activeElement.closest(".editor-instance") && !document.activeElement.matches("iframe")`), true, "and the keyboard");
     } finally {
       await automatically(false);
     }

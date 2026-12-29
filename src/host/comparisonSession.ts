@@ -25,9 +25,12 @@ export class ComparisonStore {
     return this.all().find(entry => entry.modified === modified.toString());
   }
 
-  public async remember(comparison: StoredComparison): Promise<void> {
+  /** Beyond the limit, closed comparisons go first. */
+  public async remember(comparison: StoredComparison, open: ReadonlySet<string>): Promise<void> {
     const others = this.all().filter(entry => entry.modified !== comparison.modified);
-    await this.storage.update(STORAGE_KEY, [...others, comparison].slice(-STORED_LIMIT));
+    const closed = others.filter(entry => !open.has(entry.modified)), over = Math.max(0, others.length + 1 - STORED_LIMIT);
+    const dropped = new Set(closed.slice(0, over));
+    await this.storage.update(STORAGE_KEY, [...others.filter(entry => !dropped.has(entry)), comparison]);
   }
 
   /** Forgets closed comparisons. While VS Code runs they stay, because a closed tab can be reopened. */

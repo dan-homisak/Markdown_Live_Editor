@@ -6,43 +6,50 @@ export interface DiffTab<Side extends ComparisonSide = ComparisonSide> {
   modified: Side;
   isActive: boolean;
 }
+type Sides = Pick<DiffTab, "original" | "modified">;
 
 /**
  * Decides which stock comparisons open rendered by themselves. One that was switched to raw stays
- * raw for as long as its tab is open, and so does one that was open before the extension started.
+ * raw for as long as its tab is open, and so does one that nobody opened while this was on.
  */
 export class AutomaticComparisons {
   private readonly raw = new Set<string>();
+  private readonly replacing = new Set<string>();
 
-  public constructor(open: readonly DiffTab[]) {
+  public constructor(open: readonly Sides[]) {
     for (const tab of open) this.keepRaw(tab);
   }
 
-  /** Also while a tab is being replaced, so that what happens to it meanwhile starts nothing. */
-  public keepRaw({ original, modified }: Pick<DiffTab, "original" | "modified">): void {
-    this.raw.add(keyOf(original, modified));
+  public keepRaw(tab: Sides): void {
+    this.raw.add(keyOf(tab));
   }
 
   /** `open` are the stock diffs that are left. A tab moved to another group closes in one and opens in the other. */
-  public closed(tabs: readonly DiffTab[], open: readonly DiffTab[]): void {
-    const left = new Set(open.map(({ original, modified }) => keyOf(original, modified)));
-    for (const { original, modified } of tabs) {
-      const key = keyOf(original, modified);
-      if (!left.has(key)) this.raw.delete(key);
-    }
-  }
-
-  /** For a tab that was left before it could be replaced. */
-  public release({ original, modified }: Pick<DiffTab, "original" | "modified">): void {
-    this.raw.delete(keyOf(original, modified));
+  public closed(tabs: readonly Sides[], open: readonly Sides[]): void {
+    const left = new Set(open.map(keyOf));
+    for (const tab of tabs) if (!left.has(keyOf(tab))) this.raw.delete(keyOf(tab));
   }
 
   /** A tab in the background waits until someone looks at it. */
-  public opensRendered({ original, modified, isActive }: DiffTab): boolean {
-    return isActive && comparisonPlacement(original, modified) === "replace" && !this.raw.has(keyOf(original, modified));
+  public opensRendered(tab: DiffTab): boolean {
+    return tab.isActive && comparisonPlacement(tab.original, tab.modified) === "replace" && !this.raw.has(keyOf(tab)) && !this.isReplacing(tab);
+  }
+
+  /** While a tab is being replaced, what happens to it starts nothing. */
+  public async replace(tab: Sides, run: () => Promise<void>): Promise<void> {
+    this.replacing.add(keyOf(tab));
+    try {
+      await run();
+    } finally {
+      this.replacing.delete(keyOf(tab));
+    }
+  }
+
+  public isReplacing(tab: Sides): boolean {
+    return this.replacing.has(keyOf(tab));
   }
 }
 
-function keyOf(original: ComparisonSide, modified: ComparisonSide): string {
+function keyOf({ original, modified }: Sides): string {
   return JSON.stringify([original.toString(), modified.toString()]);
 }

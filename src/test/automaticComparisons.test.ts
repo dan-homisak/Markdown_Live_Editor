@@ -24,6 +24,25 @@ test("one switched to raw stays raw until its tab closes", () => {
   assert.equal(automatic.opensRendered(one), true);
 });
 
+test("what happens to a tab while it is replaced starts nothing, and it can be replaced again later", async () => {
+  const automatic = new AutomaticComparisons([]), one = tab("/a.md", "/a.md");
+  let finish = (): void => undefined;
+  const running = automatic.replace(one, () => new Promise(resolve => { finish = resolve; }));
+  assert.equal(automatic.isReplacing(one), true);
+  assert.equal(automatic.opensRendered(one), false);
+  assert.equal(automatic.isReplacing(tab("/b.md", "/b.md")), false);
+  finish(); await running;
+  assert.equal(automatic.opensRendered(one), true, "left before it was replaced, and back in front");
+  await assert.rejects(automatic.replace(one, () => Promise.reject(new Error("no"))));
+  assert.equal(automatic.isReplacing(one), false);
+});
+
+test("the comparison git waits for keeps its tab", () => {
+  const automatic = new AutomaticComparisons([]);
+  assert.equal(automatic.opensRendered(tab("/tmp/git-blob-a1B2c3/note.md", "/repo/note.md", true, "file")), false);
+  assert.equal(automatic.opensRendered(tab("/repo/before.md", "/repo/note.md", true, "file")), true);
+});
+
 test("a comparison that was open before stays as it is", () => {
   const one = tab("/a.md", "/a.md"), automatic = new AutomaticComparisons([one]);
   assert.equal(automatic.opensRendered(one), false);

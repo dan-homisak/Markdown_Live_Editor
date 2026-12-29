@@ -6,9 +6,9 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
   `live-diff-automatic`. Steps 1 to 4 are merged (4270e08)
-- Next step: findings of the review of this step, PROGRESS milestone 20, all checks, pull request, merge, install
+- Next step: final runs on the last commit of pull request 11, PROGRESS milestone 20, all checks, pull request, merge, install
 - Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
-- Uncommitted: nothing
+- Uncommitted: PROGRESS milestone 20 has a line `VERIFICATION` to replace with the final results
 - Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
@@ -189,3 +189,10 @@ Status: open · Updated: 2026-12-29
 - Tried with GitLens 19.7.0 in an isolated window: its command to compare with a branch, and with the previous
   revision, open rendered with its own title; the keyboard is in the comparison; the eye button gives the raw one.
 - Loading the extension takes 20 ms, now once in every window. A45 records the decision; documents are written.
+
+### 25. The review of step 5: no way to lose text; fixed
+
+- Focus in another diff counted as focus in this one; a `git difftool` comparison is left alone (it waits for its
+  tab); stored originals of open tabs stay; the eye pressed during a swap does nothing more; a diff read raw while the
+  setting was off, or of a file rendered in another group, stays raw. Going back was tried and does not get stuck.
+- `code --wait --diff` cannot be told from other comparisons: in the README as a limitation, not tried.
