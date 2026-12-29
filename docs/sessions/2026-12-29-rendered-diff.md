@@ -4,13 +4,12 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
-  over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Next step: merge pull request 9 when GitHub's checks pass on its last commit, install from `main`, then
-  step 4 (checkpoint 17)
+- Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
+  collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
+- Next step: the inline view after the design in checkpoint 19, tests first; then collapsed regions
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
-- Installed: 0.1.258, with steps 1 and 2
+- Installed: 0.1.259, with steps 1 to 3
 
 ## Direction
 
@@ -86,45 +85,17 @@ Status: open · Updated: 2026-12-29
   table has. The section `tables:` compares painted colors (OKLab); `--colors` prints them.
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
 
-### 12. Design of step 2
+### 12. and 13. Design of step 2, written
 
-- `matchTables` is in `src/shared/tableMatch.ts` with its tests. It pairs columns, then rows.
-- Design (agent): the worker does all of it. After the text diff it parses the tables of both texts,
-  pairs tables by the lines the diff leaves paired around and in them, runs `matchTables`, and compares
-  the characters of each paired cell with the same engine. `DocumentDiff` gets `tables`, each with its
-  lines, column and row pairs, and changed cells with their inner changes in offsets.
-- Inside a paired table the blocks come from its rows and not from the engine, which merges an
-  edited cell with a row inserted after it. Navigation, marks, leveling and later the arrows use
-  blocks, so they follow.
-- Method (agent), in `src/shared/tableDiff.ts`: only tables that a block touches matter. A table is
-  paired with the likeliest table in the lines its own lines map to, in order. For each pair, the
-  blocks that overlap it, with the equal lines up to the edges of both tables, form a region;
-  overlapping regions merge. In a region the text before, between and after the paired tables is
-  compared again on its own, and each paired table gives blocks from its rows, adjacent ones merged.
-- Property to test and to verify at run time, with the engine's blocks as the way back: without the
-  lines in blocks, both sides are the same lines (by the whitespace rule in force).
-- Colors: row with the line color; in it a changed cell; in that the changed characters through
-  `setCellHighlight` (`src/editor/cellHighlight.ts`), because a cell's DOM must not change. Changed
-  characters have to stand out from their cell as changed words do from their line; the section
-  `tables:` measures it. A column only one side has is colored as a whole.
-- A row that differs only in padding is tinted without a marked cell; extra cells of a ragged row
-  tint the row; a changed alignment marks the header cell of its column.
-- Level rows: a hatched `tr` in the table for a row the other side has, and equal heights for paired
-  rows. CodeMirror cannot put room inside a table, which is one replaced widget. Only
-  `src/editor/table/TableWidget.ts` (twice) and `src/editor/table/tableStructureControls.ts` (once) count
-  `tbody tr` by position; they have to skip such rows.
-
-### 13. Step 2 is written, not yet seen in a window
-
-- Host: `src/shared/tableDiff.ts` replaces the engine's blocks around paired tables. 6,000 random pairs
-  of documents: 5,147 used it, none fell back. 10,000 rows with 200 edits take 46 ms in all.
-- `matchTables` divides a long stretch by equal rows, then by single columns whose values name a row.
-- Page: `src/editor/diff/comparisonTables.ts` draws colors, changed characters, gaps and heights into the
-  mounted tables; `src/editor/diff/tableLeveling.ts` finds the heights. A natural height cannot be read
-  while a least height is set, so only the lower row of a pair ever gets one, and it settles in steps.
-- A cell shows its source where rendering would hide a change (`data-shows-source`), by the rule the
-  text uses. Rows for gaps have the class `mlrt-table-gap`; code that counts rows uses `tableBodyRows`.
+- The worker does all of it: `tableMatch.ts` pairs columns, then rows; `tableDiff.ts` replaces the engine's
+  blocks around paired tables, because the engine merges an edited cell with a row inserted after it.
+- Property tested and verified at run time, with the engine's blocks as the way back: without the lines in
+  blocks, both sides are the same lines. 6,000 random pairs of documents: none fell back.
+- Page: `comparisonTables.ts` draws into the mounted tables; `tableLeveling.ts` finds the heights. A natural
+  height cannot be read while a least height is set, so only the lower row of a pair ever gets one.
+- Rows for gaps have the class `mlrt-table-gap`; code that counts rows uses `tableBodyRows`.
 - Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
+
 ### 14. Seen in the window: rows, gaps, cells
 
 - New sections `rows:`, `wrap:` and `tall:`; `--only` takes several names with commas. `rows:` and `tables:`
@@ -193,8 +164,26 @@ Status: open · Updated: 2026-12-29
   focused editor without a native selection, as `edh-visual-check.mjs` demands. Chromium puts a caret at
   its start on the next mouse move, and CodeMirror reads it. That caret is now dropped before anyone hears
   of it (`keepNativeSelectionEmpty`). Rejected: writing the range back, which that check refuses.
-- On 91bf7fa all window checks pass, in the default theme and the arrow, table and tab sections in light and
-  high contrast; GitHub's three pass on pull request 9. `--measure` then showed 1,006 ms a key in a table of
-  2,000 rows: arrows were measured for every changed row of a drawn table. Now only those in view
-  (268 ms, 267 in step 2). After that change `npm test`, the full `edh-diff-check.mjs` and GitHub run again.
+- Merged as b85c7af. `--measure` had shown 1,006 ms a key in a table of 2,000 rows, because arrows were
+  measured for every changed row of a drawn table; now only those in view, 268 ms.
 - In high contrast, selected cells are unreadable in the ordinary live editor too. Older; a known gap.
+
+### 19. Design of step 4
+
+- Stock facts, inline: arrows' strip, then the original's numbers, then the modified editor with its own
+  numbers. Removed lines stand above their replacement and can be selected. Inner alignments of a block do not
+  count. Inline when `renderSideBySide` is off, or `useInlineViewWhenSpaceIsLimited` and the width is at most the
+  breakpoint. Widened past it in place, it stays inline until "Automatic" is chosen or another comparison opens.
+- Stock facts, menu: "Inline View" and the three view modes write `diffEditor.renderSideBySide` and
+  `diffEditor.useInlineViewWhenSpaceIsLimited`; "Toggle Collapse Unchanged Regions" writes
+  `diffEditor.hideUnchangedRegions.enabled` and is in the title bar.
+- Design, inline (agent): both editors stay, one over the other in the same box with equal text width. Of the
+  original only removed lines show, in room the modified side leaves above their replacement.
+- Tables with the same columns: the modified table shows the old rows in red above the new ones, drawn as rows of
+  their own like the gaps, and the original's table is hidden. With other columns the old table stands above.
+- Stock facts, regions: a stretch hides all but `contextLineCount` lines beside changes if at least
+  `minimumLineCount` remain. What was visible stays visible with a new diff. A caret that enters shows its line. A
+  click on a handle shows `revealLineCount` lines, a drag any number, the icon or a double click all. The bar names the
+  headings that begin in it and reach beyond it.
+- Design, regions (agent): a block replacement on both sides over whole lines and whole tables. A table that is
+  only partly in a region hides rows itself, keeps its header, and shows a bar of its own.
