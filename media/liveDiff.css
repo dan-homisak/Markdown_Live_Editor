@@ -102,8 +102,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-original { --mlrt-diff-line: var(--mlrt-diff-removed-line); --mlrt-diff-text: var(--mlrt-diff-removed-text); --mlrt-diff-border: var(--vscode-diffEditor-removedTextBorder, transparent); }
 
 /* The shadows carry the color on through the room beside the text, without any effect on layout. */
-.cm-line.mlrt-diff-line {
-  --mlrt-diff-over: transparent;
+.cm-line.mlrt-diff-line { --mlrt-diff-over: transparent; }
+/* The editor clears the background of the line with the caret while something else is selected. */
+.mlrt-diff .mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line {
   background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
   box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
 }

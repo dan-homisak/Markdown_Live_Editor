@@ -9,8 +9,8 @@ import { cellSourceOffset, getParsedTables, ParsedTable } from "../../shared/tab
 import { allowTableSourceChange, tableEditIntent } from "../../shared/tableSourceProtection";
 import { getCellSelectionOffsets } from "../table/cellSelection";
 import { TABLE_SELECTION_CHANGE_EVENT } from "../table/tableRangeSelection";
-import { getRenderedTableModel, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
-import { comparisonSegments, counterpart, drawnTop, editorLines, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
+import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
+import { comparisonSegments, counterpart, drawnTop, editorLines, fillerBefore, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
 import { ComparisonSide, ComparisonValue, Filler, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRooms } from "./comparisonField";
 import { ActionItem, ComparisonActions } from "./comparisonActions";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
@@ -350,17 +350,11 @@ export class ComparisonController {
       return;
     }
     this.panes.actions.ariaBusy = `${!current}`;
-    const { blocks } = view.state.field(field), pane = view.scrollDOM.getBoundingClientRect(), room = view.scrollDOM.clientHeight;
-    const place = ({ from, to, empty }: SideBlock): { top: number; height: number } => {
-      const rows = this.sides.modified.tables.rowsOf(from, to, empty).map(row => row.getBoundingClientRect());
-      if (rows.length > 0) return { top: (rows[0].top - pane.top) / view.scaleY, height: (rows[rows.length - 1].bottom - rows[0].top) / view.scaleY };
-      const line = view.state.doc.lineAt(from).number, top = textTop(view, this.fillers("modified"), from === view.state.doc.length && empty ? line + 1 : line);
-      return { top: top - view.scrollDOM.scrollTop, height: empty ? 0 : view.lineBlockAt(to).bottom - top };
-    };
+    const { blocks } = view.state.field(field), room = view.scrollDOM.clientHeight;
     const chosen = current ? this.selected(current) : [];
     const items: ActionItem[] = [];
     if (chosen.length > 0) {
-      const within = blocks.filter(({ from, to }) => chosen.some(edit => edit.from <= to + 1 && edit.to >= from - 1)).map(place);
+      const within = blocks.filter(({ from, to }) => chosen.some(edit => edit.from <= to + 1 && edit.to >= from - 1)).map(block => this.extentOf(block));
       if (within.length > 0) {
         const top = Math.min(...within.map(item => item.top)), bottom = Math.max(...within.map(item => item.top + item.height));
         items.push({ id: "selection", top, height: bottom - top, label: "Revert Selection", always: true,
@@ -369,13 +363,34 @@ export class ComparisonController {
     } else {
       blocks.forEach((block, index) => {
         if (block.to < view.viewport.from || block.from > view.viewport.to) return;
-        const { top, height } = place(block);
+        const { top, height } = this.extentOf(block);
         if (top + height < 0 || top > room) return;
         items.push({ id: `${index}`, top, height, label: "Revert Block", always: false,
           run: () => this.bringOver(current, current?.reverts.block(index) ?? []) });
       });
     }
     this.actions.show(items, room);
+  }
+
+  /** How far down a change reaches, with the room beside lines and rows that are gone. Heights count from the top of the pane. */
+  private extentOf({ from, to, empty }: SideBlock): { top: number; height: number } {
+    const { view, tables } = this.sides.modified, { doc } = view.state, fillers = this.fillers("modified"), pane = view.scrollDOM.getBoundingClientRect();
+    const isGap = (row: Element | null | undefined): row is Element => !!row?.classList.contains(TABLE_GAP_CLASS);
+    /** Rows that are gone beside a changed one belong to the same change. */
+    const edge = (row: Element, side: "top" | "bottom"): number => {
+      for (let next: Element | null = row; isGap(next = side === "top" ? row.previousElementSibling : row.nextElementSibling);) row = next;
+      return (row.getBoundingClientRect()[side] - pane.top) / view.scaleY;
+    };
+    const topOf = (line: number): number => drawnTop(view, fillers, line) - view.scrollDOM.scrollTop, line = doc.lineAt(from).number;
+    if (empty) {
+      const [gap] = tables.rowsOf(from, to, true);
+      if (isGap(gap)) return { top: edge(gap, "top"), height: edge(gap, "bottom") - edge(gap, "top") };
+      const last = fillers.at(-1), below = from === doc.length && last?.below ? last.height : 0, height = below || fillerBefore(fillers, from);
+      return { top: topOf(below ? line + 1 : line) - height, height };
+    }
+    const [first] = tables.rowsOf(from, from, false), [last] = tables.rowsOf(to, to, false);
+    const top = first ? edge(first, "top") : topOf(line);
+    return { top, height: (last ? edge(last, "bottom") : topOf(doc.lineAt(to).number + 1)) - top };
   }
 
   /** What is selected on the modified side: cells, text in a cell, or text. */

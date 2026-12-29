@@ -750,8 +750,8 @@ try {
     await stockChanges();
     await sleep(500);
     const stock = await evaluate(workbench, `(() => { const root = document.querySelector(".monaco-diff-editor"), frame = root.getBoundingClientRect();
-      return [...root.querySelectorAll(".gutterItem")].map(item => { const box = item.getBoundingClientRect(), buttons = item.querySelector(".buttons"), bar = item.querySelector(".actions-container"), at = bar.getBoundingClientRect(), label = item.querySelector(".action-label");
-        return { label: label.getAttribute("aria-label"), top: box.top - frame.top, height: box.height, width: box.width, left: box.left - frame.left, button: at.top - frame.top, size: [at.width, at.height],
+      return [...root.querySelectorAll(".gutterItem")].map(item => { const box = item.getBoundingClientRect(), extent = item.querySelector(".background").getBoundingClientRect(), bar = item.querySelector(".actions-container"), at = bar.getBoundingClientRect(), label = item.querySelector(".action-label");
+        return { label: label.getAttribute("aria-label"), top: extent.top - frame.top, height: extent.height, width: box.width, left: box.left - frame.left, button: at.top - frame.top, size: [at.width, at.height],
           color: getComputedStyle(label).color, background: getComputedStyle(bar).backgroundColor, line: getComputedStyle(item.querySelector(".background")).borderLeft }; }).sort((a, b) => a.top - b.top); })()`);
     await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await evaluate(workbench, `(() => { const box = document.querySelector(".monaco-diff-editor .gutter").getBoundingClientRect(); return { x: box.left + 17, y: box.top + 300 }; })()`)) });
     await sleep(400);
@@ -808,6 +808,8 @@ try {
     await press(3, "an added line", list => list.filter(line => line !== "Added."));
 
     const chosen = async what => {
+      // The line with the caret is one of the changed ones.
+      assert.match(await page.run(`return win.getComputedStyle([...now.dom.querySelectorAll(".cm-line.mlrt-diff-line")].find(line => line.textContent.startsWith("The "))).backgroundImage;`), /gradient/, `the changed line keeps its color with ${what} selected`);
       await until(async () => (await arrows(page)).length === 1, `one arrow for ${what}`).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await arrows(page))}`); });
       const [arrow] = await arrows(page);
       assert.equal(arrow.label, "Revert Selection"); assert.equal(arrow.opacity, "1", `shown without the pointer, ${what}`);
@@ -849,6 +851,12 @@ try {
     await until(() => page.run(`return old.state.doc.toString().includes("const other");`), "the original's new text");
     await sleep(200);
     assert.ok(await colors() > 1, "still colored");
+    const strip = () => page.run("return doc.querySelector('.mlrt-diff-actions').offsetWidth;");
+    assert.equal(await strip(), 35);
+    await api(`await vscode.workspace.getConfiguration("diffEditor").update("renderGutterMenu", false, vscode.ConfigurationTarget.Global);`);
+    await until(async () => await strip() === 0, "no strip without the menu between the sides");
+    await api(`await vscode.workspace.getConfiguration("diffEditor").update("renderGutterMenu", undefined, vscode.ConfigurationTarget.Global);`);
+    await until(async () => await strip() === 35, "the strip again");
     await api(`await vscode.workspace.getConfiguration("diffEditor").update("wordWrap", undefined, vscode.ConfigurationTarget.Global);`);
   });
 
@@ -1026,10 +1034,13 @@ try {
     // The proposal belongs to a provider that cannot be written to.
     const page = await rendered(), before = await page.run("return now.state.doc.toString();");
     assert.equal(await page.run("return now.state.readOnly;"), true, "the modified side is read-only");
+    assert.deepEqual(await page.run(`const strip = doc.querySelector(".mlrt-diff-actions"); return [strip.offsetWidth, strip.children.length];`), [0, 0], "nothing can be brought over, so there is no room for arrows");
     await page.run("now.focus(); return true;");
     await type("x");
     await sleep(150);
     assert.equal(await page.run("return now.state.doc.toString();"), before, "typing in it does nothing");
+    await api(`await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab => tab.input instanceof vscode.TabInputTextDiff));`);
+    await until(async () => (await tabs()).length === 0, "the rendered one closes with the tab it belongs to").catch(async error => { throw new Error(`${error.message} ${JSON.stringify(await tabs())}`); });
   });
 
   await section("reload: a comparison comes back after the window reloads", async () => {

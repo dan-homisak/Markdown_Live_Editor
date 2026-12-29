@@ -169,6 +169,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       vscode.window.onDidChangeActiveColorTheme(invalidate),
       vscode.extensions.onDidChange(invalidate),
       vscode.workspace.onDidChangeConfiguration(invalidate),
+      vscode.window.tabGroups.onDidChangeTabs(({ closed }) => { for (const { input } of closed) void closeCompanion(input); }),
     );
   }
 
@@ -1143,6 +1144,16 @@ function isLiveEditorViewType(viewType: string): boolean {
 /** The live editor keeps the plain address as its key. */
 function editorKey(viewType: string, uri: vscode.Uri): string {
   return viewType === LIVE_EDITOR_VIEW_TYPE ? uri.toString() : `${viewType} ${uri.toString()}`;
+}
+
+/** A rendered diff beside another extension's comparison goes with it, unless there is something to save. */
+async function closeCompanion(closed: unknown): Promise<void> {
+  if (!(closed instanceof vscode.TabInputTextDiff) || comparisonPlacement(closed.original, closed.modified) !== "beside") return;
+  const modified = closed.modified.toString(), tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs);
+  if (tabs.some(({ input }) => input instanceof vscode.TabInputTextDiff && input.modified.toString() === modified)) return;
+  if (vscode.workspace.textDocuments.some(document => document.isDirty && document.uri.toString() === modified)) return;
+  const companions = tabs.filter(({ input }) => input instanceof vscode.TabInputCustom && input.viewType === LIVE_DIFF_VIEW_TYPE && input.uri.toString() === modified);
+  if (companions.length > 0) await vscode.window.tabGroups.close(companions, true);
 }
 
 /** Shows a stock Markdown diff rendered: in its place, or beside it when its owner needs the tab. */

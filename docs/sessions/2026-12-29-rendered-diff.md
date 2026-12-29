@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
   over, on branch `live-diff-changes`. Step 2 is merged (7a27a87)
-- Next step: `src/shared/diffRevert.ts` and its tests hold the logic; then the arrows in the strip between
-  the sides (checkpoint 16), the table guard's claim, Undo, a host check section, documents, review
+- Next step: arrows and reverts work in the window (`arrows:`, `bring:`); left are
+  documents, review and all checks
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.258, with steps 1 and 2
@@ -76,9 +76,6 @@ Status: open · Updated: 2026-12-29
 - The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
   breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
   "Reopen Editor With...".
-- Stock facts: text starts 14 px after the numbers, 35 px for arrows between the sides, the gutter
-  tint shows only when a theme sets `diffEditorGutter.*` (the CSS fallback is invalid), and the
-  divider is `surface.border` in the modern interface (class `modern-ui`).
 - Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
   modified file or the document is open in another group (`doHandleCloseConfirmation`).
 
@@ -89,9 +86,8 @@ Status: open · Updated: 2026-12-29
 - Known limits to document: links open only from the modified side; the original offers no
   wiki-link status.
 
-### 7. Tests and documents of step 1
+### 7. Tests and documents of step 1 (cb3f457, 58efebe)
 
-- Done: cb3f457 and 58efebe, with two older defects found and fixed (PROGRESS, milestone 15).
 - VS Code keeps a closed document in memory for minutes, so deleting the original's file does not
   make it unreadable until the window reloads.
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
@@ -187,14 +183,19 @@ Status: open · Updated: 2026-12-29
   label padding 1 by 2 px. Items fade in over 0.1 s while the pointer is over the strip and out over 0.7 s.
 - With text selected on the modified side that meets changed characters, one item that always shows takes the
   place of all others and covers the selected changes only.
-- Done: `src/shared/diffRevert.ts` with tests: `revertBlock` and `revertSelection` (characters it meets, added
-  lines one by one, a cell without its row; places where characters are gone count at the edge too).
-- Design (agent) of the rest: `src/editor/diff/comparisonActions.ts` draws the items into `.mlrt-diff-actions`, only
-  for blocks in the viewport. Position from `textTop` and `lineBlockAt`, in tables from `ComparisonTables.rowsOf`.
-  With a selection (text, selected cells, or text in a cell) one item that always shows takes the place of the others.
-- Applying: only while the diff belongs to the text on the page (`segments` set), nothing is composed and the
-  document can be edited; a cell being edited is handed in first. One transaction: with `tableEditIntent` of kind
-  `tables` when every edit is inside tables; a block that covers text and a table together has only
-  `allowTableSourceChange`, after the same proof that the diff is current. The host validates it as any edit.
-- To check in the window: block, characters, added row, selected cells, one Undo each, focus back in the
-  modified side, no arrows on a read-only document, `diffEditor.renderGutterMenu` followed.
+- Done: `diffRevert.ts` (`Reverts`), `tableRevert.ts`, `comparisonActions.ts`, and the arrows in the controller.
+- Rules in tables: a cell comes back with its padding, and with the last change of a row the row is the
+  original's again. An added row or column goes when all of it is selected; one that is gone returns when what is
+  on both sides of its place is selected as a whole. A table that is not compared by cell comes over whole or not at all.
+  Reason: by the cell's own ranges, "one" beside a removed column became "one1".
+- A table drops its selection on any press outside it, before the click: the arrow takes the selection at the press
+  (window, capture) and stays until the release.
+- Arrows stay up to 500 ms after an edit, without effect until the new diff is in; `aria-busy` on the strip says so.
+- The line beside a change covers its hatched room too, as in stock. No strip for a read-only side, or with
+  `diffEditor.renderGutterMenu` off.
+- Tried with the proposals of the Claude Code extension 2.1.346 in an isolated window: its tab stays, its accept and
+  reject work after going back to it, edits and arrows in the rendered tab reach the proposal, closing the rendered
+  tab answers nothing, and the rendered tab closes with the proposal. A save counts as an answer only while the
+  extension's own tab is in front; so it does not from the rendered one.
+- Fixed on the way: the line with the caret lost the color of its change while text or cells were selected.
+- A rendered tab beside another extension's comparison now closes with it, unless there is something to save.
