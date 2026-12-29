@@ -790,7 +790,7 @@ try {
     const numbers = view => Object.fromEntries([...view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].filter(element => element.style.visibility !== "hidden" && element.textContent)
       .map(element => [element.textContent, { top: box(element).top, right: round(box(element).right - parseFloat(win.getComputedStyle(element).paddingRight)) }]));
     const lines = view => [...view.contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")].filter(line => win.getComputedStyle(line).visibility === "visible")
-      .map(line => ({ ...box(line), text: line.textContent, tint: win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/g).at(-1) }));
+      .map(line => ({ ...box(line), text: line.textContent, tint: win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/g)?.at(-1) }));
     return { inline: doc.querySelector(".mlrt-diff").classList.contains("mlrt-diff-inline"), numbers: { original: numbers(old), modified: numbers(now) }, removed: lines(old), added: lines(now),
       marks: [...doc.querySelectorAll(".mlrt-diff-marks > div")].map(element => ({ original: element.parentElement.classList.contains("mlrt-diff-marks-original"), top: box(element).top })) };`);
   const setDiff = (name, value) => api(`await vscode.workspace.getConfiguration("diffEditor").update(${JSON.stringify(name)}, ${JSON.stringify(value)}, vscode.ConfigurationTarget.Global);`);
@@ -804,8 +804,7 @@ try {
     const stock = await evaluate(workbench, `(() => { const root = document.querySelector(".monaco-diff-editor"), frame = root.getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
       const box = element => { const rect = element.getBoundingClientRect(); return { left: round(rect.left - frame.left), right: round(rect.right - frame.left), top: round(rect.top - frame.top), bottom: round(rect.bottom - frame.top) }; };
       const numbers = name => Object.fromEntries([...root.querySelectorAll(".editor." + name + " .line-numbers")].filter(element => element.textContent).map(element => [element.textContent, { top: box(element).top, right: box(element).right }]));
-      return { numbers: { original: numbers("original"), modified: numbers("modified") }, removed: [...root.querySelectorAll(".view-zones .view-lines.line-delete, .view-zones .line-delete .view-lines")].map(box),
-        zones: [...root.querySelectorAll(".view-zones .line-delete")].map(element => ({ name: element.className, ...box(element), color: getComputedStyle(element).backgroundColor })),
+      return { numbers: { original: numbers("original"), modified: numbers("modified") }, removed: [...root.querySelectorAll(".view-zones .view-lines.line-delete, .view-zones .line-delete .view-lines")].map(element => ({ ...box(element), color: getComputedStyle(element).backgroundColor })),
         added: [...root.querySelectorAll(".editor.modified .view-overlays .line-insert")].map(element => ({ ...box(element), color: getComputedStyle(element).backgroundColor })),
         arrows: [...root.querySelectorAll(".gutterItem .background")].map(box).sort((a, b) => a.top - b.top) }; })()`);
     await screenshot("stock-inline");
@@ -815,12 +814,48 @@ try {
     await screenshot("rendered-inline");
     const seen = await inlineLayout(page);
     assert.equal(seen.inline, true);
-    console.log(JSON.stringify({ stock: { ...stock, numbers: undefined }, seen: { ...seen, numbers: undefined } }).slice(0, 6000));
     for (const side of ["original", "modified"]) {
       const lines = Object.keys(stock.numbers[side]).filter(line => Number(line) <= 34 && line in seen.numbers[side]);
       assert.ok(lines.length > 20, `${side}: ${lines.length} rows compared`);
       for (const line of lines) for (const name of ["top", "right"]) near(seen.numbers[side][line][name], stock.numbers[side][line][name], `${side} line ${line}, ${name}`);
     }
+    // Stock has one box for the lines of a change that are gone, and one for each new line. Below the first table the rendered lines stand elsewhere.
+    const above = 34 * 18, gone = stock.removed.filter(({ top }) => top >= 0 && top < above), added = stock.added.filter(({ top }) => top < above);
+    assert.ok(gone.length > 2 && added.length > 5, "enough lines to compare");
+    for (const box of gone) {
+      const lines = seen.removed.filter(({ top, bottom }) => top > box.top - 1 && bottom < box.bottom + 1);
+      assert.ok(lines.length > 0, `old lines at ${box.top}`);
+      near(lines[0].top, box.top, "top of old lines"); near(lines.at(-1).bottom, box.bottom, "end of old lines"); near(lines[0].left, box.left, "left edge of old lines");
+      for (const { tint } of lines) assert.equal(tint, box.color, "color of old lines");
+    }
+    for (const box of added) {
+      const line = seen.added.find(({ top }) => Math.abs(top - box.top) < 1);
+      assert.ok(line, `a new line at ${box.top}`);
+      near(line.left, box.left, "left edge of a new line"); assert.equal(line.tint, box.color, "color of a new line");
+    }
+    const beside = (await arrows(page)).sort((a, b) => a.top - b.top);
+    for (const [index, expected] of stock.arrows.filter(({ top }) => top < above).entries()) {
+      near(beside[index].top, expected.top, "an arrow reaches from the old lines"); near(beside[index].top + beside[index].height, expected.bottom, "to the end of the new ones");
+    }
+    await page.run(`now.scrollDOM.scrollTop = now.lineBlockAt(now.state.doc.toString().indexOf("## DF-T1")).top - 20;`);
+    await sleep(400);
+    await screenshot("rendered-inline-tables");
+    /** Every line that did not change has both numbers beside it at one height, in the text and in tables. */
+    const levels = await page.run(`const tops = (view, selector, read) => [...view.dom.querySelectorAll(selector)].filter(element => read(element) && element.style.visibility !== "hidden" && win.getComputedStyle(element).visibility === "visible" && element.getClientRects().length > 0)
+        .map(element => [Number(read(element)), Math.round(element.getBoundingClientRect().top * 100) / 100]);
+      const before = new Map([...tops(old, ".cm-lineNumbers .cm-gutterElement", element => element.textContent), ...tops(old, ".mlrt-table-widget .mlrt-table-source-line", element => element.textContent),
+        ...tops(now, "[data-original-line]", element => element.dataset.originalLine)]);
+      const after = new Map([...tops(now, ".cm-lineNumbers .cm-gutterElement", element => element.textContent), ...tops(now, ".mlrt-table-widget .mlrt-table-source-line", element => element.textContent)]);
+      return { before: [...before], after: [...after], texts: [old, now].map(view => view.state.doc.toString().split("\\n")) };`);
+    const after = new Map(levels.after), [oldLines, newLines] = levels.texts;
+    // Lines 51 to 70 of the original are the same number further down by at most one, so the text tells the partner.
+    let compared = 0;
+    for (const [line, top] of levels.before) for (const shift of [0, 1, 2]) {
+      const text = oldLines[line - 1];
+      if (!text || newLines[line - 1 + shift] !== text || newLines.filter(other => other === text).length > 1 || !after.has(line + shift)) continue;
+      near(after.get(line + shift), top, `line ${line} of the original beside its partner`); compared++;
+    }
+    assert.ok(compared > 12, `${compared} lines level`);
   });
   await setDiff("renderSideBySide", undefined);
 

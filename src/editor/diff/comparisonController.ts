@@ -234,7 +234,10 @@ export class ComparisonController {
     const side = this.sideOf(view);
     if (!side) return;
     const metrics = `${view.contentDOM.clientWidth} ${view.defaultLineHeight} ${view.defaultCharacterWidth}`;
-    if (metrics !== side.metrics) side.measured = [];
+    if (metrics !== side.metrics) {
+      side.measured = [];
+      this.setNumbersWidth();
+    }
     side.metrics = metrics;
     side.measured = addSpan(side.measured, view.viewport);
     this.queueAlignment();
@@ -326,7 +329,8 @@ export class ComparisonController {
   private setInline(next: InlineView | null): void {
     const changed = !next !== !this.inline;
     this.inline = next;
-    this.panes.setInline(!!next, `${this.sides.original.view.state.doc.lines}`.length);
+    this.panes.setInline(!!next);
+    this.setNumbersWidth();
     if (!changed) return;
     this.actions.setInline(!!next);
     this.leveler = new TableLeveler();
@@ -338,6 +342,12 @@ export class ComparisonController {
       side.view.dispatch({ effects: setComparisonRooms.of([]) });
       side.view.requestMeasure();
     }
+  }
+
+  /** The stock editor gives a column of numbers whole pixels. */
+  private setNumbersWidth(): void {
+    const { state, defaultCharacterWidth } = this.sides.original.view;
+    this.panes.setNumbersWidth(Math.round(Math.max(3, `${state.doc.lines}`.length) * defaultCharacterWidth));
   }
 
   /** After the measuring that is under way, and still before the next paint. */

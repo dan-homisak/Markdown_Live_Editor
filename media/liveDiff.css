@@ -271,7 +271,12 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-inline .mlrt-diff-original .cm-content > :not(.mlrt-diff-shown) { visibility: hidden; }
 .mlrt-diff-inline .mlrt-diff-original .cm-content > .mlrt-diff-shown { pointer-events: auto; }
 .mlrt-diff-inline .mlrt-diff-original .mlrt-table-widget:not(.mlrt-diff-shown) .mlrt-table-source-line { visibility: visible; background: transparent; }
-.mlrt-diff-inline .mlrt-diff-original .mlrt-table-widget.mlrt-diff-taken { height: 0; overflow: hidden; }
+.mlrt-diff-inline .mlrt-diff-original .mlrt-table-widget.mlrt-diff-taken {
+  /* The table's own layout writes its height into the element. */
+  height: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden;
+}
 .mlrt-diff-inline .mlrt-diff-original .mlrt-table-widget.mlrt-diff-taken .mlrt-table-source-line { visibility: hidden; }
 
 /* What belongs to a table of the modified side, such as its menus, can reach over lines of the original. */
