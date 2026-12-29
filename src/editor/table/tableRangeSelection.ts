@@ -771,7 +771,20 @@ export function bindTableRangeSelection(
     if (finalRange) {
       clearNativeSelection(wrapper.ownerDocument);
       restoreDocumentDragRange(finalRange, finalProjection, finalDocument);
+      restoreNativeSelection();
     }
+  };
+
+  /**
+   * With no native selection in the focused editor, Chromium puts a caret at its very start on the
+   * next mouse move, and CodeMirror takes that for a click there. It still counts on the range that was
+   * just cleared, so it can write its own one only after the browser has reported that there is none.
+   */
+  const restoreNativeSelection = (): void => {
+    const page = wrapper.ownerDocument;
+    page.addEventListener("selectionchange", () => {
+      if (view.dom.isConnected && view.hasFocus && page.defaultView?.getSelection()?.rangeCount === 0) view.focus();
+    }, { once: true });
   };
 
   const onLostPointerCapture = (event: PointerEvent): void => {
