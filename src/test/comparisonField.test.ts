@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { EditorState } from "@codemirror/state";
+import { createComparisonField, setComparisonDiff, setComparisonFillers } from "../editor/diff/comparisonField";
+import { revealedSource } from "../editor/markdown/sourceReveal";
+import { documentDiff, TextReplacement } from "../shared/diffModel";
+
+function open(doc: string, side: "original" | "modified", original: string, modified: string, edits: TextReplacement[]) {
+  const { field, extension } = createComparisonField(side);
+  const state = EditorState.create({ doc, extensions: extension })
+    .update({ effects: setComparisonDiff.of({ diff: documentDiff(original, modified, edits), indicators: true }) }).state;
+  return { field, state };
+}
+type Opened = ReturnType<typeof open>;
+/** What is painted, as `class: text`. */
+function painted({ field, state }: Opened): string[] {
+  const result: string[] = [];
+  state.field(field).decorations.between(0, state.doc.length, (from, to, value) => {
+    const spec = value.spec as { class?: string; block?: boolean; widget?: { className?: string; height?: number } };
+    result.push(spec.class ? `${spec.class}: ${from === to ? state.doc.lineAt(from).text : state.sliceDoc(from, to)}`
+      : spec.block ? `filler ${spec.widget?.height} before line ${state.doc.lineAt(from).number}` : `${spec.widget?.className} at ${from}`);
+  });
+  return result;
+}
+const numbers = ({ field, state }: Opened): number[] => {
+  const lines: number[] = [];
+  state.field(field).gutter.between(0, state.doc.length, from => { lines.push(state.doc.lineAt(from).number); });
+  return lines;
+};
+
+const original = "one\ntwo words\ngone\nend\n", modified = "one\ntwo birds!\nend\n";
+const edits = [{ from: 8, to: 9, insert: "b" }, { from: 9, to: 9, insert: "i" }, { from: 9, to: 10, insert: "" },
+  { from: 13, to: 13, insert: "!" }, { from: 14, to: 19, insert: "" }];
+
+test("each side colors its own lines and characters", () => {
+  const right = open(modified, "modified", original, modified, edits);
+  assert.deepEqual(numbers(right), [2]);
+  assert.ok(painted(right).includes("mlrt-diff-line: two birds!"));
+  assert.ok(painted(right).includes("mlrt-diff-text: !"));
+  const left = open(original, "original", original, modified, edits);
+  assert.deepEqual(numbers(left), [2, 3]);
+  assert.ok(painted(left).includes("mlrt-diff-missing at 13"), "where the other side has more");
+});
+
+test("lines the other side lacks are colored as a whole, and the side without them shows nothing", () => {
+  const added: TextReplacement[] = [{ from: 2, to: 2, insert: "new **x**\n" }];
+  const right = open("a\nnew **x**\nb\n", "modified", "a\nb\n", "a\nnew **x**\nb\n", added);
+  assert.deepEqual(painted(right), ["mlrt-diff-line mlrt-diff-whole: new **x**"]);
+  assert.deepEqual(right.state.facet(revealedSource), [], "its syntax stays hidden");
+  assert.deepEqual(painted(open("a\nb\n", "original", "a\nb\n", "a\nnew **x**\nb\n", added)), []);
+});
+
+test("syntax in a changed line is offered for revealing", () => {
+  const right = open("a **b**", "modified", "a b", "a **b**", [{ from: 2, to: 2, insert: "**" }, { from: 3, to: 3, insert: "**" }]);
+  assert.deepEqual(right.state.facet(revealedSource), [{ from: 2, to: 4 }, { from: 5, to: 7 }]);
+});
+
+test("colors follow typing until the next diff", () => {
+  const right = open(modified, "modified", original, modified, edits);
+  const typed = { ...right, state: right.state.update({ changes: { from: 0, insert: "zero\n" } }).state };
+  assert.deepEqual(numbers(typed), [3]);
+  assert.ok(painted(typed).includes("mlrt-diff-text: !"));
+  const removed = { ...right, state: right.state.update({ changes: { from: 0, to: modified.length } }).state };
+  assert.equal(removed.state.doc.length, 0, "removing everything does not break the marks");
+});
+
+test("a table's source is left to the table", () => {
+  const before = "| a |\n| --- |\n| x |\n\nend", after = "| a |\n| --- |\n| y |\n\nend";
+  const right = open(after, "modified", before, after, [{ from: 16, to: 17, insert: "y" }]);
+  assert.deepEqual(painted(right), []);
+  assert.equal(right.state.field(right.field).blocks.length, 1, "the change itself is still known");
+});
+
+test("fillers stand before their line and move with it", () => {
+  const right = open(modified, "modified", original, modified, edits);
+  const filled = right.state.update({ effects: setComparisonFillers.of([{ at: 15, below: false, height: 19 }]) }).state;
+  assert.ok(painted({ ...right, state: filled }).includes("filler 19 before line 3"));
+  const typed = filled.update({ changes: { from: 0, insert: "zero\n" } }).state;
+  assert.ok(painted({ ...right, state: typed }).includes("filler 19 before line 4"));
+});
