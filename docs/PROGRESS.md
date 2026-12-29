@@ -1132,8 +1132,16 @@ text back: for a change, or for what is selected of it. The behavior is in secti
 - **Tables have rules of their own.** Applied by character like text, the changes of one selected cell
   put the text of a removed column into the cell beside it, and left an added column's empty cells.
   Now cells come over as cells, and rows and columns only as a whole.
-- **An older defect fixed:** the line with the caret lost the color of its change while text or table
-  cells were selected.
+- **Reviewed** by the `invariant-reviewer` subagent. Fixed with a failing test first: after a short turn
+  of the wheel the arrows stood beside other changes than their own; a drag between text and a table
+  brought over cells that were not shown as selected; one cell brought back could move the others of
+  its row, or join two of them; a returning column could leave a table without its dashes; cells
+  written as `||` did not count as selected; and closing a comparison closed a rendered one of the same
+  file with another original. 240,000 random tables, written in five styles, show no text in a wrong
+  column or row.
+- **Two older defects fixed.** The line with the caret lost the color of its change while text or table
+  cells were selected. And in the ordinary live editor, a selection dragged from a table into the text
+  below collapsed to the start of the text when the mouse moved on.
 - **Tried with the Claude Code extension** 2.1.346 in an isolated window, with proposals opened through
   its own channel. Its tab stays in place, and accept and reject work there after going back to it. Edits
   and arrows in the rendered tab reach the proposal. Closing the rendered tab answers nothing, and it

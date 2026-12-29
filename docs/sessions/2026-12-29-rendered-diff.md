@@ -6,7 +6,7 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
   over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Next step: finish the review's findings (checkpoint 18), run all checks again, the verification part of
+- Next step: read the results of the window checks on 2d768e6, write the verification part of
   milestone 17 in PROGRESS, then the pull request, the merge and the install; then step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
@@ -78,22 +78,13 @@ Status: open · Updated: 2026-12-29
 - Typing is slow in long documents with many lists because of
   `classifyMarkdownLists`; older than this work and proposed as a task of its own.
 
-### 10. Review findings fixed; tables need to stand out more
+### 10. and 11. Review of step 1 fixed (f881331), ready to merge
 
-- Done: f881331 fixes all eleven findings. The engine runs in a worker (`src/host/diffWorker.ts`).
 - Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
   CodeMirror keeps the old content of nested compartments on a reconfiguration.
 - Direction: changes in tables must be as clear to the eye as in the text, whatever shading the
-  table has. This holds for step 2 as well. The host check compares painted colors (OKLab).
+  table has. The section `tables:` compares painted colors (OKLab); `--colors` prints them.
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
-
-### 11. Step 1 is ready to merge
-
-- Changed after checkpoint 10: the header of a table has no shading in a comparison, instead of
-  stronger colors per theme. A change then has the same color and contrast on any cell.
-- Results are in PROGRESS, milestone 15. All 17 sections of `scripts/edh-diff-check.mjs` pass.
-- The section `tables:` measures painted colors; `--colors` prints them. Step 2 has to keep it
-  passing when characters inside a cell get a layer of their own.
 
 ### 12. Design of step 2
 
@@ -198,7 +189,8 @@ Status: open · Updated: 2026-12-29
   back, `readsAs`); returning columns without dashes; compact empty cells; a companion tab of another
   original closed. 60 seeds of 4,000 random tables show no text in a wrong column or row.
 - Left as in stock: an engine change that spans text and a new table comes over whole.
-- Found on the way, older and in the ordinary live editor too: after a drag from a cell into the text
-  below, the next mouse move collapses the selection to the start of the text. The drag ends with no
-  native selection in a focused editor, Chromium then puts a caret at its start, and CodeMirror reads
-  it. The arrow for such a selection needs this fixed (`tableRangeSelection.ts`).
+- Fixed as well (2d768e6), older and in the ordinary live editor too: a drag from a cell into the text
+  below left a focused editor without a native selection. Chromium puts a caret at its start on the next
+  mouse move, and CodeMirror reads it. CodeMirror writes its range again only after it has seen that the
+  native one is gone, so `view.focus()` comes after the `selectionchange`.
+- The unit, bundle, agent and privacy checks pass on 2d768e6; the window checks were started.

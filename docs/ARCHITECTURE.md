@@ -305,9 +305,10 @@ open in both.
   the scroll position of the other side are right before the frame is painted. Gaps come from
   lines measured on both sides only; see section 13 of the [design spec](DESIGN_SPEC.md).
 - **Bringing changes over.** `Reverts` finds the edits for a block or a selection from the two texts and
-  their diff, and `revertInTable` those inside a table compared by cell. The controller dispatches
-  them as one transaction, with the claim `tables` when they are all inside tables, and from there they
-  are an edit like any other. It does so only while the text is the one the diff was made from.
+  their diff, and `revertInTable` those inside a table compared by cell. `selectedSource` turns a
+  selection into the source that is shown as selected. Every row written is parsed again before it is
+  used. The controller dispatches the edits as one transaction, with the claim `tables` when they are
+  all inside tables, and from there they are an edit like any other. It does so only while the text is the one the diff was made from.
 - **Styles.** `media/liveDiff.css` is added to the page of a comparison only.
 
 ## Paste
