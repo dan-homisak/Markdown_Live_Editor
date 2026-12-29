@@ -1096,7 +1096,32 @@ together. The behavior is in section 13 of the [design spec](DESIGN_SPEC.md), th
 - **A test window without the focus** sent Undo to the chat input that VS Code opens at first start.
   The comparison check starts without that panel now, and emulates the focus when it has none.
 
-@@VERIFICATION@@
+- **Typing in a long table is faster everywhere.** Each cell was searched for in the whole table on
+  every key. In a table of 2,000 rows a key took 1.1 s in the ordinary live editor; it takes 0.2 s now.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24, on the final code unless stated. The screen was locked, so the test
+windows had no focus; the comparison and rendering checks emulated it.
+
+- `npm test`: exit 0, 140 of 140 and both bundle checks. `npm run test:agent`: 50 of 50.
+- `node scripts/edh-diff-check.mjs`: 21 of 21 sections in the default theme. The sections `swap`,
+  `tables`, `rows` and `wrap` also in `Default Light Modern` and `Default High Contrast`; the
+  screenshots of the tables were opened in all three.
+- The visual, structure-control, editor-state, editing-surface, find and rendering host checks exit 0;
+  `qa/edh-stock.png` and `qa/edh-live.png` opened, the ordinary live editor is unchanged. The toggle,
+  save-and-typing, wikilink and code-highlighting checks exit 0 on the commit before the faster lookup.
+- The release check passed 17 of 17 in three of four runs. The other one failed in "recovery switch
+  retains source row positions", the step that was intermittent in milestone 15.
+- Painted colors, as distance in OKLab, original and modified side: changed characters from their cell
+  0.177 and 0.170 in the dark theme, 0.112 and 0.073 in the light one; a changed word from its line
+  0.154 and 0.148, and 0.081 and 0.052.
+- `--measure`: a table of 2,000 rows with 1,000 changed is shown after 2.3 s, scrolls at 8.3 ms a frame in the
+  median and 18 ms at worst, and takes 267 ms a key in a cell, against 200 ms in the live editor alone.
+  The long documents of milestone 15 measure as they did.
+
+Not exercised: Windows and Linux; a window with the real focus on the final code; a screen reader;
+input methods.
 
 ## Known gaps and findings
 

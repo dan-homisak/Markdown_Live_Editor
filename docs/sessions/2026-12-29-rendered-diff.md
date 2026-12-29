@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
   by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
-- Next step: fix the review findings of step 2 (checkpoint 15), then the older host checks, the
-  documents and the pull request. Step 1 is merged (4d499c9)
+- Next step: open the pull request of step 2 once the host checks pass on the final code, merge,
+  install, then step 3 on a new branch. Step 1 is merged (4d499c9)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.257, with step 1
@@ -186,9 +186,13 @@ Status: open · Updated: 2026-12-29
   window has none. 20 of 20 sections pass so, behind a locked screen. No product failure.
 - The caret's guard scrolls as well, so a changed row is centered after the guard has run.
 
-### 15. Review of step 2
+### 15. Review of step 2, fixed
 
-- The `invariant-reviewer` found no way to harm a document. To fix, tests first: table matching has no time
-  limit; an exception in it loses the engine's answer; the fallback can return blocks that were widened;
-  gaps stay when a table loses its partner; two rows that trade heights count as level. Smaller: a click
-  on a hatched row acts on the row beside it, and one list per number of rows is never dropped.
+- Done: 9fead9d fixes all five findings and three of the notes, each with a test that failed first; what they
+  were is in PROGRESS, milestone 16. Kept: the frame of selected cells runs across hatched rows.
+- Decided (agent): a pair of tables there is no time for is compared as text, and the others still
+  by cell. Rows are aligned freely up to a million cells, columns up to 50 by 50.
+- Learned: 1.1 s a key in a table of 2,000 rows was the ordinary editor's: each cell was searched for in
+  the whole table. Fixed by searching its row; 0.2 s now, 0.27 s in a comparison.
+- Learned: the rendering check failed behind a locked screen on `main` as well. Its page has no focus there,
+  and source at the caret needs it. It emulates the focus now, as the comparison check does.
