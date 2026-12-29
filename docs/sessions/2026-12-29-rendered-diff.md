@@ -6,7 +6,7 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
   over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Next step: read the results of the window checks on 2d768e6, write the verification part of
+- Next step: read the results of the window checks on the final code, write the verification part of
   milestone 17 in PROGRESS, then the pull request, the merge and the install; then step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
@@ -189,8 +189,9 @@ Status: open · Updated: 2026-12-29
   back, `readsAs`); returning columns without dashes; compact empty cells; a companion tab of another
   original closed. 60 seeds of 4,000 random tables show no text in a wrong column or row.
 - Left as in stock: an engine change that spans text and a new table comes over whole.
-- Fixed as well (2d768e6), older and in the ordinary live editor too: a drag from a cell into the text
-  below left a focused editor without a native selection. Chromium puts a caret at its start on the next
-  mouse move, and CodeMirror reads it. CodeMirror writes its range again only after it has seen that the
-  native one is gone, so `view.focus()` comes after the `selectionchange`.
-- The unit, bundle, agent and privacy checks pass on 2d768e6; the window checks were started.
+- Fixed as well, older and in the ordinary live editor too: a drag from a cell into the text below leaves a
+  focused editor without a native selection, as `edh-visual-check.mjs` demands. Chromium puts a caret at
+  its start on the next mouse move, and CodeMirror reads it. That caret is now dropped before anyone hears
+  of it (`keepNativeSelectionEmpty`). Rejected: writing the range back, which that check refuses.
+- All window checks passed on 2d768e6 but the visual one, for that reason. On the final code the visual,
+  editor-state and `bring:` checks pass; the others run again, results in the scratch folder only.
