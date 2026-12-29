@@ -16,6 +16,7 @@ import {
   TableNavigationModifierKey,
 } from "../shared/tableKeyboardNavigation";
 import { createEditorGeometrySync } from "./editorGeometrySync";
+import { createEditorScopeRegistration } from "./editorScope";
 import { createEditorTheme } from "./editorTheme";
 import {
   createMarkdownRenderingExtensions,
@@ -97,6 +98,7 @@ export function createLiveEditorExtensions(
     lineNumbers(),
     createEditorGeometrySync(tableHeightEstimateMetrics),
     createTableCellFocusClassSync(),
+    createEditorScopeRegistration(),
     createTableNavigationKeyTracker(),
     createTableSourceChangeFilter(),
     createTableSourceSelectionGuard({

@@ -1,0 +1,223 @@
+/* A comparison: two editors side by side. The colors, stripes and marks are those of the stock
+ * diff editor, taken from the same theme colors with the same fallbacks. */
+.mlrt-diff {
+  --mlrt-diff-inserted-text: var(--vscode-diffEditor-insertedTextBackground, transparent);
+  --mlrt-diff-removed-text: var(--vscode-diffEditor-removedTextBackground, transparent);
+  --mlrt-diff-inserted-line: var(--vscode-diffEditor-insertedLineBackground, var(--mlrt-diff-inserted-text));
+  --mlrt-diff-removed-line: var(--vscode-diffEditor-removedLineBackground, var(--mlrt-diff-removed-text));
+  /* The stock diff editor has no folding controls: 14 px beside the numbers hold the signs. At the
+   * right it keeps room for its scrollbar and the caret. */
+  --mlrt-editor-gutter-right-padding: 14px;
+  --mlrt-editor-right-padding: 16px;
+  position: relative;
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+}
+
+.mlrt-diff-actions { flex: 0 0 35px; }
+
+.mlrt-diff-pane {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+
+.mlrt-diff-pane-original {
+  flex: 0 0 var(--mlrt-diff-original-width, calc((100% - 30px) / 2 - 35px));
+  box-shadow: 6px 0 5px -5px var(--vscode-scrollbar-shadow, transparent);
+}
+
+.mlrt-diff-pane-modified {
+  box-sizing: border-box;
+  border-left: 1px solid var(--vscode-surface-border, var(--vscode-diffEditor-border, transparent));
+  box-shadow: -6px 0 5px -5px var(--vscode-scrollbar-shadow, transparent);
+}
+
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-original {
+  box-sizing: border-box;
+  border-right: 1px solid var(--vscode-diffEditor-border, transparent);
+}
+
+.mlrt-diff-pane > .mlrt-overlay-host { position: absolute; }
+
+.mlrt-diff-sash {
+  position: absolute;
+  z-index: 35;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--mlrt-diff-original-width, calc((100% - 30px) / 2 - 35px)) + 33px);
+  width: 4px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.mlrt-diff-sash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  transition: background-color 0.1s ease-out;
+}
+
+.mlrt-diff-sash:hover::before,
+.mlrt-diff-sash-active::before {
+  background: var(--vscode-sash-hoverBorder, transparent);
+}
+
+.mlrt-diff-sash:hover::before { transition-delay: 0.3s; }
+
+/* Lines */
+.mlrt-diff-modified { --mlrt-diff-line: var(--mlrt-diff-inserted-line); --mlrt-diff-text: var(--mlrt-diff-inserted-text); --mlrt-diff-border: var(--vscode-diffEditor-insertedTextBorder, transparent); }
+.mlrt-diff-original { --mlrt-diff-line: var(--mlrt-diff-removed-line); --mlrt-diff-text: var(--mlrt-diff-removed-text); --mlrt-diff-border: var(--vscode-diffEditor-removedTextBorder, transparent); }
+
+/* The shadows carry the color on through the room beside the text, without any effect on layout. */
+.cm-line.mlrt-diff-line {
+  --mlrt-diff-over: transparent;
+  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
+  box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
+}
+.cm-line.mlrt-diff-whole { --mlrt-diff-over: var(--mlrt-diff-text); }
+
+/* Code and quotes paint their own fill on a layer below the selection, so the change is painted there, over it. */
+.mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line:is(.mlrt-markdown-block-code, .mlrt-markdown-block-quote)::before {
+  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
+  background-size: auto;
+  box-shadow: inset var(--mlrt-markdown-block-guide-width, 0px) 0 var(--mlrt-markdown-block-accent, transparent), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
+}
+.mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line.mlrt-markdown-block-quote::before {
+  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)), repeating-linear-gradient(to right, var(--mlrt-markdown-block-accent) 0 1px, transparent 1px 16px);
+  background-size: auto, auto, calc((var(--mlrt-quote-depth, 1) - 1) * 16px + 1px) 100%;
+}
+.mlrt-diff-text { background-color: var(--mlrt-diff-text); }
+
+/* A place where only the other side has text */
+.mlrt-diff-missing {
+  display: inline-block;
+  position: relative;
+  width: 0;
+  height: 1em;
+  vertical-align: text-bottom;
+}
+
+.mlrt-diff-missing::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--mlrt-diff-text);
+}
+
+.mlrt-diff-original .mlrt-diff-missing::before { left: -1px; }
+
+/* A changed line break: the rest of the row */
+.mlrt-diff-line-break {
+  position: absolute;
+  height: var(--mlrt-editor-line-height, 1.5em);
+  width: 100vw;
+  background: var(--mlrt-diff-text);
+  pointer-events: none;
+}
+
+/* Gutter */
+.cm-gutterElement.mlrt-diff-number {
+  position: relative;
+  background-color: var(--vscode-diffEditorGutter-insertedLineBackground, transparent);
+}
+
+.mlrt-diff-original .cm-gutterElement.mlrt-diff-number {
+  background-color: var(--vscode-diffEditorGutter-removedLineBackground, transparent);
+}
+
+/* A table draws its own line numbers. They stay opaque, because the table scrolls below them. */
+.mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-source-line {
+  background-image: linear-gradient(var(--vscode-diffEditorGutter-insertedLineBackground, transparent) 0 100%);
+}
+
+.mlrt-diff-original .mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-source-line {
+  background-image: linear-gradient(var(--vscode-diffEditorGutter-removedLineBackground, transparent) 0 100%);
+}
+
+/* One sign for every row of a wrapped line: 1 px strokes in tiles as high as a row. */
+:is(.cm-gutterElement.mlrt-diff-signed, .mlrt-diff-signed-row > .mlrt-table-source-line)::after {
+  --mlrt-diff-stroke: linear-gradient(transparent calc(50% - 0.5px), currentColor calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  --mlrt-diff-upright: linear-gradient(transparent calc(50% - 4px), currentColor calc(50% - 4px) calc(50% + 4px), transparent calc(50% + 4px));
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 3px;
+  width: 11px;
+  color: var(--vscode-editor-foreground);
+  opacity: 0.7;
+  background: var(--mlrt-diff-stroke) center top / 8px var(--mlrt-editor-line-height, 1.5em) repeat-y,
+    var(--mlrt-diff-upright) center top / 1px var(--mlrt-editor-line-height, 1.5em) repeat-y;
+}
+
+.mlrt-diff-original :is(.cm-gutterElement.mlrt-diff-signed, .mlrt-diff-signed-row > .mlrt-table-source-line)::after {
+  background: var(--mlrt-diff-stroke) center top / 8px var(--mlrt-editor-line-height, 1.5em) repeat-y;
+}
+
+/* Where the other side has more lines */
+.mlrt-diff-filler {
+  background-image: linear-gradient(-45deg, var(--vscode-diffEditor-diagonalFill, transparent) 12.5%, #0000 12.5% 50%,
+    var(--vscode-diffEditor-diagonalFill, transparent) 50% 62.5%, #0000 62.5%);
+  background-size: 8px 8px;
+  width: calc(100% + var(--mlrt-editor-right-padding));
+  user-select: none;
+}
+
+/* Rendered tables: the row, and stronger the cells that differ. The header has no shading of its own
+ * here. Beside it, or on it, a change would be paler than the same change in the text. */
+:where(.mlrt-diff) .mlrt-table th.mlrt-table-cell { background: transparent; }
+.mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-cell { background-image: linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)); }
+.mlrt-table-widget tr.mlrt-diff-whole > .mlrt-table-cell,
+.mlrt-table-widget tr.mlrt-diff-line > .mlrt-diff-cell {
+  background-image: linear-gradient(var(--mlrt-diff-text), var(--mlrt-diff-text)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
+}
+
+/* The whole document at a glance */
+.mlrt-diff-overview {
+  position: relative;
+  flex: 0 0 30px;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.mlrt-diff-marks { position: absolute; top: 0; bottom: 0; width: 15px; }
+.mlrt-diff-marks > div { position: absolute; left: 0; right: 0; }
+.mlrt-diff-marks-original { left: 0; }
+.mlrt-diff-marks-modified { right: 0; }
+.mlrt-diff-marks-original > div { background: var(--vscode-diffEditorOverview-removedForeground, rgb(from var(--vscode-diffEditor-removedTextBackground, rgb(255 0 0 / 20%)) r g b / calc(alpha * 2))); }
+.mlrt-diff-marks-modified > div { background: var(--vscode-diffEditorOverview-insertedForeground, rgb(from var(--vscode-diffEditor-insertedTextBackground, rgb(155 185 85 / 20%)) r g b / calc(alpha * 2))); }
+
+.mlrt-diff-viewport { position: absolute; left: 0; right: 0; background: var(--vscode-scrollbarSlider-background, #79797966); }
+.mlrt-diff-viewport:hover { background: var(--vscode-scrollbarSlider-hoverBackground, #646464b3); }
+.mlrt-diff-overview-active .mlrt-diff-viewport { background: var(--vscode-scrollbarSlider-activeBackground, #bfbfbf66); }
+
+/* Where the cells that differ are known, only they are framed: a frame around each cell would hide which. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.mlrt-diff-text, .mlrt-diff-line-break, .mlrt-diff-cell, .mlrt-diff-line:not(:has(.mlrt-diff-cell)) > .mlrt-table-cell) {
+  outline: 1px dashed var(--mlrt-diff-border);
+  outline-offset: -1px;
+}
+
+/* The frame of a line reaches the edge of the pane, where an outline of the line would end at its text. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line { position: relative; }
+
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line:not(.mlrt-markdown-rule-row, .mlrt-markdown-block-frontmatter.mlrt-markdown-block-start)::after {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--mlrt-editor-right-padding)) 0 0;
+  border: 1px dashed var(--mlrt-diff-border);
+  pointer-events: none;
+}
+
+/* These lines draw something of their own there. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line:is(.mlrt-markdown-rule-row, .mlrt-markdown-block-frontmatter.mlrt-markdown-block-start) {
+  outline: 1px dashed var(--mlrt-diff-border);
+  outline-offset: -1px;
+}

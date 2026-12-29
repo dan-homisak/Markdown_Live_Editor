@@ -18,6 +18,7 @@ import {
   affectsCellHighlights,
   CellRing,
   cellHighlightRegistry,
+  setCellHighlight,
   cellRingsVisible,
   collectCellRings,
   syncCellRings,
@@ -215,7 +216,7 @@ const occurrencePlugin = ViewPlugin.fromClass(
       this.destroyed = true;
       this.mutationObserver?.disconnect();
       this.view.dom.ownerDocument.removeEventListener("selectionchange", this.onSelectionChange);
-      cellHighlightRegistry(this.view)?.delete(CELL_HIGHLIGHT_NAME);
+      setCellHighlight(this.view, CELL_HIGHLIGHT_NAME, []);
       syncCellRings(this.view, new Map(), RING_LAYER_CLASS, RING_CLASS);
     }
 
@@ -296,13 +297,10 @@ const occurrencePlugin = ViewPlugin.fromClass(
 
     private paintCellHighlights(): void {
       this.paintPending = false;
-      const registry = cellHighlightRegistry(this.view);
-      const win = this.view.dom.ownerDocument.defaultView as (Window & { Highlight?: new (...ranges: Range[]) => object }) | null;
-      const HighlightCtor = win?.Highlight;
       const rings = new Map<HTMLElement, CellRing[]>();
       const query = this.query;
-      if (!registry || !HighlightCtor || !query) {
-        registry?.delete(CELL_HIGHLIGHT_NAME);
+      if (!query || !cellHighlightRegistry(this.view)) {
+        setCellHighlight(this.view, CELL_HIGHLIGHT_NAME, []);
         syncCellRings(this.view, rings, RING_LAYER_CLASS, RING_CLASS);
         return;
       }
@@ -323,11 +321,7 @@ const occurrencePlugin = ViewPlugin.fromClass(
           }
         }
       }
-      if (ranges.length === 0) {
-        registry.delete(CELL_HIGHLIGHT_NAME);
-      } else {
-        registry.set(CELL_HIGHLIGHT_NAME, new HighlightCtor(...ranges));
-      }
+      setCellHighlight(this.view, CELL_HIGHLIGHT_NAME, ranges);
       syncCellRings(this.view, rings, RING_LAYER_CLASS, RING_CLASS);
     }
   },

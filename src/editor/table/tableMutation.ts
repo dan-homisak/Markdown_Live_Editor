@@ -1,4 +1,5 @@
 import { EditorSelection } from "@codemirror/state";
+import { focusedElementIn } from "../editorScope";
 import { EditorView } from "@codemirror/view";
 import { ParsedTable, positionBeforeTable, TableCellSourceEdit } from "../../shared/tableModel";
 import { tableStructureUndoFocusAnnotation } from "../tableEditAnnotations";
@@ -24,7 +25,7 @@ export function applyTableMutation(
 ): boolean {
   const scroller = view.scrollDOM;
   const top = scroller.scrollTop, left = scroller.scrollLeft;
-  const cell = findCell(view.dom.ownerDocument.activeElement);
+  const cell = findCell(focusedElementIn(view));
   const focus = cell ? { tableFrom: Number(cell.dataset.tableFrom), rowKind: cell.dataset.rowKind ?? "body",
     rowIndex: Number(cell.dataset.rowIndex), column: Number(cell.dataset.column),
     from: Number(cell.dataset.sourceFrom), to: Number(cell.dataset.sourceTo), restoreCaretOffset: getCellCaretOffset(cell) } : null;

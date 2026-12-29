@@ -31,16 +31,29 @@ export function cellHighlightRegistry(view: EditorView): CellHighlightRegistry |
   return (css?.highlights as CellHighlightRegistry | undefined) ?? null;
 }
 
-/** Registers `ranges` under `name`, or removes the name when there are none. */
+/**
+ * A highlight name belongs to the whole page, while a comparison shows two editors on it. Each
+ * editor's ranges are kept apart here and painted together, so neither replaces the other's.
+ */
+const rangesByEditor = new WeakMap<CellHighlightRegistry, Map<string, Map<EditorView, readonly Range[]>>>();
+
+/** Registers this editor's `ranges` under `name`, or withdraws them when there are none. */
 export function setCellHighlight(view: EditorView, name: string, ranges: readonly Range[], priority = 0): void {
   const registry = cellHighlightRegistry(view);
   if (!registry) return;
+  const names = rangesByEditor.get(registry) ?? new Map<string, Map<EditorView, readonly Range[]>>();
+  rangesByEditor.set(registry, names);
+  const editors = names.get(name) ?? new Map<EditorView, readonly Range[]>();
+  names.set(name, editors);
+  if (ranges.length > 0) editors.set(view, ranges);
+  else editors.delete(view);
+  const painted = Array.from(editors.values()).flat();
   const win = view.dom.ownerDocument.defaultView as (Window & { Highlight?: new (...ranges: Range[]) => { priority: number } }) | null;
-  if (ranges.length === 0 || !win?.Highlight) {
+  if (painted.length === 0 || !win?.Highlight) {
     registry.delete(name);
     return;
   }
-  const highlight = new win.Highlight(...ranges);
+  const highlight = new win.Highlight(...painted);
   highlight.priority = priority;
   registry.set(name, highlight);
 }

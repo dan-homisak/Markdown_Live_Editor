@@ -28,29 +28,43 @@ function eventHub() {
 
 const queries = [];
 const errors = [];
+const warnings = [];
 const workspaceChanges = eventHub();
 const configChanges = eventHub();
-let provider;
+const closings = eventHub();
+let provider, comparisonProvider;
 let applied = 0;
 const executed = [];
 // `files.*` settings, and the patterns `languages.match` accepts.
 let filesSettings = {};
 let matching = new Set();
+// What VS Code knows about the file system: undefined when a document has none.
+let writable = true;
+// The documents a comparison can read its original from, and what the workspace remembers.
+const originals = new Map(), stored = new Map();
+// Two were open when VS Code last ran. The tab of one was closed.
+const remembered = name => ({ original: `test:///${name}-before.md`, modified: `test:///${name}.md`, title: name });
+stored.set("comparisons", [remembered("closed"), remembered("open")]);
+class TabInputCustom { constructor(uri, viewType) { this.uri = uri; this.viewType = viewType; } }
 const vscode = {
   Disposable,
+  TabInputCustom,
   FilePermission: { Readonly: 1 },
   EndOfLine: { LF: 1, CRLF: 2 },
-  Uri: { joinPath(base, ...parts) { return { fsPath: path.join(base.fsPath, ...parts) }; } },
+  Uri: { parse(value) { return { toString: () => value }; }, joinPath(base, ...parts) { return { fsPath: path.join(base.fsPath, ...parts) }; } },
   Position: class { constructor(line, character) { this.line = line; this.character = character; } },
   Range: class { constructor(start, end) { this.start = start; this.end = end; } },
   WorkspaceEdit: class { replace() {} },
   window: {
     onDidChangeActiveColorTheme() { return new Disposable(); },
     createOutputChannel() { return { dispose() {}, appendLine() {}, show() {} }; },
-    registerCustomEditorProvider(_id, value) { provider = value; return new Disposable(); },
-    showWarningMessage() {},
+    registerCustomEditorProvider(id, value) {
+      if (id === "markdownLiveRenderTables.liveEditor") provider = value; else comparisonProvider = value;
+      return new Disposable();
+    },
+    showWarningMessage(message) { warnings.push(message); },
     showErrorMessage(message) { errors.push(message); },
-    tabGroups: { activeTabGroup: {} },
+    tabGroups: { activeTabGroup: {}, all: [{ tabs: [{ input: new TabInputCustom({ toString: () => "test:///open.md" }, "Markdown Diff Editor") }, { input: undefined }] }] },
   },
   commands: {
     registerCommand() { return new Disposable(); },
@@ -61,13 +75,15 @@ const vscode = {
   extensions: { onDidChange() { return new Disposable(); } },
   workspace: {
     fs: {
-      isWritableFileSystem() { return true; },
+      isWritableFileSystem() { return writable; },
       stat() { return new Promise(resolve => queries.push({ resolve })); },
     },
     getConfiguration(section) { return { get(key, fallback) { return section === "files" && key in filesSettings ? filesSettings[key] : fallback; } }; },
     getWorkspaceFolder() { return { name: "notes" }; },
     onDidChangeTextDocument: workspaceChanges.event,
+    onDidCloseTextDocument: closings.event,
     onDidChangeConfiguration: configChanges.event,
+    openTextDocument(uri) { return originals.has(uri.toString()) ? Promise.resolve(originals.get(uri.toString())) : Promise.reject(new Error("gone")); },
     applyEdit() { applied++; return Promise.resolve(true); },
   },
 };
@@ -85,9 +101,11 @@ vm.runInNewContext(await readFile(entry, "utf8"), {
   },
   console, Buffer, process, TextEncoder, TextDecoder, setTimeout, clearTimeout,
 }, { filename: entry });
-const context = { extensionUri: { fsPath: projectRoot }, subscriptions: [] };
+const context = { extensionUri: { fsPath: projectRoot }, subscriptions: [], asAbsolutePath: name => path.join(projectRoot, name),
+  workspaceState: { get: key => stored.get(key), update(key, value) { stored.set(key, value); return Promise.resolve(); } } };
 hostModule.exports.activate(context);
-assert.ok(provider, "activation registered the actual custom-editor provider");
+assert.ok(provider && comparisonProvider, "activation registered the actual custom-editor providers");
+assert.deepEqual(stored.get("comparisons").map(entry => entry.title), ["open"], "closed comparisons are forgotten when VS Code starts again");
 
 let fixtureId = 0;
 function fixture() {
@@ -191,9 +209,11 @@ racePanel.closed.fire();
 
 // What the stock editor would refuse to edit, the host refuses as well: an edit
 // that was on its way when the document became read-only, and Undo.
-async function refusal({ settings = {}, matches = [], permissions = 0 }) {
+async function refusal({ settings = {}, matches = [], permissions = 0, scheme = "test", fileSystem = "writable" }) {
+  writable = fileSystem === "writable" ? true : undefined;
   filesSettings = settings; matching = new Set(matches);
   const document = fixture(), target = panel();
+  document.uri.scheme = scheme;
   const opening = provider.resolveCustomTextEditor(document.document, target);
   queries.shift()?.resolve({ permissions });
   await opening;
@@ -204,13 +224,14 @@ async function refusal({ settings = {}, matches = [], permissions = 0 }) {
   const rejected = target.messages.at(-1)?.source === "webviewReject", edited = applied > appliedBefore;
   target.closed.fire();
   const undoTarget = panel(), undoDocument = fixture();
+  undoDocument.uri.scheme = scheme;
   const reopening = provider.resolveCustomTextEditor(undoDocument.document, undoTarget);
   queries.shift()?.resolve({ permissions });
   await reopening;
   undoTarget.received.fire({ type: "editorCommand", command: "undo", beforeText: "- [ ] task", baseRevision: 0 });
   await flushMicrotasks();
   undoTarget.closed.fire();
-  queries.length = 0; filesSettings = {}; matching = new Set();
+  queries.length = 0; filesSettings = {}; matching = new Set(); writable = true;
   return { rejected, edited, undone: executed.includes("undo") };
 }
 const refused = { rejected: true, edited: false, undone: false }, accepted = { edited: true, undone: true };
@@ -218,8 +239,10 @@ const include = { readonlyInclude: { "fixed/**": true, "off/**": false } };
 assert.deepEqual(await refusal({ permissions: 1 }), refused, "a file the file system calls read-only");
 assert.deepEqual(await refusal({ settings: include, matches: ["fixed/**"] }), refused, "a configured pattern");
 assert.deepEqual(await refusal({ settings: include, matches: ["notes/fixed/**"] }), refused, "a pattern relative to the workspace folder");
+assert.deepEqual(await refusal({ scheme: "proposal", fileSystem: "none" }), refused, "a document that an extension only provides the text of");
 for (const [name, options] of Object.entries({
   "an ordinary file": {},
+  "a new file that was never saved": { scheme: "untitled", fileSystem: "none" },
   "a pattern that does not match": { settings: include },
   "a pattern that is switched off": { settings: include, matches: ["off/**"] },
   "an excluded file": { settings: { ...include, readonlyExclude: { "fixed/a.md": true } }, matches: ["fixed/**", "fixed/a.md"] },
@@ -294,8 +317,82 @@ assert.equal(savedPanel.messages.at(-1).source, "host");
 savedPanel.closed.fire();
 assert.equal(queries.length, 0);
 
+// A comparison edits its modified side through the same claims, queue and acknowledgements.
+async function openComparison(original) {
+  const compared = fixture(), target = panel();
+  let disposedByHost = false;
+  target.dispose = () => { disposedByHost = true; target.closed.fire(); };
+  if (original) await provider.rememberComparison({ original, modified: compared.uri.toString(), title: "before ↔ after" });
+  executed.length = 0; warnings.length = 0;
+  const opening = comparisonProvider.resolveCustomTextEditor(compared.document, target);
+  await flushMicrotasks();
+  queries.shift()?.resolve({ permissions: 0 });
+  await opening;
+  return { compared, target, disposedByHost: () => disposedByHost };
+}
+originals.set("test:///before.md", { uri: { toString: () => "test:///before.md" }, getText: () => "- [ ] older task" });
+const listenersBefore = [workspaceChanges.size, configChanges.size];
+{
+  const { compared, target } = await openComparison("test:///before.md");
+  assert.equal(target.title, "before ↔ after");
+  assert.equal(target.htmlWrites, 1);
+  assert.deepEqual(warnings, []);
+  assert.equal(provider.getViewColumn(compared.uri), undefined, "a comparison is not the live editor of its file");
+  const appliedBefore = applied;
+  target.received.fire({ type: "change", changeId: 1, beforeText: "another text", text: "another texts",
+    changes: [{ from: 12, to: 12, text: "s" }], baseRevision: 0 });
+  await flushMicrotasks();
+  assert.equal(applied, appliedBefore, "an edit made on another text is refused");
+  assert.equal(target.messages.at(-1).source, "webviewReject");
+  target.received.fire({ type: "change", changeId: 2, beforeText: "- [ ] task", text: "- [ ] tasks",
+    changes: [{ from: 10, to: 10, text: "s" }], baseRevision: target.messages.at(-1).revision });
+  await flushMicrotasks();
+  assert.equal(applied, appliedBefore + 1, "a valid one is applied");
+  target.closed.fire();
+}
+// The changes are looked for in a worker thread, so an answer takes a moment.
+async function answered(target, count) {
+  for (let turn = 0; turn < 400 && originalsSent(target).length < count; turn++) await new Promise(resolve => setTimeout(resolve, 10));
+}
+const originalsSent = target => target.messages.filter(message => message.type === "comparison" && message.originalText !== undefined).map(message => message.originalText);
+{
+  // VS Code lets go of a document that no editor shows. The next version of it is another object.
+  const first = { uri: { toString: () => "test:///before.md" }, getText: () => "- [ ] older task" };
+  originals.set("test:///before.md", first);
+  const { compared, target } = await openComparison("test:///before.md");
+  const reopened = { uri: first.uri, getText: () => "- [ ] committed task" };
+  originals.set("test:///before.md", reopened);
+  closings.fire(first);
+  await answered(target, 1);
+  assert.deepEqual(originalsSent(target), ["- [ ] committed task"], "a released original is read again");
+  reopened.getText = () => "- [ ] next task";
+  workspaceChanges.fire({ document: reopened, contentChanges: [{ text: "x" }] });
+  await answered(target, 2);
+  assert.equal(originalsSent(target).at(-1), "- [ ] next task", "and followed from then on");
+
+  await provider.openComparison({ original: "test:///gone.md", modified: compared.uri.toString(), title: "gone" }, {});
+  await answered(target, 3);
+  assert.equal(warnings.length, 1, "another original that cannot be read is said");
+  assert.equal(originalsSent(target).at(-1), "", "and the former one is not shown in its place");
+  target.closed.fire();
+}
+{
+  const { target } = await openComparison("test:///gone.md");
+  assert.equal(warnings.length, 1, "a missing original is said");
+  assert.equal(target.htmlWrites, 1, "and the modified side still opens");
+  target.closed.fire();
+}
+{
+  const { disposedByHost } = await openComparison(null);
+  assert.ok(disposedByHost(), "without a remembered original there is no comparison");
+  assert.deepEqual(executed, ["vscode.openWith"], "and the file itself opens");
+}
+assert.equal(closings.size, 0);
+assert.deepEqual([workspaceChanges.size, configChanges.size], listenersBefore, "a closed comparison leaves no listener");
+queries.length = 0;
+
 Disposable.from(...context.subscriptions).dispose();
 assert.equal(workspaceChanges.size, 0, "all document listeners are disposed");
 assert.equal(configChanges.size, 0, "all configuration listeners are disposed");
 assert.deepEqual(errors, []);
-console.log("Markdown host lifecycle checks passed: disposal, panel identity, permission ordering, task query isolation, viewport handoff after pending edits, and no document snapshot for a save.");
+console.log("Markdown host lifecycle checks passed: disposal, panel identity, permission ordering, task query isolation, viewport handoff after pending edits, no document snapshot for a save, and comparisons.");

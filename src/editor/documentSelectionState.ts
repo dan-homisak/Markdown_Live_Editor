@@ -1,5 +1,6 @@
 import { Annotation } from "@codemirror/state";
 import { CellRectangle } from "../shared/clipboardModel";
+import { EditorScope } from "./editorScope";
 
 /** A rectangular table fragment participating in a mixed prose/table drag. */
 export interface DocumentTableSelectionRegion extends CellRectangle {
@@ -27,7 +28,7 @@ export interface TableCellCoordinate {
   column: number;
 }
 
-const projections = new WeakMap<Document, DocumentSelectionProjection>();
+const projections = new WeakMap<EditorScope, DocumentSelectionProjection>();
 
 /**
  * Marks a CodeMirror selection transaction as the linear half of an active
@@ -38,10 +39,10 @@ export const documentSelectionProjectionTransaction =
   Annotation.define<boolean>();
 
 export function setDocumentSelectionProjection(
-  doc: Document,
+  scope: EditorScope,
   projection: DocumentSelectionProjection,
 ): void {
-  projections.set(doc, {
+  projections.set(scope, {
     anchor: projection.anchor,
     head: projection.head,
     tableRegions: projection.tableRegions.map(normalizeRegion),
@@ -49,10 +50,10 @@ export function setDocumentSelectionProjection(
 }
 
 export function getDocumentSelectionProjection(
-  doc: Document,
+  scope: EditorScope,
   selection?: { anchor: number; head: number },
 ): DocumentSelectionProjection | null {
-  const projection = projections.get(doc) ?? null;
+  const projection = projections.get(scope) ?? null;
   if (
     projection &&
     selection &&
@@ -62,7 +63,7 @@ export function getDocumentSelectionProjection(
     // restore after pointer-up explicitly set it again before dispatching
     // their annotated transaction, so retaining mismatched geometry can only
     // resurrect a stale selection later.
-    projections.delete(doc);
+    projections.delete(scope);
     return null;
   }
   return projection
@@ -74,8 +75,8 @@ export function getDocumentSelectionProjection(
     : null;
 }
 
-export function clearDocumentSelectionProjection(doc: Document): void {
-  projections.delete(doc);
+export function clearDocumentSelectionProjection(scope: EditorScope): void {
+  projections.delete(scope);
 }
 
 /**

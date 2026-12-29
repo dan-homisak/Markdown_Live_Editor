@@ -1,4 +1,5 @@
 import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
+import { focusedElementIn } from "../editorScope";
 import { Compartment, Extension, Facet } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { getParsedTables } from "../../shared/tableModel";
@@ -39,11 +40,11 @@ export function isMarkdownLinkModifier(
 
 function safeSelection(view: EditorView): boolean {
   const selection = view.state.selection;
-  const projection = getDocumentSelectionProjection(view.dom.ownerDocument, selection.main);
+  const projection = getDocumentSelectionProjection(view.dom, selection.main);
   return selection.ranges.length === 1 && selection.main.empty &&
     (!projection || projection.anchor === projection.head) &&
     view.plugin(linkPlugin)?.sourceOwnsContext !== false &&
-    !view.dom.ownerDocument.activeElement?.closest(".mlrt-table-cell, .mlrt-markdown-task-control");
+    !focusedElementIn(view)?.closest(".mlrt-table-cell, .mlrt-markdown-task-control");
 }
 
 function available(view: EditorView): boolean {
@@ -91,7 +92,7 @@ class LinkInteraction {
   }
 
   private recordEditingOwner(target: EventTarget | null): void {
-    if (!(target instanceof Element)) return;
+    if (!(target instanceof Element) || !this.view.dom.contains(target)) return;
     if (target.closest(".mlrt-table-widget, .mlrt-markdown-task-control")) this.sourceOwnsContext = false;
     else if (this.view.contentDOM.contains(target)) this.sourceOwnsContext = true;
     else return;

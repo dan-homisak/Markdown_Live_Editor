@@ -422,7 +422,8 @@ function isTableCellFocused(
   const activeElement = view.dom.ownerDocument.activeElement;
   return (
     activeElement instanceof HTMLElement &&
-    (Boolean(activeElement.closest(`${tableCellSelector}, .mlrt-table-widget`)) ||
+    // A page can hold two editors, and only this one's cells say anything about its caret.
+    ((view.dom.contains(activeElement) && Boolean(activeElement.closest(`${tableCellSelector}, .mlrt-table-widget`))) ||
       Boolean(activeElement.closest(".mlrt-clipboard-menu") && view.dom.querySelector(".mlrt-table-selection-mode")))
   );
 }

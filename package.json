@@ -45,45 +45,59 @@
         "command": "markdownLiveRenderTables.toggleTaskCheckbox",
         "title": "Toggle Task Checkbox at Caret",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && config.markdownLiveRenderTables.markdownRendering.enabled"
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
         "command": "markdownLiveRenderTables.openMarkdownLinkAtCaret",
         "title": "Open Markdown Link at Caret",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && config.markdownLiveRenderTables.markdownRendering.enabled"
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
         "command": "markdownLiveRenderTables.focusTaskCheckbox",
         "title": "Focus Task Checkbox at Caret",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && config.markdownLiveRenderTables.markdownRendering.enabled"
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
         "command": "markdownLiveRenderTables.find",
         "title": "Find",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor"
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/"
       },
       {
         "command": "markdownLiveRenderTables.replace",
         "title": "Replace",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor"
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/"
       },
       {
         "command": "markdownLiveRenderTables.undo",
         "title": "Undo",
         "category": "Markdown Live Editor",
         "icon": "$(arrow-left)",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && markdownLiveRenderTables.canUndo"
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && markdownLiveRenderTables.canUndo"
       },
       {
         "command": "markdownLiveRenderTables.redo",
         "title": "Redo",
         "category": "Markdown Live Editor",
         "icon": "$(arrow-right)",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && markdownLiveRenderTables.canRedo"
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && markdownLiveRenderTables.canRedo"
+      },
+      {
+        "command": "markdownLiveRenderTables.previousChange",
+        "title": "Previous Change",
+        "category": "Markdown Live Editor",
+        "icon": "$(arrow-up)",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.nextChange",
+        "title": "Next Change",
+        "category": "Markdown Live Editor",
+        "icon": "$(arrow-down)",
+        "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
       }
     ],
     "keybindings": [
@@ -91,6 +105,16 @@
         "command": "markdownLiveRenderTables.toggleEditor",
         "key": "ctrl+alt+m",
         "mac": "cmd+ctrl+m"
+      },
+      {
+        "command": "markdownLiveRenderTables.nextChange",
+        "key": "alt+f5",
+        "when": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.previousChange",
+        "key": "shift+alt+f5",
+        "when": "activeCustomEditorId == 'Markdown Diff Editor'"
       }
     ],
     "configuration": {
@@ -191,6 +215,16 @@
           }
         ],
         "priority": "option"
+      },
+      {
+        "viewType": "Markdown Diff Editor",
+        "displayName": "Markdown Diff Editor",
+        "selector": [
+          {
+            "filenamePattern": "*.mlrt-live-diff"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "menus": {
@@ -209,6 +243,16 @@
           "command": "markdownLiveRenderTables.redo",
           "when": "activeCustomEditorId == markdownLiveRenderTables.liveEditor",
           "group": "navigation@3"
+        },
+        {
+          "command": "markdownLiveRenderTables.previousChange",
+          "when": "activeCustomEditorId == 'Markdown Diff Editor'",
+          "group": "navigation@10"
+        },
+        {
+          "command": "markdownLiveRenderTables.nextChange",
+          "when": "activeCustomEditorId == 'Markdown Diff Editor'",
+          "group": "navigation@11"
         }
       ]
     }
@@ -218,7 +262,7 @@
     "typecheck": "tsc -p ./ --noEmit",
     "watch": "tsc -watch -p ./",
     "bundle:webview": "esbuild ./src/webview/liveEditor.ts --bundle --minify-syntax --minify-whitespace --format=iife --platform=browser --target=es2022 --outfile=./media/liveEditor.js",
-    "bundle:extension": "esbuild ./src/extension.ts --bundle --format=cjs --platform=node --target=node20 --external:vscode --sourcemap --outfile=./dist/extension.js && node scripts/copy-syntax-assets.mjs",
+    "bundle:extension": "esbuild ./src/extension.ts --bundle --format=cjs --platform=node --target=node20 --external:vscode --sourcemap --outfile=./dist/extension.js && esbuild ./src/host/diffWorker.ts --bundle --format=cjs --platform=node --target=node20 --outfile=./dist/diffWorker.js && node scripts/copy-syntax-assets.mjs",
     "pretest": "node -e \"require('fs').rmSync('dist/test',{recursive:true,force:true})\" && npm run compile",
     "test": "npm run test:unit && npm run test:bundle",
     "test:unit": "node --test \"dist/test/*.test.js\"",
@@ -234,11 +278,12 @@
     "test:host:surface": "npm run compile && node scripts/edh-editing-surface-check.mjs",
     "test:host:state": "npm run compile && node scripts/edh-editor-state-check.mjs",
     "test:host:find": "npm run compile && node scripts/edh-find-check.mjs",
+    "test:host:diff": "npm run compile && node scripts/edh-diff-check.mjs",
     "test:host:wikilinks": "npm run compile && node scripts/edh-wikilink-check.mjs",
     "test:agent": "node --test .claude/hooks/hooks.test.mjs scripts/check-docs.test.mjs scripts/check-privacy.test.mjs scripts/shared-lock.test.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:privacy": "node scripts/check-privacy.mjs",
-    "test:all": "npm test && npm run check:docs && npm run check:privacy && npm run test:agent && node scripts/edh-visual-check.mjs && node scripts/edh-structure-controls-check.mjs && node scripts/edh-toggle-check.mjs && node scripts/edh-save-sync-check.mjs && node scripts/edh-editing-surface-check.mjs && node scripts/edh-editor-state-check.mjs && node scripts/edh-find-check.mjs && node scripts/edh-wikilink-check.mjs && node scripts/edh-markdown-rendering-check.mjs && node scripts/edh-markdown-release-check.mjs",
+    "test:all": "npm test && npm run check:docs && npm run check:privacy && npm run test:agent && node scripts/edh-visual-check.mjs && node scripts/edh-structure-controls-check.mjs && node scripts/edh-toggle-check.mjs && node scripts/edh-save-sync-check.mjs && node scripts/edh-editing-surface-check.mjs && node scripts/edh-editor-state-check.mjs && node scripts/edh-find-check.mjs && node scripts/edh-wikilink-check.mjs && node scripts/edh-diff-check.mjs && node scripts/edh-markdown-rendering-check.mjs && node scripts/edh-markdown-release-check.mjs",
     "harness": "npm run compile && node scripts/render-live-editor-harness.mjs",
     "fixtures:manifest": "node scripts/update-fixture-manifest.mjs",
     "fixtures:gutter": "node scripts/generate-gutter-stress-fixture.mjs && node scripts/update-fixture-manifest.mjs",
@@ -272,6 +317,7 @@
     "@lezer/common": "1.5.7",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.3",
+    "@vscode/diff": "0.0.2-145",
     "dompurify": "3.5.1",
     "jsonc-parser": "3.3.1",
     "markdown-it": "14.3.3",

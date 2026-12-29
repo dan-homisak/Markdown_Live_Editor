@@ -74,6 +74,7 @@ import { escapeMarkdownText } from "../../shared/markdownEscape";
 import { deleteTableSelection } from "./tableDeletion";
 import { TableDeletionBehavior } from "../../shared/tableDeletion";
 import { inspectTableCellSet, rectangleCells } from "../../shared/tableSelectionSet";
+import { editorOwnsTarget, EditorScope, tableEditorScope } from "../editorScope";
 import {
   OFFICE_RICH_CELL_ALLOWED_ATTR,
   OFFICE_RICH_CELL_ALLOWED_TAGS,
@@ -138,6 +139,7 @@ export function bindTableClipboard(
 ): () => void {
   let contextMenu: HTMLElement | null = null;
   const doc = wrapper.ownerDocument;
+  const scope = tableEditorScope(wrapper);
   /**
    * The table as rendered, for reading (copy, menu labels). Source edits use
    * `getTableWidgetTable`, which proves the table is current, and refuse
@@ -147,8 +149,8 @@ export function bindTableClipboard(
     getTableWidgetTable(wrapper) ?? getRenderedTableModel(wrapper) ?? initialTable;
 
   const onCopy = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event)) return;
-    const selection = getTableRangeSelection(doc);
+    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
+    const selection = getTableRangeSelection(scope);
     const requested = requestedMenuCopies.get(doc);
     const requestedForWrapper = requested?.wrapper === wrapper
       ? requested
@@ -169,7 +171,7 @@ export function bindTableClipboard(
     const requestedMode = requestedForWrapper?.mode;
     const representations = requestedForWrapper?.representations ??
       representationsForCurrentSelection(
-        doc,
+        wrapper,
         currentTable(),
         requestedMode ?? readDefaultCopyMode(doc),
         nativeCell,
@@ -183,8 +185,8 @@ export function bindTableClipboard(
     beginClipboardOperation(doc);
     event.preventDefault();
     writeDataTransfer(event.clipboardData, representations);
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
     view.dom.classList.remove("mlrt-document-cut-pending");
     const message = requestedMode
       ? `Copied as ${COPY_MODE_LABELS[requestedMode]}.`
@@ -193,12 +195,12 @@ export function bindTableClipboard(
   };
 
   const onCut = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event)) return;
+    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     if (view.state.readOnly) {
       onCopy(event);
       return;
     }
-    const selection = getTableRangeSelection(doc);
+    const selection = getTableRangeSelection(scope);
     if (!selection || selection.wrapper !== wrapper || !event.clipboardData) {
       return;
     }
@@ -225,7 +227,7 @@ export function bindTableClipboard(
     event.preventDefault();
     writeDataTransfer(event.clipboardData, representations);
     view.dom.classList.remove("mlrt-document-cut-pending");
-    setPendingClipboardCut(doc, {
+    setPendingClipboardCut(scope, {
       kind: "table",
       token,
       sourceDocument: readDocumentToken(doc),
@@ -234,7 +236,7 @@ export function bindTableClipboard(
       cells: selection.cells,
       sourceTableText: view.state.doc.sliceString(table.from, table.to),
     });
-    setPendingCutToken(doc, token);
+    setPendingCutToken(scope, token);
     markPendingCutSource(wrapper, rectangle, selection.cells);
     announce(
       doc,
@@ -243,11 +245,11 @@ export function bindTableClipboard(
   };
 
   const onPaste = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event)) return;
+    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     if (!event.clipboardData) {
       return;
     }
-    const selection = getTableRangeSelection(doc);
+    const selection = getTableRangeSelection(scope);
     const activeCell = findCell(event.target) ?? findCell(doc.activeElement);
     if (
       selection?.wrapper !== wrapper &&
@@ -281,7 +283,7 @@ export function bindTableClipboard(
   };
 
   const applySelectionKey = (event: Event, behavior: TableDeletionBehavior): void => {
-    const selection = getTableRangeSelection(doc);
+    const selection = getTableRangeSelection(scope);
     if (!selection || selection.wrapper !== wrapper) {
       return;
     }
@@ -291,8 +293,8 @@ export function bindTableClipboard(
       return;
     }
     deleteTableSelection(view, wrapper, selectionRectangle(selection), selection.kind, behavior, selection.cells);
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
     view.dom.classList.remove("mlrt-document-cut-pending");
     announce(doc, behavior === "clear" ? "Selected contents cleared." : "Selection deleted.");
   };
@@ -300,18 +302,18 @@ export function bindTableClipboard(
   const onDelete = (event: Event): void => applySelectionKey(event, "clear-first");
 
   const onCancelCut = (event: Event): void => {
-    const selection = getTableRangeSelection(doc);
+    const selection = getTableRangeSelection(scope);
     if (!selection || selection.wrapper !== wrapper) {
       return;
     }
     event.preventDefault();
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
     announce(doc, "Pending move cancelled.");
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    const selection = getTableRangeSelection(doc);
+    const selection = getTableRangeSelection(scope);
     if (
       !selection ||
       selection.wrapper !== wrapper ||
@@ -342,7 +344,7 @@ export function bindTableClipboard(
   };
 
   const onContextMenu = (event: MouseEvent): void => {
-    const currentSelection = getTableRangeSelection(doc);
+    const currentSelection = getTableRangeSelection(scope);
     const hit = tableSelectionStart(wrapper, event);
     const cell =
       hit?.cell ??
@@ -381,7 +383,7 @@ export function bindTableClipboard(
       else ensureContextCellSelection(wrapper, table.from, cell);
     }
     // Freeze what this menu describes. Focusing/clicking its buttons must not retarget the action.
-    const selection = getTableRangeSelection(doc);
+    const selection = getTableRangeSelection(scope);
     const rectangle = selection?.wrapper === wrapper ? selectionRectangle(selection) : null;
     const kind = selection?.kind ?? "cells";
     const selectedTable = currentTable();
@@ -535,12 +537,13 @@ export function bindTableClipboard(
 }
 
 function representationsForCurrentSelection(
-  doc: Document,
+  wrapper: HTMLElement,
   table: ParsedTable,
   mode: ClipboardCopyMode,
   nativeCell?: HTMLElement | null,
 ): ClipboardRepresentations | null {
-  const selection = getTableRangeSelection(doc);
+  const doc = wrapper.ownerDocument;
+  const selection = getTableRangeSelection(tableEditorScope(wrapper));
   if (selection?.tableFrom === table.from && !(nativeCell && hasNativeCellSelection(nativeCell))) {
     return representationsForGrid(
       tableRectanglePayload(
@@ -668,18 +671,19 @@ function pasteClipboardData(
   eventTarget: EventTarget | null,
 ): boolean {
   const doc = wrapper.ownerDocument;
+  const scope = tableEditorScope(wrapper);
   if (view.state.readOnly) {
     announce(doc, "This document is read-only.");
     return true;
   }
-  const selection = getTableRangeSelection(doc);
+  const selection = getTableRangeSelection(scope);
   const candidateActiveCell =
     findCell(eventTarget) ?? findCell(doc.activeElement);
   const activeCell =
     candidateActiveCell && wrapper.contains(candidateActiveCell)
       ? candidateActiveCell
       : null;
-  const pendingClipboardCut = getPendingClipboardCut(doc);
+  const pendingClipboardCut = getPendingClipboardCut(scope);
   const pendingTableCut =
     pendingClipboardCut?.kind === "table" ? pendingClipboardCut : null;
   const pendingDocumentCut =
@@ -816,8 +820,8 @@ function pasteClipboardData(
     );
     if (movedTableFrom === null) {
       announce(doc, "Move cancelled because the source changed.");
-      clearPendingClipboardCut(doc);
-      setPendingCutToken(doc, undefined);
+      clearPendingClipboardCut(scope);
+      setPendingCutToken(scope, undefined);
       return true;
     }
     destinationTableFrom = movedTableFrom;
@@ -829,7 +833,7 @@ function pasteClipboardData(
       ) !== pendingDocumentCut.markdown
     ) {
       announce(doc, "Move cancelled because the cut source changed.");
-      clearPendingClipboardCut(doc);
+      clearPendingClipboardCut(scope);
       view.dom.classList.remove("mlrt-document-cut-pending");
       return true;
     }
@@ -850,7 +854,7 @@ function pasteClipboardData(
     );
     if (movedTableFrom === null) {
       announce(doc, "Move cancelled because the source changed or overlaps the destination.");
-      clearPendingClipboardCut(doc);
+      clearPendingClipboardCut(scope);
       view.dom.classList.remove("mlrt-document-cut-pending");
       return true;
     }
@@ -858,7 +862,7 @@ function pasteClipboardData(
   } else if (isCompositeMove && pendingCompositeCut) {
     if (view.state.doc.toString() !== pendingCompositeCut.sourceDocumentText) {
       announce(doc, "Move cancelled because the cut source changed.");
-      clearPendingClipboardCut(doc);
+      clearPendingClipboardCut(scope);
       view.dom.classList.remove("mlrt-document-cut-pending");
       return true;
     }
@@ -881,7 +885,7 @@ function pasteClipboardData(
         doc,
         "Move cancelled because the source changed or overlaps the destination.",
       );
-      clearPendingClipboardCut(doc);
+      clearPendingClipboardCut(scope);
       view.dom.classList.remove("mlrt-document-cut-pending");
       return true;
     }
@@ -891,12 +895,12 @@ function pasteClipboardData(
     return true;
   }
 
-  clearPendingClipboardCut(doc);
+  clearPendingClipboardCut(scope);
   view.dom.classList.remove("mlrt-document-cut-pending");
-  setPendingCutToken(doc, undefined);
+  setPendingCutToken(scope, undefined);
   const anchor = { row: targetPlan.destination.top, column: targetPlan.destination.left };
   const head = { row: targetPlan.destination.bottom, column: targetPlan.destination.right };
-  restoreSelectionAfterEdit(doc, destinationTableFrom, anchor, head, selection?.cells);
+  restoreSelectionAfterEdit(scope, destinationTableFrom, anchor, head, selection?.cells);
   announce(doc, isSameDocumentMove ? "Moved cells." : "Pasted cells.");
   return true;
 }
@@ -1319,7 +1323,8 @@ async function copyThroughMenu(
   mode: ClipboardCopyMode,
 ): Promise<void> {
   const doc = wrapper.ownerDocument;
-  const representations = representationsForCurrentSelection(doc, table, mode);
+  const scope = tableEditorScope(wrapper);
+  const representations = representationsForCurrentSelection(wrapper, table, mode);
   if (!representations) {
     announce(doc, "Nothing selected to copy.");
     return;
@@ -1338,11 +1343,9 @@ async function copyThroughMenu(
     if (!isCurrentClipboardOperation(doc, operationVersion)) {
       return;
     }
-    clearPendingClipboardCut(doc);
-    setPendingCutToken(doc, undefined);
-    doc.querySelector(".cm-editor")?.classList.remove(
-      "mlrt-document-cut-pending",
-    );
+    clearPendingClipboardCut(scope);
+    setPendingCutToken(scope, undefined);
+    scope.classList.remove("mlrt-document-cut-pending");
     announce(doc, `Copied as ${COPY_MODE_LABELS[mode]}.`);
   } catch {
     if (isCurrentClipboardOperation(doc, operationVersion)) {
@@ -1356,7 +1359,8 @@ async function cutThroughMenu(
   view: EditorView,
 ): Promise<void> {
   const doc = wrapper.ownerDocument;
-  const selection = getTableRangeSelection(doc);
+  const scope = tableEditorScope(wrapper);
+  const selection = getTableRangeSelection(scope);
   const table = getTableWidgetTable(wrapper);
   if (!selection || selection.wrapper !== wrapper || !table) {
     announce(doc, "Nothing selected to move.");
@@ -1397,7 +1401,7 @@ async function cutThroughMenu(
   if (!isCurrentClipboardOperation(doc, operationVersion)) {
     return;
   }
-  const currentSelection = getTableRangeSelection(doc);
+  const currentSelection = getTableRangeSelection(scope);
   const currentTable = getTableWidgetTable(wrapper);
   if (
     !wrapper.isConnected ||
@@ -1410,7 +1414,7 @@ async function cutThroughMenu(
     return;
   }
   view.dom.classList.remove("mlrt-document-cut-pending");
-  setPendingClipboardCut(doc, {
+  setPendingClipboardCut(scope, {
     kind: "table",
     token,
     sourceDocument,
@@ -1419,7 +1423,7 @@ async function cutThroughMenu(
     cells: selection.cells,
     sourceTableText,
   });
-  setPendingCutToken(doc, token);
+  setPendingCutToken(scope, token);
   markPendingCutSource(wrapper, rectangle, selection.cells);
   announce(
     doc,
@@ -1433,7 +1437,8 @@ async function pasteThroughMenu(
   mode: ClipboardPasteMode,
 ): Promise<void> {
   const doc = wrapper.ownerDocument;
-  const selection = getTableRangeSelection(doc);
+  const scope = tableEditorScope(wrapper);
+  const selection = getTableRangeSelection(scope);
   const table = getTableWidgetTable(wrapper);
   if (!selection || selection.wrapper !== wrapper || !table) {
     announce(doc, "Select a destination range before pasting.");
@@ -1446,7 +1451,7 @@ async function pasteThroughMenu(
     if (!isCurrentClipboardOperation(doc, operationVersion)) {
       return;
     }
-    const currentSelection = getTableRangeSelection(doc);
+    const currentSelection = getTableRangeSelection(scope);
     const currentTable = getTableWidgetTable(wrapper);
     if (
       !wrapper.isConnected ||
@@ -1678,7 +1683,7 @@ function positionContextMenu(
 }
 
 function restoreSelectionAfterEdit(
-  doc: Document,
+  scope: EditorScope,
   previousTableFrom: number,
   anchor: TableCellAddress,
   head: TableCellAddress,
@@ -1686,7 +1691,7 @@ function restoreSelectionAfterEdit(
 ): void {
   setTimeout(() => {
     const wrapper = Array.from(
-      doc.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
+      scope.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
     ).find(
       (candidate) =>
         Number(candidate.dataset.srcFrom ?? "-1") === previousTableFrom,
@@ -1927,7 +1932,7 @@ function restorePendingCutSource(
   wrapper: HTMLElement,
   table: ParsedTable,
 ): void {
-  const pending = getPendingClipboardCut(wrapper.ownerDocument);
+  const pending = getPendingClipboardCut(tableEditorScope(wrapper));
   if (pending?.kind === "table" && pending.tableFrom === table.from) {
     markPendingCutSource(wrapper, pending.rectangle, pending.cells);
   }

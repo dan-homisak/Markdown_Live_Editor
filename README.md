@@ -14,6 +14,8 @@ can type into, select and paste across. Your file stays plain Markdown the whole
   table cells alike.
 - **Multiple cursors.** `Ctrl+D`, `Ctrl+Shift+L`, `Alt+click` and the other multi-cursor
   commands of VS Code, for typing in many places at once.
+- **Compare versions.** Any Markdown comparison in VS Code can be shown rendered, side by side,
+  with the colors, alignment and shortcuts of VS Code's own diff editor.
 - **Nothing proprietary.** Every edit is written straight to the `.md` file through VS Code's own
   document and Undo history. Switch back to the standard editor at any time.
 - **Feels like VS Code.** Your font, theme, line numbers and selection colors carry over.
@@ -26,6 +28,7 @@ can type into, select and paste across. Your file stays plain Markdown the whole
 - [Find and replace](#find-and-replace)
 - [Multiple cursors](#multiple-cursors)
 - [Copy and paste](#copy-and-paste)
+- [Comparing versions](#comparing-versions)
 - [Settings](#settings)
 - [Commands](#commands)
 - [Limitations](#limitations)
@@ -368,6 +371,37 @@ puts it back as a line above the one with the caret.
 
 **Paste Rich** always converts, inside code too.
 
+## Comparing versions
+
+Open a comparison of a Markdown file as you always do: from Source Control, with **Compare
+Selected**, or from an extension such as GitLens. Then select the eye icon in its title bar, or
+press `Ctrl+Alt+M` (`Cmd+Ctrl+M` on macOS). The same tab now shows both versions rendered, with
+the original on the left and the changed file on the right. The eye icon switches back to the
+raw comparison.
+
+- **Changed lines and characters** have the colors your theme gives VS Code's diff editor, and
+  the `+` and `-` beside the line numbers. Lines that only one side has leave a hatched gap on the
+  other, so matching lines stay at the same height while you scroll.
+- **A change in hidden syntax shows that syntax.** When `**` became `__`, or only the address of a
+  link changed, both sides show the source of that construct.
+- **In a table**, a row that changed is colored and has its `+` or `-`, and the cells that differ
+  have the stronger color that changed words have in the text.
+- **`Alt+F5` and `Shift+Alt+F5`**, or the arrows in the title bar, go to the next and the previous
+  change. The strip on the right marks every change in the document; click it to go there.
+- **The right side is the file itself.** Edit it as in the live editor, with the same Undo and
+  Save. The left side can be selected, copied and searched, not changed. When the right side is an
+  earlier version, it cannot be changed either.
+- Drag the divider to give one side more room, and double-click it to make them equal again.
+
+Some extensions keep a comparison open while they wait for you to accept or reject it. Such a tab
+stays as it is, and the rendered comparison opens in a second tab beside it. Going back to raw
+with unsaved changes also leaves the rendered tab open, because VS Code would ask you to save
+before closing it.
+
+The comparison follows VS Code's own `diffEditor.wordWrap`, `diffEditor.renderIndicators`,
+`diffEditor.ignoreTrimWhitespace` and `diffEditor.maxComputationTime`. As in VS Code, spaces at the
+start and the end of a line are not compared unless `diffEditor.ignoreTrimWhitespace` is off.
+
 ## Settings
 
 All settings start with `markdownLiveRenderTables.`.
@@ -406,6 +440,7 @@ Available from the Command Palette under **Markdown Live Editor**.
 | Find | `Ctrl+F` (`Cmd+F` on macOS) |
 | Replace | `Ctrl+H` (`Cmd+Option+F` on macOS) |
 | Undo, Redo | VS Code's own shortcuts |
+| Next Change, Previous Change | `Alt+F5`, `Shift+Alt+F5` in a rendered comparison |
 | Show Debug Log | |
 
 ## Limitations
@@ -417,7 +452,9 @@ Available from the Command Palette under **Markdown Live Editor**.
   renaming a note does not update the links to it. Suggestions after `[[` offer notes and their
   aliases, not a note's headings or blocks.
 - Links inside table cells are shown as text, and typing in a cell offers no suggestions.
-- A file can be open in one live editor at a time.
+- A file can be open in one live editor at a time, and in one rendered comparison.
+- A rendered comparison is always side by side. It cannot stage or revert single changes; switch
+  to the raw comparison for that. Links open from the right side only.
 - VS Code's screen-reader mode shows literal Markdown markers instead of hiding them. Behavior
   with a screen reader, and with input methods for languages such as Chinese and Japanese, has
   been tested only through automation, not with the real tools.
@@ -427,6 +464,9 @@ Available from the Command Palette under **Markdown Live Editor**.
 - The editor makes no network requests and collects no telemetry.
 - To suggest tags and aliases it reads the Markdown files in your workspace folder. What it reads
   stays in memory.
+- For a rendered comparison, VS Code's workspace storage keeps the address and the title of the
+  original, so that the tab survives a restart. It keeps no content, and it forgets closed
+  comparisons when VS Code starts again.
 - Documents are never executed: HTML is inert, code blocks only display, and images are not
   fetched.
 - Links open through VS Code. Script, command and data links are refused.
