@@ -24,6 +24,7 @@ jobs:
       # Let every platform finish, so that a failure shows whether it is specific to one.
       fail-fast: false
       matrix:
+        # The ruleset of main requires these jobs by name (A37): change both together.
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       # Actions are pinned to the commit of a release; the comment names it.

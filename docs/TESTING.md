@@ -46,6 +46,10 @@ Every push runs `.github/workflows/checks.yml` (A34) on Linux, macOS and Windows
 - **The privacy check there comes too late and knows less.** The push has already published the
   files, and the list of private names stays on the machine that has it. Run it before pushing.
 
+`main` accepts a change only when these three jobs passed (A37). The rule names the jobs, so a
+renamed, added or removed job in the workflow needs the same change in the repository's ruleset;
+otherwise GitHub waits for a job that never runs, and nothing can be merged.
+
 ## What a change needs
 
 | Change | Run |

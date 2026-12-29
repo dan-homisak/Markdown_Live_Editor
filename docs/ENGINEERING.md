@@ -61,7 +61,8 @@ in it. Each task has its own branch in its own worktree, so agents never share f
 4. **Merge** with `gh pr merge <number> --merge --match-head-commit <commit>` when all of this
    holds: it is what was asked for; nothing in it still needs approval; the checks TESTING names
    passed locally, host checks included; the run on GitHub is green for that commit; and
-   `origin/main` is contained in it. If `main` moved, go back to step 3.
+   `origin/main` is contained in it. If `main` moved, go back to step 3. GitHub enforces the last two
+   and accepts no direct push to `main` (A37); the others are the agent's to check.
 5. **Install and clean up.** Fetch, `git switch --detach origin/main` in the same worktree,
    `./Build_and_Install`. Bring the main checkout along with `git pull --ff-only` if it is on `main`
    and clean. Delete the merged branch on the remote. Remove the worktree with

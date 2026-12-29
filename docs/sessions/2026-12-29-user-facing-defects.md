@@ -144,3 +144,8 @@ Status: closed · Updated: 2026-12-29
   showed it by reporting files of a nested worktree.
 - Checks: eleven host checks exit 0 with the lock, one more started at the same time from the main
   checkout waited and passed.
+
+### 11. Protection of main
+
+- → A37: GitHub refuses a change to `main` without a pull request and passing checks.
+- Milestones 9 to 13 are on `main` (pull requests 2 and 3); installed 0.1.254 from there.
