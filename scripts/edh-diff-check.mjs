@@ -1278,6 +1278,19 @@ try {
     await page.run(`const box = [...now.contentDOM.querySelectorAll(".cm-line")].some(line => line.textContent === "Line 59.Line 60."); if (!box) throw new Error("the joined line shows"); return true;`);
     await api(`await vscode.commands.executeCommand("undo");`);
     await until(async () => await documentText(pair.modified) === text("new"), "one Undo");
+    // Replace All also writes into hidden rows. What it changed there is a change, so it shows.
+    await collapse();
+    await page.run(`now.focus(); now.dispatch({ selection: { anchor: 0 } }); return true;`);
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.replace");`);
+    await until(() => page.run(`return [...doc.querySelectorAll(".mlrt-find-field")].filter(field => field.getBoundingClientRect().height > 0).length === 2;`), "find and replace");
+    await page.run(`const fields = doc.querySelectorAll(".mlrt-find-field"); ["4", "X"].forEach((value, index) => { fields[index].value = value; fields[index].dispatchEvent(new win.Event("input", { bubbles: true })); }); return true;`);
+    await sleep(300);
+    await page.run(`doc.querySelector(".mlrt-find-replace-all").click(); return true;`);
+    const replaced = text("new").replaceAll("4", "X");
+    await until(async () => await documentText(pair.modified) === replaced, "all of them replaced");
+    await until(() => page.run(`return [...now.dom.querySelectorAll(".cm-line, .mlrt-table-cell")].filter(line => line.textContent.includes("X") && line.getBoundingClientRect().height > 10).length === ${replaced.split("\n").reduce((sum, line) => sum + (line.startsWith("|") ? line.split("|").filter(cell => cell.includes("X")).length : line.includes("X") ? 1 : 0), 0)};`), "every changed line and cell on show");
+    await api(`await vscode.commands.executeCommand("undo");`);
+    await until(async () => await documentText(pair.modified) === text("new"), "one Undo for all of them");
   });
   for (const inline of [false, true]) await section(`joining${inline ? " inline" : ""}: lines join over a gap and over a bar without losing what is in between`, async () => {
     await closeAll();
