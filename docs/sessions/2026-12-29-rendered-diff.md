@@ -6,9 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: fix the review's findings (checkpoint 23), rerun the checks named there, finish PROGRESS milestone 19
-  (18 belongs to pull request 7), merge, install; then step 5
-- Waiting on a decision: nothing
+- Next step: merge pull request 10 (step 4) when its checks are green, install; then step 5 on its own branch
+- Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
 - Uncommitted: nothing
 - Installed: 0.1.259, with steps 1 to 3
 
@@ -195,6 +194,7 @@ Status: open · Updated: 2026-12-29
 - Collapse All while text is composed waits. A selection that ends right above a bar opens nothing.
 - Kept: a paste or Replace All can write into hidden rows, which then show as changes; A44 has to say so.
 - Old rows that did not change stay while typing. A key in a table of 2,000 rows, inline: median 628 to 49 ms, worst 1,057 to 802.
-- To do on the final commit: all of `edh-diff-check.mjs` (dark), its look sections in light and high contrast, the
-  ten other host checks and table-deletion. `--measure` has two sections now, `measure` and `measure rows`.
+- All checks passed on the final code (milestone 19). One arrow click inline did nothing once in 53 tries; not explained.
+- Step 5 needs `onStartupFinished`: without an activation event the first comparison opens before the extension runs.
+  Rules: only the active tab, only `replace` placements; one switched to raw, or open at the start, stays raw.
 - Step 5, to find out first: where the focus goes when `openWith` runs with `preserveFocus` over a focused diff.
