@@ -66,9 +66,11 @@ function referenceDefinitions(
   if (cached?.source === source && cached.protectedRanges === protectedRanges) return cached.definitions;
   const definitions = new Map<string, string>();
   tree.iterate({ enter(reference) {
+    // The name first: this visits every node, and the ranges are searched one by one.
+    if (literalNodes.has(reference.name)) return false;
+    if (reference.name !== "LinkReference") return;
+    if (protectedLink(reference, protectedRanges)) return false;
     const node = reference.node;
-    if (literalNodes.has(node.name) || protectedLink(node, protectedRanges) && node.name === "LinkReference") return false;
-    if (node.name !== "LinkReference") return;
     const label = node.getChild("LinkLabel");
     const url = node.getChild("URL");
     if (!label || !url) return false;

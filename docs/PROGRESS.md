@@ -10,9 +10,9 @@ Updated: 2026-12-29.
 - Product source differs from 047e615 in these places: the list-nesting fix of milestone 3, the
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
-  typing in milestone 9, the corrections of milestone 10, and pasting inside code in
-  milestone 14. The extension version counts the commits on `main` (A36). The installed version
-  is the one of the last merge.
+  typing in milestone 9, the corrections of milestone 10, pasting inside code in
+  milestone 14, and the faster classification of milestone 15. The extension version counts the
+  commits on `main` (A36). The installed version is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
@@ -1020,6 +1020,59 @@ selection. Rich content without plain text is still converted, so that nothing i
 Not exercised: the other host checks, because nothing they cover changed; what real applications
 put on the clipboard; host checks on Windows and Linux.
 
+## Milestone 15: typing in long documents with lists and tables (2026-12-29)
+
+Every edit classifies the lists, the document index (headings, footnotes, numbers) and the list
+markers of the whole document. For each syntax node, and for each marker, all three looked at
+every table, so the work grew with nodes times tables. The table parser returns tables in
+document order and never overlapping, so one table can be the answer, and a binary search finds
+it: `markdownRangeContained` and `protectedMarker` in `src/editor/markdown/markdownSyntax.ts`. The
+lists and markers no longer enter blocks that hold only inline text, a list item finds its parent
+in a map instead of a search through all items, and node objects are made only where a node is
+looked into. A link by reference, `[text][label]`, had the same fault: looking for its definition
+compared every node with every table before it looked at the node's name. No rule changed.
+
+Lists are still classified over the whole document. Doing it only around an edit was left out:
+in a CPU profile of the result the lists and the index take about 8 of 30 ms a key, so it could
+not reach the target by itself, and it would need its own proof of equal results.
+
+### Verification
+
+Typing, in a real window on macOS with VS Code 1.150: 60 letters into a paragraph, each timed in
+the page from the dispatch to the end of the layout measurement. The document repeats a heading,
+a paragraph with strong text, code and a link, a list of two items and a table of one row.
+
+| Document | Before, median of each run | After, median of each run |
+| --- | --- | --- |
+| 18,338 lines, 1,667 lists and tables | 259.9 and 263.0 ms (95%: 707 and 737) | 30.5, 30.8 and 29.8 ms (95%: 37, 39 and 37) |
+| The same with one numbered list and one link by reference | 381.3 ms (95%: 833), one run | 58.1 ms (95%: 81), one run |
+| 100,002 lines, 9,091 lists and tables | not measured | 169.5 ms (95%: 185), one run |
+
+The builds ran alternately, without a profiler; the third run and the second row are of the final
+build. In plain Node, on 18,337 lines of such blocks,
+the index went from 116 to 4 ms and the lists from 204 to 4 ms, and both now grow in proportion
+to the length.
+- Red first: `src/test/markdownClassificationWork.test.ts` counts how often a table's position is
+  read. The old code failed it for the index, the markers and the reference link, for example
+  84,550 reads for 1,151 nodes and 50 tables. It also compares both lookups with looking at every
+  range.
+- Same results: lists, index and markers of the old and the new build were compared on every
+  fixture, on the generated document and on 91,000 distinct documents shuffled from lines of
+  the fixtures, with the plain parser and the editor's language, at two tab sizes; links and the
+  whole preview and presentation as well, except the two whole projections on the documents over
+  200,000 characters. No difference.
+- `npm test`: exit 0, 54 of 54 test files and both bundle checks.
+- In a real window, each on the final build: the visual check with both screenshots opened,
+  the rendering check (25 of 25), the whole-surface release check (17 of 17), the structure
+  controls and the wikilinks (18 of 18), exit 0 each. The preview-only run passes 15 of 15 and
+  exits 1 on the console warning of Q10, as before.
+
+An independent review of the change found no input that alters a result. It found that no test
+gave the marker lookup more than one table, and the reference link; both are in this milestone.
+
+Not exercised: Windows and Linux outside GitHub's checks, and typing at 100,000 lines on the old
+build.
+
 ## Known gaps and findings
 
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
@@ -1038,8 +1091,15 @@ put on the clipboard; host checks on Windows and Linux.
   the right end of the first two lines there (milestone 7).
 - **A current match inside syntax that a table cell's preview hides has no mark** until the
   cell takes the caret, which shows the cell's source (milestone 7).
-- **Typing costs 28 ms a keystroke at 100,000 lines**, measured in milestone 7 with find
-  closed. The spec's target at that size is 16 ms.
+- **Typing is slower than the target in long documents.** The spec wants rendering to add at most
+  8 ms a key at 10,000 lines and 16 ms at 100,000, in 95% of cases. The whole time a key takes was
+  measured: a median of 28 ms at 100,000 mostly plain lines (milestone 7, find closed), and with a
+  list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 15).
+  It now grows with the length of the document and is spread over several passes over all of it:
+  the lists and the index, the list markers, the preview parts, and CodeMirror's comparison of
+  decorations and table heights. A numbered list or a footnote anywhere in the document makes
+  each key project the preview of the whole document again; that is most of the 58 ms measured
+  with one.
 - **A replacement rewrites the whole of each cell it changes**, as an edit typed into the cell
   does: elsewhere in that cell `<br/>` becomes `<br>`, `&vert;` the numeric entity, and a
   non-breaking space a space. Replace All does this in every cell it touches. The README says
@@ -1081,8 +1141,8 @@ put on the clipboard; host checks on Windows and Linux.
 - **No linter** (Q06).
 - **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
   `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.
-- **Performance targets are unmeasured for the current design.** The spec's large-file targets
-  were last measured on version 0.1.174.
+- **Most performance targets are unmeasured for the current design.** Apart from typing
+  (milestones 7 and 15), the spec's large-file targets were last measured on version 0.1.174.
 - **Manual coverage never recorded:** OS input method sessions and a screen reader.
 - **`scripts/` is flat**, and some case modules are named for when they were written (P08).
 - **The README screenshot is the only image.** It shows the dark theme.
