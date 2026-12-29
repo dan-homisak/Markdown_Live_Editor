@@ -6,7 +6,7 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: fix the review findings of checkpoint 8, each with a test; run the checks again; then
+- Next step: tables as clear as prose (checkpoint 10), all checks again on the final code, then
   push, pull request, merge, install, and step 2
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
@@ -143,41 +143,33 @@ Status: open · Updated: 2026-12-29
   this work and proposed as a task of its own.
 - Row and column matching for step 2 is written and tested outside the tree (`tableMatch.ts`: align
   columns by name and content, then rows by the columns both sides have).
-- Review findings on step 1, none of them a wrong write to a file. To fix, with a test each:
-  1. `focusTableCellAfterRender` and two more lookups in `src/webview/liveEditor.ts` search the whole
-     page, so Undo of a cell edit can focus the original's cell.
-  2. The task and link commands act on the modified side while the original has the focus; so may
-     Undo through `beforeinput`.
-  3. Next and previous leave the focus in a table cell; the caret guard of
-     `src/shared/tableSourceProtection.ts` asks the whole page which element has the focus.
-  4. A change inside a folded callout shows no color.
-  5. A change of only a table's delimiter row shows no color.
-  6. Asking for another original that cannot be read keeps the old one under the new title.
-  7. The original is matched by document object, so it goes stale once VS Code releases it.
-  8. `OriginalEditor.setOptions` destroys the highlighting engine, so the original loses code colors.
-  9. The diff blocks the extension host for up to `diffEditor.maxComputationTime` after each pause.
-  10. `comparisonField.ts` scans all inner changes of a block for each of its lines.
-  11. The overview and the gaps are recomputed for all changes on each scroll.
-  Also: composition is not respected by `align`, `showWaiting` and `goTo`; `reapply` keeps stale
-  measurements; the README says what is stored is for an open comparison, but entries stay; the time
-  limit in `src/test/diffComputer.test.ts` can fail on a slow computer.
+- The review of step 1 found no wrong write to a file and eleven things to fix: lookups that search
+  the whole page instead of one side, changes hidden in a folded callout or a row of dashes, an
+  original that goes stale, lost code colors, and work that blocks or grows too fast.
 
-### 9. Failing cases for the review findings are written; fixes follow
+### 9. Failing cases for the review findings
 
-- Sections `focus:`, `hidden:` and `settings:` in `scripts/edh-diff-check.mjs`, and two comparison
-  cases in `scripts/check-markdown-host-lifecycle.mjs`. Seen to fail on findings 1, 4, 8 and 7; 2, 3,
-  5 and 6 come after those in the same sections.
-- Chosen fixes: 1 `view.dom.querySelector` and `focusedElementIn(view)`; 2 announce and return when
-  the original has the focus, also in `beforeinput`; 3 `goTo` blurs the cell, dispatches, focuses the
-  modified side, and `run` starts from the focused cell's line, while `isTableCellFocused` asks its
-  own editor only; 4 a callout with a change in its fold opens unless the user folded it; 5 the header
-  row takes the line color when a block covers the row of dashes; 6 clear the original when
-  `compareWith` cannot read it, and keep the last text when only a refresh fails; 7 match by address
-  and read again on `onDidCloseTextDocument`; 8 engine kept across `setState`; 9 measure two very
-  different large texts first, then a cap of about a second with a delay that grows with the last
-  run, or a worker; 10 an index that advances through `inner`; 11 filler sums once per pass, cached
-  estimates, overview painted only when segments, fillers or height changed.
-- Also: `showWaiting` waits for the end of a composition; `reapply` clears measured heights; entries
-  of closed comparisons are dropped when the extension starts, and the README says so; the time limit
-  in `src/test/diffComputer.test.ts` becomes one that a slow computer passes.
+- Sections `focus:`, `hidden:`, `settings:` and `slow:` in `scripts/edh-diff-check.mjs`, and two
+  comparison cases in `scripts/check-markdown-host-lifecycle.mjs`. Seen to fail before the fixes.
+
+### 10. Review findings fixed; tables need to stand out more
+
+- Done: f881331 fixes all eleven findings and the smaller ones. The engine runs in a worker
+  (`src/host/diffWorker.ts`, `src/host/diffService.ts`, bundled as `dist/diffWorker.js`): 1,000 lines
+  with a quarter of the words changed kept the extension host busy for the full 5 s before.
+- Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
+  CodeMirror keeps the old content of nested compartments on a reconfiguration.
+- Direction: changes in tables must be as clear to the eye as in the text, whatever shading the
+  table has. This holds for step 2 as well.
+- Learned, from pixels in the dark theme: a changed row has the tint of a changed line, 43 27 26, but
+  no cell had the strong color of changed words, 99 54 51, no row had a sign, and the unchanged
+  header, 32 33 34, is about as bright as the tint.
+- Decided (agent): already in step 1, a cell that differs gets the color of changed words and a
+  changed row gets its sign. The host check compares, in every theme, how far a changed cell is from
+  an unchanged one with how far a changed word is from its text (OKLab, from a screenshot).
+- Left for step 2: characters inside a cell need a third, darker layer; the header cell of the column
+  whose alignment changed.
+- The table parser wants three dashes, so `| :-- |` is no table in this editor.
+- The stock diff says so when it stopped early at `diffEditor.maxComputationTime`; the rendered one
+  does not yet.
 

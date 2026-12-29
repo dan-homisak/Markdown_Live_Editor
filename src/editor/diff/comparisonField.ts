@@ -75,6 +75,22 @@ export function blockAt(blocks: readonly SideBlock[], from: number, to: number):
   return undefined;
 }
 
+/** Whether a change touches this piece of a changed block. One that ends where the piece starts does not. */
+export function changeWithin(block: SideBlock, from: number, to: number): boolean {
+  let low = 0, high = block.inner.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (block.inner[middle].to < from) low = middle + 1;
+    else high = middle;
+  }
+  for (; low < block.inner.length && block.inner[low].from <= to; low++) {
+    const change = block.inner[low];
+    // An empty one marks text that only the other side has, here or at either end.
+    if (change.from === change.to || (change.from < to && change.to > from)) return true;
+  }
+  return false;
+}
+
 class FillerWidget extends WidgetType {
   public constructor(private readonly height: number) { super(); }
   public override eq(other: FillerWidget): boolean { return other.height === this.height; }

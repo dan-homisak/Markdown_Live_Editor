@@ -9,6 +9,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { WebSocket } from "undici";
 import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
 
@@ -143,6 +144,56 @@ async function screenshot(name) {
   const { result } = await workbench.send("Page.captureScreenshot", { format: "png" });
   if (!result?.data) throw new Error("The window gave no screenshot.");
   await writeFile(path.join(qa, `diff-${name}${theme ? `-${theme.toLowerCase().replace(/[^a-z]+/g, "-")}` : ""}.png`), Buffer.from(result.data, "base64"));
+}
+/** The painted color at a place in the page on show, counted in CSS pixels from its corner. */
+async function webviewPixels() {
+  const frame = await evaluate(workbench, `(() => {
+    const boxes = [...document.querySelectorAll("iframe.webview")].filter(frame => frame.offsetWidth > 0 && getComputedStyle(frame).visibility !== "hidden").map(frame => frame.getBoundingClientRect());
+    return { count: boxes.length, left: boxes[0].left, top: boxes[0].top, ratio: devicePixelRatio };
+  })()`);
+  assert.equal(frame.count, 1, "one page on show");
+  const { result } = await workbench.send("Page.captureScreenshot", { format: "png" });
+  const { width, pixels } = decodePng(Buffer.from(result.data, "base64"));
+  return (x, y) => {
+    const at = (Math.round((frame.top + y) * frame.ratio) * width + Math.round((frame.left + x) * frame.ratio)) * pixels.channels;
+    return [...pixels.data.subarray(at, at + 3)];
+  };
+}
+/** Reads what `Page.captureScreenshot` gives: 8 bits a channel, not interlaced. */
+function decodePng(bytes) {
+  let width = 0, height = 0, channels = 0;
+  const parts = [];
+  for (let at = 8; at < bytes.length;) {
+    const length = bytes.readUInt32BE(at), type = bytes.toString("latin1", at + 4, at + 8), data = bytes.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR") ({ width, height, channels } = { width: data.readUInt32BE(0), height: data.readUInt32BE(4), channels: data[9] === 6 ? 4 : 3 });
+    if (type === "IDAT") parts.push(data);
+    at += length + 12;
+  }
+  const raw = inflateSync(Buffer.concat(parts)), stride = width * channels, data = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x++) {
+      const left = x >= channels ? data[y * stride + x - channels] : 0, up = y ? data[(y - 1) * stride + x] : 0;
+      const corner = x >= channels && y ? data[(y - 1) * stride + x - channels] : 0;
+      let guess = 0;
+      if (filter === 1) guess = left;
+      else if (filter === 2) guess = up;
+      else if (filter === 3) guess = (left + up) >> 1;
+      else if (filter === 4) {
+        const sum = left + up - corner, a = Math.abs(sum - left), b = Math.abs(sum - up), c = Math.abs(sum - corner);
+        guess = a <= b && a <= c ? left : b <= c ? up : corner;
+      }
+      data[y * stride + x] = raw[y * (stride + 1) + 1 + x] + guess;
+    }
+  }
+  return { width, pixels: { data, channels } };
+}
+/** A color in OKLab, where equal distances look about equally far apart. */
+function oklab(color) {
+  const [r, g, b] = color.map(value => { const part = value / 255; return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4; });
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+    s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
 const uri = file => `vscode.Uri.file(${JSON.stringify(file)})`;
 const openStock = (preview = true) => api(`await vscode.commands.executeCommand("vscode.diff", ${uri(files.original)}, ${uri(files.modified)}, "before.md ↔ note.md", { preview: ${preview} });`);
@@ -483,6 +534,39 @@ try {
     for (const [side, text] of [["old", "body old"], ["now", "body new"]]) assert.ok(changed[side].some(line => line.includes(text)), `the body of a folded callout: ${changed[side].join(" / ")}`);
     for (const side of ["old", "now"]) assert.ok(changed[side].some(line => /C\s*D\s*$/.test(line)), `the header above a changed row of dashes: ${changed[side].join(" / ")}`);
     await screenshot("rendered-hidden");
+  });
+
+  await section("tables: a changed cell stands out as much as a changed word", async () => {
+    const page = await showSmall();
+    await page.run("now.dispatch({ selection: { anchor: 0 } }); doc.activeElement.blur(); return true;");
+    await sleep(300);
+    // Places without letters: just inside an edge, above the text.
+    const places = await page.run(`const at = (element, side) => { const box = element.getBoundingClientRect(); return { x: box.left + side, y: box.top + 3 }; };
+      const all = {};
+      for (const [name, view] of [["original", old], ["modified", now]]) {
+        const cells = [...view.dom.querySelectorAll(".mlrt-table-cell")], cell = text => cells.find(cell => cell.textContent.trim() === text);
+        const word = [...view.contentDOM.querySelectorAll(".mlrt-diff-text")].find(element => element.closest(".cm-line").textContent.includes("task"));
+        const line = word.closest(".cm-line"), plain = [...view.contentDOM.querySelectorAll(".cm-line")].find(line => line.textContent === "# Title");
+        all[name] = { word: at(word, 1), line: at(line, line.getBoundingClientRect().width - 40), plain: at(plain, plain.getBoundingClientRect().width - 40),
+          changedCell: at(cell(name === "original" ? "old" : "new"), 3), changedRow: at(cell("one"), 3), plainCell: at(cell("c"), 3), header: at(cell("A"), 3),
+          changedHeader: at(cell("C"), 3), signs: [...view.dom.querySelectorAll(".mlrt-table-source-line")].map(number => [number.textContent.trim(),
+            win.getComputedStyle(number, "::after").content !== "none"]) };
+      }
+      return all;`);
+    const pixel = await webviewPixels();
+    for (const [side, { signs, ...points }] of Object.entries(places)) {
+      const color = Object.fromEntries(Object.entries(points).map(([name, { x, y }]) => [name, pixel(x, y)]));
+      const apart = (a, b) => Math.hypot(...oklab(color[a]).map((value, index) => value - oklab(color[b])[index]));
+      const word = apart("word", "plain"), line = apart("line", "plain");
+      const seen = { word, line, cell: apart("changedCell", "plainCell"), "cell and header": apart("changedCell", "header"), row: apart("changedRow", "plainCell"), "header row": apart("changedHeader", "header") };
+      if (process.argv.includes("--colors")) console.log(side, color, seen);
+      assert.ok(word > 0.02 || /High Contrast/.test(theme), `changed words are colored: ${word}`);
+      for (const [name, least] of [["cell", word], ["cell and header", word], ["row", line], ["header row", line]]) {
+        assert.ok(seen[name] >= least * 0.95, `${side}, ${name}: ${seen[name].toFixed(3)} against ${least.toFixed(3)} in the text`);
+      }
+      assert.deepEqual(signs, [["3", false], ["5", true], ["12", true], ["14", false]], "signs beside the changed rows");
+    }
+    await screenshot("rendered-cells");
   });
 
   await section("settings: a changed setting keeps the colors of the original's code", async () => {

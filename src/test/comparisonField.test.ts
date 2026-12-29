@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorState, Text } from "@codemirror/state";
-import { createComparisonField, setComparisonDiff, setComparisonFillers } from "../editor/diff/comparisonField";
+import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers } from "../editor/diff/comparisonField";
 import { revealedSource } from "../editor/markdown/sourceReveal";
 import { documentDiff, TextReplacement } from "../shared/diffModel";
 
@@ -96,4 +96,18 @@ test("one large block is colored in one pass over its changes", () => {
   state.field(field).decorations.between(0, doc.length, (from, to) => { if (from < to) marks++; });
   assert.equal(marks, count);
   assert.ok(reads < count * 20, `${reads} reads for ${count} changes`);
+});
+
+test("a table finds its changed rows, and in them the cells that differ", () => {
+  const before = "| a | b |\n| --- | --- |\n| one | two |\n| x | y |\n", after = "| a | b |\n| --- | --- |\n| one | tour |\n| x |  |\n";
+  const at = (text: string): number => after.indexOf(text);
+  const right = open(after, "modified", before, after, [
+    { from: before.indexOf("wo |"), to: before.indexOf(" |\n| x"), insert: "our" }, { from: before.indexOf("y"), to: before.indexOf("y") + 1, insert: "" }]);
+  const { blocks } = right.state.field(right.field);
+  assert.equal(blockAt(blocks, 0, 0), undefined, "the header");
+  const block = blockAt(blocks, at("one"), at("one"))!;
+  assert.equal(blockAt(blocks, at("| x"), at("| x")), block);
+  assert.deepEqual([["one", 3], ["tour", 4], ["x |", 1]].map(([text, length]) => changeWithin(block, at(String(text)), at(String(text)) + Number(length))),
+    [false, true, false]);
+  assert.equal(changeWithin(block, after.length - 3, after.length - 3), true, "a cell the change emptied");
 });

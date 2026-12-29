@@ -45,7 +45,7 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | Path | Role |
 | --- | --- |
 | `src/extension.ts` | The host side: activation, commands, the editor provider, the edit queue, link opening, settings, and the HTML shell with its Content Security Policy |
-| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), and the wrapper around the diff engine (`src/host/diffComputer.ts`) |
+| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), the wrapper around the diff engine (`src/host/diffComputer.ts`), and the worker thread it runs in (`src/host/diffService.ts`, `src/host/diffWorker.ts`) |
 | `src/webview/liveEditor.ts` | Webview entry: creates the editor, talks to the host, tracks pending edits and acknowledgements |
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
@@ -280,10 +280,17 @@ open in both.
   about unsaved changes before it closes a diff tab, except when the group also shows the plain
   file; with unsaved changes the toggle therefore opens the plain file, closes the diff, and turns
   the plain tab into the comparison.
-- **Changes.** `ComparisonSession` holds the original and recomputes shortly after either side
-  changed. `computeDocumentDiff` runs `@vscode/diff`, the only importer of that package, and
-  verifies its result. The page shows changes only for the text it has: until the answer to an edit
-  arrives, the earlier changes are mapped through the edit.
+- **Changes.** `ComparisonSession` holds the original and compares again shortly after either side
+  changed. VS Code releases documents no editor shows, so the original is matched by address and
+  read again when it is released. `computeDocumentDiff` runs `@vscode/diff`, the only importer of
+  that package, and verifies its result. It runs in a worker thread (`DiffService`), because it may
+  take seconds on a long text with small edits everywhere. A session has one comparison under way at
+  most. A page that opens waits 250 ms for the changes; after that it shows both texts, and the
+  changes follow. When the worker fails, everything counts as changed.
+- **What the page shows** are changes for the text it has: until the answer to an edit arrives, the
+  earlier ones are mapped through the edit. New colors and gaps wait while text is composed or a
+  table is dragged in. Keys, Undo and commands act on the side that has the focus; commands that
+  edit are refused in the original.
 - **Two editors on one page.** State that used to be one per page (table selection, selection
   ownership, clipboard) is one per editor. Page-wide listeners ask which editor an element is in.
 - **Leveling.** `comparisonMeasuring` runs inside CodeMirror's own measuring round, so gaps and
@@ -314,10 +321,10 @@ grammars bundled in `src/editor/markdown/markdownBlocks.ts` color the code inste
 ## Build and package
 
 - `npm run compile` type-checks with `tsc` into `dist/` (tests included), bundles the webview with
-  esbuild as one IIFE script, bundles the host as CommonJS with `vscode` external, and copies the
-  WebAssembly asset.
-- The package holds ten files: the manifest, README, license, third-party notices, the host
-  bundle and WebAssembly binary from `dist/`, and the four files in `media/`. `.vscodeignore`
+  esbuild as one IIFE script, bundles the host as CommonJS with `vscode` external and the diff
+  worker beside it, and copies the WebAssembly asset.
+- The package holds twelve files: the manifest, README, license, third-party notices, the host
+  bundle, diff worker and WebAssembly binary from `dist/`, and the five files in `media/`. `.vscodeignore`
   excludes everything and then lets exactly those back in, so a new file ships only when it is
   added there on purpose.
 - `scripts/build-and-install.mjs` installs from the lockfile, packages, reinstalls into the local

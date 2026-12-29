@@ -384,7 +384,8 @@ raw comparison.
   other, so matching lines stay at the same height while you scroll.
 - **A change in hidden syntax shows that syntax.** When `**` became `__`, or only the address of a
   link changed, both sides show the source of that construct.
-- **In a table**, a row that changed is colored as a whole.
+- **In a table**, a row that changed is colored and has its `+` or `-`, and the cells that differ
+  have the stronger color that changed words have in the text.
 - **`Alt+F5` and `Shift+Alt+F5`**, or the arrows in the title bar, go to the next and the previous
   change. The strip on the right marks every change in the document; click it to go there.
 - **The right side is the file itself.** Edit it as in the live editor, with the same Undo and
@@ -463,8 +464,9 @@ Available from the Command Palette under **Markdown Live Editor**.
 - The editor makes no network requests and collects no telemetry.
 - To suggest tags and aliases it reads the Markdown files in your workspace folder. What it reads
   stays in memory.
-- For an open rendered comparison, VS Code's workspace storage keeps the address and the title of
-  the original, so that the tab survives a restart. It keeps no content.
+- For a rendered comparison, VS Code's workspace storage keeps the address and the title of the
+  original, so that the tab survives a restart. It keeps no content, and it forgets closed
+  comparisons when VS Code starts again.
 - Documents are never executed: HTML is inert, code blocks only display, and images are not
   fetched.
 - Links open through VS Code. Script, command and data links are refused.

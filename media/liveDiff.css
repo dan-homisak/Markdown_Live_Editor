@@ -132,8 +132,17 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   background-color: var(--vscode-diffEditorGutter-removedLineBackground, transparent);
 }
 
+/* A table draws its own line numbers. They stay opaque, because the table scrolls below them. */
+.mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-source-line {
+  background-image: linear-gradient(var(--vscode-diffEditorGutter-insertedLineBackground, transparent) 0 100%);
+}
+
+.mlrt-diff-original .mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-source-line {
+  background-image: linear-gradient(var(--vscode-diffEditorGutter-removedLineBackground, transparent) 0 100%);
+}
+
 /* One sign for every row of a wrapped line: 1 px strokes in tiles as high as a row. */
-.cm-gutterElement.mlrt-diff-signed::after {
+:is(.cm-gutterElement.mlrt-diff-signed, .mlrt-diff-signed-row > .mlrt-table-source-line)::after {
   --mlrt-diff-stroke: linear-gradient(transparent calc(50% - 0.5px), currentColor calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
   --mlrt-diff-upright: linear-gradient(transparent calc(50% - 4px), currentColor calc(50% - 4px) calc(50% + 4px), transparent calc(50% + 4px));
   content: "";
@@ -148,7 +157,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
     var(--mlrt-diff-upright) center top / 1px var(--mlrt-editor-line-height, 1.5em) repeat-y;
 }
 
-.mlrt-diff-original .cm-gutterElement.mlrt-diff-signed::after {
+.mlrt-diff-original :is(.cm-gutterElement.mlrt-diff-signed, .mlrt-diff-signed-row > .mlrt-table-source-line)::after {
   background: var(--mlrt-diff-stroke) center top / 8px var(--mlrt-editor-line-height, 1.5em) repeat-y;
 }
 
@@ -161,9 +170,12 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   user-select: none;
 }
 
-/* Rendered tables: whole rows */
+/* Rendered tables: the row, and stronger the cells that differ. The header has no shading of its own
+ * here. Beside it, or on it, a change would be paler than the same change in the text. */
+:where(.mlrt-diff) .mlrt-table th.mlrt-table-cell { background: transparent; }
 .mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-cell { background-image: linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)); }
-.mlrt-table-widget tr.mlrt-diff-whole > .mlrt-table-cell {
+.mlrt-table-widget tr.mlrt-diff-whole > .mlrt-table-cell,
+.mlrt-table-widget tr.mlrt-diff-line > .mlrt-diff-cell {
   background-image: linear-gradient(var(--mlrt-diff-text), var(--mlrt-diff-text)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
 }
 
@@ -187,7 +199,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-viewport:hover { background: var(--vscode-scrollbarSlider-hoverBackground, #646464b3); }
 .mlrt-diff-overview-active .mlrt-diff-viewport { background: var(--vscode-scrollbarSlider-activeBackground, #bfbfbf66); }
 
-body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.mlrt-diff-text, .mlrt-diff-line-break, .mlrt-diff-line > .mlrt-table-cell) {
+/* Where the cells that differ are known, only they are framed: a frame around each cell would hide which. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.mlrt-diff-text, .mlrt-diff-line-break, .mlrt-diff-cell, .mlrt-diff-line:not(:has(.mlrt-diff-cell)) > .mlrt-table-cell) {
   outline: 1px dashed var(--mlrt-diff-border);
   outline-offset: -1px;
 }

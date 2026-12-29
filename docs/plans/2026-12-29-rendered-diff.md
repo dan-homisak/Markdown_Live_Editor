@@ -32,7 +32,7 @@ Status: active. Owner approval: A39, A40, A41, A42.
 - Webview: new `src/editor/diff/`, a mount point in `src/webview/liveEditor.ts`, and selection and
   clipboard state kept per editor instead of per page.
 - Settings: `markdownLiveRenderTables.diff.openAutomatically`, on by default, in step 5.
-- Package: `media/liveDiff.css` and `@vscode/diff` in the host bundle.
+- Package: `media/liveDiff.css`, and `@vscode/diff` in a worker bundle of the host.
 
 ## Test cases
 
