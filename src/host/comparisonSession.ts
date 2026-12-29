@@ -183,6 +183,13 @@ export class ComparisonSession implements vscode.Disposable {
 
   private options(): ComparisonOptions {
     const settings = vscode.workspace.getConfiguration("diffEditor", this.document.uri);
-    return { indicators: settings.get<boolean>("renderIndicators", true), arrows: settings.get<boolean>("renderGutterMenu", true) };
+    return {
+      view: {
+        sideBySide: settings.get<boolean>("renderSideBySide", true),
+        inlineWhenNarrow: settings.get<boolean>("useInlineViewWhenSpaceIsLimited", true),
+        breakpoint: settings.get<number>("renderSideBySideInlineBreakpoint", 900),
+      },
+      indicators: settings.get<boolean>("renderIndicators", true), arrows: settings.get<boolean>("renderGutterMenu", true),
+    };
   }
 }

@@ -14,11 +14,13 @@ export interface ComparisonPanes {
   overview: HTMLElement;
   /** Gives the strip for the arrows its room, or takes it away. */
   showActions(shown: boolean): void;
+  /** One over the other in the same place, or side by side. The original's line numbers have this many digits. */
+  setInline(inline: boolean, digits: number): void;
   /** Calls back whenever the panes have a new size. */
   onLayout(listener: () => void): void;
 }
 
-/** Two editors side by side, with a divider that can be moved. */
+/** Two editors side by side, with a divider that can be moved, or one over the other. */
 export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
   const doc = mount.ownerDocument;
   const element = (className: string, parent: HTMLElement): HTMLElement => {
@@ -80,5 +82,9 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
     if (width === actionsWidth) return;
     actionsWidth = width;
     layout();
+  }, setInline: (inline, digits) => {
+    // The numbers of both sides stand beside each other, so each side leaves room for the other's.
+    root.style.setProperty("--mlrt-diff-original-numbers", `${Math.max(3, digits)}ch`);
+    root.classList.toggle("mlrt-diff-inline", inline);
   } };
 }

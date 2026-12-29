@@ -9,14 +9,16 @@ import { presentTableCell, tableCellPreviewEnabled } from "../table/tableCellPre
 import { synchronizeTableLayoutNow } from "../table/tableLayout";
 import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_WIDGET_SELECTOR, tableBodyRows } from "../table/tableWidgetState";
 import { blockAt, changeWithin, ComparisonValue, RowRoom } from "./comparisonField";
-import { changedCell, displayRanges } from "./wovenTables";
+import { changedCell, displayRanges, OldRow, WovenTable } from "./wovenTables";
 
 const HIGHLIGHT = "mlrt-diff-cell-text";
 const LAYER = "mlrt-diff-cell-marks";
+/** Rows of the original in the modified table. They are gaps with text in them, so whatever counts rows skips them. */
+const OLD_ROW_CLASS = "mlrt-table-old-row";
 
 /** Changed characters of one cell, in offsets into the text it holds for editing. */
 interface CellMarks { cell: HTMLElement; ranges: TextRange[] }
-type Drawn = Pick<ComparisonValue, "blocks" | "tables" | "rooms" | "indicators"> & { model: ParsedTable; marks: CellMarks[] };
+type Drawn = Pick<ComparisonValue, "blocks" | "tables" | "rooms" | "indicators" | "inline"> & { model: ParsedTable; marks: CellMarks[] };
 
 /**
  * Draws one side of a comparison into its rendered tables: the colors of rows and cells, the
@@ -47,13 +49,13 @@ export class ComparisonTables {
 
   /** Brings the mounted tables up to date. Only those that changed are touched. */
   public draw(): void {
-    const { view } = this, { blocks, tables, rooms, indicators } = view.state.field(this.field);
+    const { view } = this, { blocks, tables, rooms, indicators, inline } = view.state.field(this.field);
     let resized = false;
     for (const wrapper of this.mounted()) {
       const model = getRenderedTableModel(wrapper), last = this.drawn.get(wrapper);
       if (!model || model.to > view.state.doc.length) continue;
-      if (last && last.model === model && last.blocks === blocks && last.tables === tables && last.rooms === rooms && last.indicators === indicators) continue;
-      const drawn: Drawn = { blocks, tables, rooms, indicators, model, marks: [] };
+      if (last && last.model === model && last.blocks === blocks && last.tables === tables && last.rooms === rooms && last.indicators === indicators && last.inline === inline) continue;
+      const drawn: Drawn = { blocks, tables, rooms, indicators, inline, model, marks: [] };
       this.drawn.set(wrapper, drawn);
       if (this.drawTable(wrapper, drawn)) {
         synchronizeTableLayoutNow(wrapper, model, view);
@@ -68,14 +70,21 @@ export class ComparisonTables {
   }
 
   /** Answers whether the table may have another height now. */
-  private drawTable(wrapper: HTMLElement, { blocks, tables, rooms, indicators, model, marks }: Drawn): boolean {
+  private drawTable(wrapper: HTMLElement, { blocks, tables, rooms, indicators, inline, model, marks }: Drawn): boolean {
     const table = tables.find(({ from }) => from === model.from), alone = new Set(table?.rows), columns = new Set(table?.columns);
     const roomAt = new Map(rooms.filter(({ at }) => at >= model.from && at <= model.to).map(room => [room.at, room]));
     const header = wrapper.querySelector<HTMLTableRowElement>("thead tr"), rows = [header, ...tableBodyRows(wrapper)];
-    let resized = false;
+    const holds = (ranges: readonly TextRange[] = []): boolean => ranges.some(({ from, to }) => from <= model.from && to >= model.to);
+    const woven = inline?.woven.find(({ from }) => from === model.from), numbers = new Map(woven?.numbers.map(({ at, line }) => [at, line]));
+    let resized = toggle(wrapper, "mlrt-diff-shown", holds(inline?.shown));
+    if (toggle(wrapper, "mlrt-diff-taken", holds(inline?.taken))) resized = true;
+    if (removeOldRows(wrapper)) resized = true;
     [model.header, ...model.body].forEach((source, index) => {
       const row = rows[index];
       if (!row) return;
+      const number = row.querySelector<HTMLElement>(":scope > .mlrt-table-source-line"), line = numbers.get(source.from);
+      if (number && line) number.dataset.originalLine = `${line}`;
+      else if (number) delete number.dataset.originalLine;
       // The row of dashes below the header is not drawn, so the header stands for it.
       const dashes = index === 0 ? model.delimiter : undefined;
       const block = blockAt(blocks, source.from, (dashes ?? source).to);
@@ -95,7 +104,30 @@ export class ComparisonTables {
       const room = roomAt.get(source.from);
       if (drawRoom(wrapper, row, index === 0, index === model.body.length, room, model.columnCount)) resized = true;
     });
+    if (woven && this.drawOldRows(wrapper, woven, model, rows, indicators, marks)) resized = true;
     return resized;
+  }
+
+  /** The original's rows, each above the one that replaced it. */
+  private drawOldRows(wrapper: HTMLElement, woven: WovenTable, model: ParsedTable, rows: readonly (HTMLElement | null)[], indicators: boolean, marks: CellMarks[]): boolean {
+    const places = new Map([model.header, ...model.body].map((source, index) => [source.from, rows[index]]));
+    for (const old of woven.rows) {
+      const { row, cells } = createOldRow(wrapper.ownerDocument, old, rows[0], indicators), place = places.get(old.at);
+      cells.forEach((cell, column) => {
+        const { ranges } = old.cells[column];
+        if (!this.showSource(cell, ranges)) presentTableCell(cell, old.cells[column].value, tableCellPreviewEnabled(this.view));
+        if (ranges.length > 0) marks.push({ cell, ranges });
+      });
+      if (old.head) {
+        // The rows of a header are counted, so the old one stands in a group of its own.
+        const head = wrapper.ownerDocument.createElement("tfoot");
+        head.className = "mlrt-table-old-head";
+        head.append(row);
+        wrapper.querySelector("thead")?.before(head);
+      } else if (place) place.before(row);
+      else wrapper.querySelector("tbody")?.append(row);
+    }
+    return woven.rows.length > 0;
   }
 
   /** A change that rendering would hide shows the source of its cell, as it does in the text. */
@@ -124,7 +156,7 @@ export class ComparisonTables {
           if (from === to) collectPlace(cell, range, rings);
           else if (range && !range.collapsed) {
             ranges.push(range);
-            if (framed) collectCellRings(cell, range, rings, "mlrt-diff-cell-frame");
+            if (framed) collectCellRings(cell, range, rings, cell.classList.contains("mlrt-table-old-cell") ? "mlrt-diff-cell-frame mlrt-diff-old-frame" : "mlrt-diff-cell-frame");
           }
         }
       }
@@ -151,6 +183,39 @@ export class ComparisonTables {
     }
     return [];
   }
+}
+
+function toggle(element: HTMLElement, name: string, on: boolean): boolean {
+  if (element.classList.contains(name) === on) return false;
+  element.classList.toggle(name, on);
+  return true;
+}
+
+function removeOldRows(wrapper: HTMLElement): boolean {
+  const old = Array.from(wrapper.querySelectorAll(`.mlrt-table-old-head, tbody > .${OLD_ROW_CLASS}`));
+  for (const element of old) element.remove();
+  return old.length > 0;
+}
+
+/** Looks like a row of the original's table and is no cell to the editor: nothing can be typed or selected in it. */
+function createOldRow(doc: Document, { line, head, whole, cells }: OldRow, header: HTMLElement | null, indicators: boolean): { row: HTMLElement; cells: HTMLElement[] } {
+  const row = doc.createElement("tr"), number = doc.createElement("td"), aligned = header?.querySelectorAll<HTMLElement>(":scope > .mlrt-table-cell");
+  row.className = `${TABLE_GAP_CLASS} ${OLD_ROW_CLASS} mlrt-diff-line`;
+  row.classList.toggle("mlrt-diff-whole", whole);
+  row.classList.toggle("mlrt-diff-signed-row", indicators);
+  row.contentEditable = "false";
+  number.className = "mlrt-table-old-number";
+  number.dataset.originalLine = `${line}`;
+  const own = cells.map(({ value, changed }, column) => {
+    const cell = doc.createElement(head ? "th" : "td");
+    cell.className = "mlrt-table-old-cell";
+    cell.classList.toggle("mlrt-diff-cell", changed && !whole);
+    cell.dataset.sourceValue = value;
+    cell.style.textAlign = aligned?.[column]?.style.textAlign ?? "";
+    return cell;
+  });
+  row.append(number, ...own);
+  return { row, cells: own };
 }
 
 function gapBelow(wrapper: HTMLElement): Element | null {
@@ -204,5 +269,5 @@ function collectPlace(cell: HTMLElement, range: Range | null, rings: Map<HTMLEle
   }
   const list = rings.get(scroll) ?? [];
   rings.set(scroll, list);
-  list.push({ left: left - origin.left + scroll.scrollLeft, top: top - origin.top + scroll.scrollTop, width: 3, height, className: "mlrt-diff-cell-missing" });
+  list.push({ left: left - origin.left + scroll.scrollLeft, top: top - origin.top + scroll.scrollTop, width: 3, height, className: cell.classList.contains("mlrt-table-old-cell") ? "mlrt-diff-cell-missing mlrt-diff-old-missing" : "mlrt-diff-cell-missing" });
 }

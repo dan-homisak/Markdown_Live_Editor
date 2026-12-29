@@ -47,7 +47,7 @@ import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
 import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighlighting";
 import { InitialCodeHighlighting } from "../shared/codeHighlighting";
 import { computeMinimalTextChange } from "../shared/textChange";
-import { ComparisonCommandMessage, ComparisonMessage, ComparisonState } from "../shared/comparison";
+import { COMPARISON_COMMANDS, ComparisonCommandMessage, ComparisonMessage, ComparisonState } from "../shared/comparison";
 import { focusedElementIn } from "../editor/editorScope";
 import { comparisonMeasuring, ComparisonController } from "../editor/diff/comparisonController";
 import { createComparisonField } from "../editor/diff/comparisonField";
@@ -669,7 +669,8 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
   }
   if (message && typeof message === "object" && "type" in message && message.type === "findCommand" &&
       "action" in message && (message.action === "find" || message.action === "replace")) {
-    if (comparison && originalHasFocus()) openFind(comparison.original.view);
+    // Inline there is one document to look in.
+    if (comparison && !comparison.controller.isInline && originalHasFocus()) openFind(comparison.original.view);
     else openFind(view, { replace: message.action === "replace" });
     return;
   }
@@ -1638,7 +1639,7 @@ function isComparisonMessage(value: unknown): value is ComparisonMessage {
 
 function isComparisonCommandMessage(value: unknown): value is ComparisonCommandMessage {
   return !!value && typeof value === "object" && "type" in value && value.type === "comparisonCommand" &&
-    "command" in value && (value.command === "nextChange" || value.command === "previousChange");
+    "command" in value && COMPARISON_COMMANDS.some(command => command === value.command);
 }
 
 function createClipboardDocumentToken(): string {

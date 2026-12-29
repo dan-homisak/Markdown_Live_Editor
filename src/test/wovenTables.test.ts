@@ -54,7 +54,7 @@ test("a changed header or alignment shows the old header", () => {
   const rows = ["| one | a |", "| two | b |"];
   assert.deepEqual(woven(text("| Key | Text |", "| --- | --- |", ...rows), text("| Key | Words |", "| --- | --- |", ...rows)).map(value => value.split("\n")[0]),
     ["1 head above 1: Key | [Text]*"]);
-  assert.match(woven(text("| Key | Text |", "| --- | --- |", ...rows), text("| Key | Text |", "| --- | --: |", ...rows))[0], /^1 head above 1: Key \| Text\*\nnumbers 3=3 4=4$/u);
+  assert.match(woven(text("| Key | Text |", "| --- | --- |", ...rows), text("| Key | Text |", "| --- | ---: |", ...rows))[0], /^1 head above 1: Key \| Text\*\nnumbers 3=3 4=4$/u);
 });
 
 test("cells keep their line breaks and pipes as the editor shows them", () => {

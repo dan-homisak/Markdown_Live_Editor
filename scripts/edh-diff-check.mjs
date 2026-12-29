@@ -784,6 +784,46 @@ try {
     }
   });
 
+  /** What stands where in the inline view: numbers of both sides, colored lines, the arrows and the overview's marks. */
+  const inlineLayout = page => page.run(`const frame = doc.querySelector(".mlrt-diff").getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
+    const box = element => { const rect = element.getBoundingClientRect(); return { left: round(rect.left - frame.left), right: round(rect.right - frame.left), top: round(rect.top - frame.top), bottom: round(rect.bottom - frame.top) }; };
+    const numbers = view => Object.fromEntries([...view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].filter(element => element.style.visibility !== "hidden" && element.textContent)
+      .map(element => [element.textContent, { top: box(element).top, right: round(box(element).right - parseFloat(win.getComputedStyle(element).paddingRight)) }]));
+    const lines = view => [...view.contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")].filter(line => win.getComputedStyle(line).visibility === "visible")
+      .map(line => ({ ...box(line), text: line.textContent, tint: win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/g).at(-1) }));
+    return { inline: doc.querySelector(".mlrt-diff").classList.contains("mlrt-diff-inline"), numbers: { original: numbers(old), modified: numbers(now) }, removed: lines(old), added: lines(now),
+      marks: [...doc.querySelectorAll(".mlrt-diff-marks > div")].map(element => ({ original: element.parentElement.classList.contains("mlrt-diff-marks-original"), top: box(element).top })) };`);
+  const setDiff = (name, value) => api(`await vscode.workspace.getConfiguration("diffEditor").update(${JSON.stringify(name)}, ${JSON.stringify(value)}, vscode.ConfigurationTarget.Global);`);
+
+  await section("inline: old lines stand above the new ones, as in the stock diff", async () => {
+    await closeAll();
+    await setDiff("renderSideBySide", false);
+    await openStock();
+    await stockChanges();
+    await sleep(500);
+    const stock = await evaluate(workbench, `(() => { const root = document.querySelector(".monaco-diff-editor"), frame = root.getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
+      const box = element => { const rect = element.getBoundingClientRect(); return { left: round(rect.left - frame.left), right: round(rect.right - frame.left), top: round(rect.top - frame.top), bottom: round(rect.bottom - frame.top) }; };
+      const numbers = name => Object.fromEntries([...root.querySelectorAll(".editor." + name + " .line-numbers")].filter(element => element.textContent).map(element => [element.textContent, { top: box(element).top, right: box(element).right }]));
+      return { numbers: { original: numbers("original"), modified: numbers("modified") }, removed: [...root.querySelectorAll(".view-zones .view-lines.line-delete, .view-zones .line-delete .view-lines")].map(box),
+        zones: [...root.querySelectorAll(".view-zones .line-delete")].map(element => ({ name: element.className, ...box(element), color: getComputedStyle(element).backgroundColor })),
+        added: [...root.querySelectorAll(".editor.modified .view-overlays .line-insert")].map(element => ({ ...box(element), color: getComputedStyle(element).backgroundColor })),
+        arrows: [...root.querySelectorAll(".gutterItem .background")].map(box).sort((a, b) => a.top - b.top) }; })()`);
+    await screenshot("stock-inline");
+    await toggle();
+    const page = await rendered();
+    await sleep(300);
+    await screenshot("rendered-inline");
+    const seen = await inlineLayout(page);
+    assert.equal(seen.inline, true);
+    console.log(JSON.stringify({ stock: { ...stock, numbers: undefined }, seen: { ...seen, numbers: undefined } }).slice(0, 6000));
+    for (const side of ["original", "modified"]) {
+      const lines = Object.keys(stock.numbers[side]).filter(line => Number(line) <= 34 && line in seen.numbers[side]);
+      assert.ok(lines.length > 20, `${side}: ${lines.length} rows compared`);
+      for (const line of lines) for (const name of ["top", "right"]) near(seen.numbers[side][line][name], stock.numbers[side][line][name], `${side} line ${line}, ${name}`);
+    }
+  });
+  await setDiff("renderSideBySide", undefined);
+
   await section("bring: each arrow brings its change over, in one Undo step", async () => {
     const version = kind => ["# Title", "", `The ${kind === "old" ? "old" : "new"} cat and the ${kind === "old" ? "old" : "new"} dog.`, "", "Same.", ...(kind === "old" ? ["Gone.", ""] : [""]), "| Key | Text | Number |", "| --- | --- | --- |",
       `| first | ${kind === "old" ? "before" : "after"} | ${kind === "old" ? 1 : 11} |`, ...(kind === "old" ? [] : ["| added | row | 5 |"]), "| last | same | 2 |", "", ...(kind === "old" ? [] : ["Added."]), "The end.", ""].join(kind === "old" ? "\n" : "\r\n");

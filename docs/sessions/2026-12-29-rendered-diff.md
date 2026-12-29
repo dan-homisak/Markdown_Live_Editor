@@ -6,9 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: `inlineLayout.ts` and `wovenTables.ts` have their tests; one of the latter fails (a table where only the
-  dashes changed gives no old header). Next: field, `comparisonTables.ts` (old header in a `tfoot` before `thead`,
-  old rows as gaps), controller, panes, CSS, settings, commands; then collapsed regions
+- Next step: the inline view is wired in and draws in the window; the host check's section `inline` compares it with
+  stock and is being written. Then: collapsed regions (checkpoint 20), all themes, review, documents, merge
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.259, with steps 1 to 3
@@ -34,9 +33,7 @@ Status: open · Updated: 2026-12-29
 - Learned, from code and not tried: a view type whose file pattern matches nothing should stay out
   of the list of editors; Claude Code finds its diff by its tab and takes the tab closing as a
   rejection.
-- Learned: the engine merges an edited table cell with a row inserted after it, so tables need
-  their own row, column and cell matching. Four small cases were correct; 8,000 lines with 83
-  changes took 13 ms.
+- Learned: the engine merges an edited table cell with a row inserted after it, so tables need their own matching.
 
 ### 2. How the page holds two editors
 
@@ -144,16 +141,6 @@ Status: open · Updated: 2026-12-29
 - Fixed on the way: the line with the caret lost the color of its change while text or cells were selected.
 - A rendered tab beside another extension's comparison now closes with it, unless there is something to save.
 
-### 17. Stock facts for step 4
-
-- Settings: `diffEditor.renderSideBySide`, `useInlineViewWhenSpaceIsLimited` (on),
-  `renderSideBySideInlineBreakpoint` (900 px), `hideUnchangedRegions.enabled` (off), `.contextLineCount` 3,
-  `.minimumLineCount` 3, `.revealLineCount` 20. Commands: `toggle.diff.renderSideBySide`,
-  `diffEditor.setViewMode.inline`, `.sideBySide`, `.automatic`; `diffEditor.toggleCollapseUnchangedRegions` (icon `map`).
-- A collapsed region is a bar of 24 px in `diffEditor.unchangedRegionBackground` and `...Foreground`, 13 px text, with
-  4 px handles above and below that turn `focusBorder` under the pointer and can be dragged.
-- In the inline view the arrows have the `discard` icon in place of the arrow.
-
 ### 18. The review of step 3
 
 - Fixed, each with a test that failed first: arrows stayed behind after a short wheel scroll; a drag
@@ -197,3 +184,17 @@ Status: open · Updated: 2026-12-29
   Any other table a change touches is shown whole above the new one, so a changed piece grows to whole tables.
 - Pull request 7: its conflict (only `docs/PROGRESS.md`) is resolved by the session that owns the branch.
 - An extension's menu cannot show a check mark, so the view modes are commands with the stock names.
+
+### 20. Inline built, regions designed
+
+- Built: `inlineView.ts` (what each editor shows, what each arrow covers), `wovenTables.ts`, `diffSettings.ts` (the
+  view commands write the stock settings), selection of the original kept within lines that show, find always in the
+  modified side when inline. Old table rows cannot be selected. A random test shows no removed line is left out.
+- Stock facts, regions: each has a full extent and a hidden rest, with rows shown above and below. On a new diff a
+  region is split around what was visible; if all of it was, it stays and can be folded again (glyph in the margin).
+  Its lines have `diffEditor.unchangedCodeBackground`. "Collapse/Show All Unchanged Regions" are commands too.
+- Design, regions (agent): `regions.ts` holds that by line. A region that covers part of a table is cut there: text
+  gets a block bar, rows of a table that both sides have get a bar as a row, with the hidden rows without height so that
+  the focus can still reach them and show them. Where one side has no table, those lines stay shown.
+- The bar: 24 px, `diffEditor.unchangedRegionBackground`, `...Foreground`, `...Shadow`; "N hidden lines", then headings
+  that begin in it and reach beyond; a click on an edge shows `revealLineCount` lines, a drag any number.

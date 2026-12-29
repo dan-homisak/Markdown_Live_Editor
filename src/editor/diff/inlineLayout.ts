@@ -1,3 +1,4 @@
+import type { ViewModeOptions } from "../../shared/comparison";
 import type { DiffBlock, LineRange } from "../../shared/diffModel";
 import type { TableDiff } from "../../shared/tableDiff";
 import type { LineSpan, Segment } from "./alignment";
@@ -113,15 +114,6 @@ function withTables(span: LineSpan, tables: readonly LineRange[]): LineSpan {
 /** Has lines of the table, or adds some between two of its lines. */
 function meets(lines: LineRange, table: LineRange): boolean {
   return lines.start < table.end && lines.end > table.start && (lines.start < lines.end || lines.start > table.start);
-}
-
-export interface ViewModeOptions {
-  /** `diffEditor.renderSideBySide` */
-  sideBySide: boolean;
-  /** `diffEditor.useInlineViewWhenSpaceIsLimited` */
-  inlineWhenNarrow: boolean;
-  /** `diffEditor.renderSideBySideInlineBreakpoint`, in CSS pixels */
-  breakpoint: number;
 }
 
 /** Changes of the width that follow each other this fast come from one drag. */

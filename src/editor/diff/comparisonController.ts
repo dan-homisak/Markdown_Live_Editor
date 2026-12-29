@@ -17,6 +17,8 @@ import { ActionItem, ComparisonActions } from "./comparisonActions";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
 import { ComparisonTables } from "./comparisonTables";
+import { ViewMode } from "./inlineLayout";
+import { InlineView, inlineView } from "./inlineView";
 import { selectedSource } from "./selectedSource";
 import { DrawnPair, TableLeveler } from "./tableLeveling";
 
@@ -64,7 +66,7 @@ export class ComparisonController {
   /** The stretches the diff on show puts level; null while the text is newer than it. */
   private segments: readonly Segment[] | null = null;
   private tables: readonly TableDiff[] = [];
-  private readonly leveler = new TableLeveler();
+  private leveler = new TableLeveler();
   private waiting: ComparisonState | null = null;
   private latest: ComparisonState | null = null;
   private alignmentQueued = false;
@@ -89,6 +91,9 @@ export class ComparisonController {
   private outdatedSince = 0;
   /** The mouse button is down on an arrow. The arrow stays and stands for what was selected when the press began. */
   private pressedOnArrow = false;
+  private readonly mode = new ViewMode({ sideBySide: true, inlineWhenNarrow: true, breakpoint: 900 });
+  /** What the inline view shows, or null while the sides stand beside each other. */
+  private inline: InlineView | null = null;
   /** What the marks beside the scrollbar were painted from. */
   private painted: readonly unknown[] = [];
 
@@ -138,13 +143,19 @@ export class ComparisonController {
     page.addEventListener(TABLE_SELECTION_CHANGE_EVENT, () => this.queueActions(), true);
     panes.root.addEventListener("wheel", event => this.scrollBoth(event), { passive: false });
     panes.overview.addEventListener("pointerdown", event => this.dragViewport(event));
+    this.mode.setWidth(panes.root.clientWidth);
     panes.onLayout(() => {
+      this.mode.setWidth(panes.root.clientWidth);
+      if (this.mode.inline !== this.isInline) this.reapply();
       this.alignmentsInARow = 0;
       original.view.requestMeasure();
       modified.view.requestMeasure();
       this.paintOverview();
     });
   }
+
+  /** Both editors stand in the same place, and there is nothing to read in the original by itself. */
+  public get isInline(): boolean { return !!this.inline; }
 
   public apply(state: ComparisonState): void {
     if (state.originalText !== undefined) this.setOriginalText(state.originalText);
@@ -230,6 +241,11 @@ export class ComparisonController {
   }
 
   public run(command: ComparisonCommandMessage["command"]): void {
+    if (command === "automaticView") {
+      this.mode.reset();
+      if (this.mode.inline !== this.isInline) this.reapply();
+      return;
+    }
     // Text that is being composed keeps its caret.
     if (this.isBusy()) return;
     const { view, field } = this.sides.modified, { blocks } = view.state.field(field);
@@ -289,11 +305,13 @@ export class ComparisonController {
       return;
     }
     this.waiting = null;
-    const old = original.view.state.doc.toString(), effects = setComparisonDiff.of({ diff: waiting.diff, indicators: waiting.options.indicators });
-    original.view.dispatch({ effects });
-    modified.view.dispatch({ effects });
-    this.segments = comparisonSegments(alignedLines(old, text, waiting.diff),
-      [original.view.state.doc.lines + 1, modified.view.state.doc.lines + 1], waiting.diff.blocks);
+    const { doc } = original.view.state, old = doc.toString(), { diff } = waiting, { indicators, view } = waiting.options;
+    // Somebody who has the screen read to them gets one document after the other however narrow it is, as in the stock diff.
+    const { classList } = this.panes.root.ownerDocument.body;
+    this.mode.setOptions({ ...view, inlineWhenNarrow: view.inlineWhenNarrow && !classList.contains("vscode-using-screen-reader") });
+    this.setInline(this.mode.inline ? inlineView(doc, modified.view.state.doc, diff) : null);
+    for (const name of ["original", "modified"] as const) this.sides[name].view.dispatch({ effects: setComparisonDiff.of({ diff, indicators, inline: this.inline?.[name] }) });
+    this.segments = this.inline?.segments ?? comparisonSegments(alignedLines(old, text, diff), [doc.lines + 1, modified.view.state.doc.lines + 1], diff.blocks);
     this.tables = waiting.diff.tables ?? [];
     this.showsArrows = waiting.options.arrows;
     this.chosen = null;
@@ -303,6 +321,23 @@ export class ComparisonController {
     const untouched = modified.view.scrollDOM.scrollTop < 1 && modified.view.state.selection.main.head === 0;
     if (this.revealsFirst && untouched) this.revealFirstChange();
     this.revealsFirst = false;
+  }
+
+  private setInline(next: InlineView | null): void {
+    const changed = !next !== !this.inline;
+    this.inline = next;
+    this.panes.setInline(!!next, `${this.sides.original.view.state.doc.lines}`.length);
+    if (!changed) return;
+    this.actions.setInline(!!next);
+    this.leveler = new TableLeveler();
+    this.leader = "modified";
+    // Nothing in the original has the focus when it is not a document of its own any more.
+    if (next && focusedElementIn(this.sides.original.view)) this.sides.modified.view.focus();
+    for (const side of Object.values(this.sides)) {
+      side.measured = [];
+      side.view.dispatch({ effects: setComparisonRooms.of([]) });
+      side.view.requestMeasure();
+    }
   }
 
   /** After the measuring that is under way, and still before the next paint. */
@@ -360,7 +395,7 @@ export class ComparisonController {
       const from = chosen[0].from - 1, to = chosen[chosen.length - 1].to + 1;
       const first = countLeading(blocks, block => block.to < from), last = countLeading(blocks, block => block.from <= to) - 1;
       if (first <= last) {
-        const { top } = this.extentOf(blocks[first]), end = this.extentOf(blocks[last]);
+        const { top } = this.extentOf(first), end = this.extentOf(last);
         items.push({ id: "selection", top, height: end.top + end.height - top, label: "Revert Selection", always: true,
           // What was selected when the press began.
           run: () => this.bringOver(current, current ? this.selected(current) : []) });
@@ -368,9 +403,9 @@ export class ComparisonController {
     } else {
       const start = countLeading(blocks, block => block.to < view.viewport.from), end = countLeading(blocks, block => block.from <= view.viewport.to);
       // A long table is drawn as a whole. Changes stand below each other, so a few of them tell which are in view.
-      const above = countLeading(blocks.slice(start, end), block => { const { top, height } = this.extentOf(block); return top + height < 0; });
+      const above = countLeading(Array.from({ length: Math.max(0, end - start) }, (_, index) => start + index), index => { const { top, height } = this.extentOf(index); return top + height < 0; });
       for (let index = start + above; index < end; index++) {
-        const { top, height } = this.extentOf(blocks[index]);
+        const { top, height } = this.extentOf(index);
         if (top > room) break;
         items.push({ id: `${index}`, top, height, label: "Revert Block", always: false,
           run: () => this.bringOver(current, current?.reverts.block(index) ?? []) });
@@ -379,13 +414,24 @@ export class ComparisonController {
     this.actions.show(items, room);
   }
 
-  /** How far down a change reaches, with the room beside lines and rows that are gone. Heights count from the top of the pane. */
-  private extentOf({ from, to, empty }: SideBlock): { top: number; height: number } {
-    const { view, tables } = this.sides.modified, { doc } = view.state, fillers = this.fillers("modified"), pane = view.scrollDOM.getBoundingClientRect();
+  /** How far down a change reaches, in the inline view with the old lines above it. Heights count from the top of the pane. */
+  private extentOf(index: number): { top: number; height: number } {
+    const { view, field } = this.sides.modified, own = this.extentIn("modified", view.state.field(field).blocks[index]), above = this.inline?.above[index];
+    if (!above) return own;
+    const old = this.extentIn("original", { ...above, empty: false }), top = Math.min(own.top, old.top);
+    return { top, height: Math.max(own.top + own.height, old.top + old.height) - top };
+  }
+
+  /** Where the lines and rows of one side stand, with the room beside those that are gone. */
+  private extentIn(name: ComparisonSide, { from, to, empty }: Pick<SideBlock, "from" | "to" | "empty">): { top: number; height: number } {
+    const { view, tables } = this.sides[name], { doc } = view.state, fillers = this.fillers(name), pane = view.scrollDOM.getBoundingClientRect();
     const isGap = (row: Element | null | undefined): row is Element => !!row?.classList.contains(TABLE_GAP_CLASS);
     /** Rows that are gone beside a changed one belong to the same change. */
     const edge = (row: Element, side: "top" | "bottom"): number => {
-      for (let next: Element | null = row; isGap(next = side === "top" ? row.previousElementSibling : row.nextElementSibling);) row = next;
+      const beside = (element: Element): Element | null | undefined => side === "bottom" ? element.nextElementSibling
+        // The old header is in a group of its own above the header.
+        : element.previousElementSibling ?? element.closest("thead")?.previousElementSibling?.firstElementChild;
+      for (let next: Element | null | undefined = row; isGap(next = beside(row));) row = next;
       return (row.getBoundingClientRect()[side] - pane.top) / view.scaleY;
     };
     const topOf = (line: number): number => drawnTop(view, fillers, line) - view.scrollDOM.scrollTop, line = doc.lineAt(from).number;
@@ -460,13 +506,15 @@ export class ComparisonController {
   }
 
   private drawnPairs(): DrawnPair[] {
+    // In the inline view a table that changed has the old rows in it or above it, and nothing beside it.
+    const changed = this.inline ? [] : this.tables;
     const mounted = ({ view }: Side): Map<number, HTMLElement> => new Map(Array.from(view.contentDOM.querySelectorAll<HTMLElement>(TABLE_WIDGET_SELECTOR)).flatMap(wrapper => {
       const table = getRenderedTableModel(wrapper);
       return table ? [[table.startLine + 1, wrapper] as const] : [];
     }));
     const old = mounted(this.sides.original);
     return Array.from(mounted(this.sides.modified)).flatMap(([line, modified]): DrawnPair[] => {
-      const table = this.tables.find(({ modified: { start } }) => start === line);
+      const table = changed.find(({ modified: { start } }) => start === line);
       if (table) {
         const original = old.get(table.original.start);
         return original ? [{ original, modified, rows: table.rows }] : [];
@@ -563,7 +611,19 @@ export class ComparisonController {
     const scale = height / Math.max(1, modified.view.scrollDOM.scrollHeight);
     const spans: Record<ComparisonSide, { top: number; bottom: number }[]> = { original: [], modified: [] };
     const lines = { original: this.lines("original"), modified: this.lines("modified") };
-    for (const segment of this.segments ?? []) {
+    const { inline } = this;
+    if (inline && this.segments) for (const name of ["original", "modified"] as const) {
+      const { view, field } = this.sides[name];
+      view.state.field(field).blocks.forEach((block, index) => {
+        if (block.empty) return;
+        // Rows of the original that stand in the modified table are marked beside the ones that replaced them.
+        const place = name === "original" && inline.original.taken.some(({ from, to }) => block.from >= from && block.to <= to) ? modified : this.sides[name];
+        const { from, to } = place.view.state.field(place.field).blocks[index], lineAt = (at: number): number => place.view.state.doc.lineAt(at).number;
+        const side = place === modified ? "modified" : "original", at = (line: number): number => drawnTop(place.view, this.fillers(side), line);
+        spans[name].push({ top: at(lineAt(from)), bottom: at(lineAt(to) + 1) });
+      });
+    }
+    for (const segment of inline ? [] : this.segments ?? []) {
       if (!segment.changed) continue;
       const top = drawnTop(modified.view, this.fillers("modified"), segment.modified.from);
       for (const name of ["original", "modified"] as const) {
