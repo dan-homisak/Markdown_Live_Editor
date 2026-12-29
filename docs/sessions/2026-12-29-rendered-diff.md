@@ -99,16 +99,8 @@ Status: open · Updated: 2026-12-29
 
 ### 8. Older checks, measurement, review
 
-- All ten older host checks exit 0; `scripts/edh-diff-check.mjs` 12 of 12, now with a repository
-  whose comparisons Source Control opens, working tree and index. Milestone 15 is in PROGRESS.
-- 18,338 lines, 416 changes: shown in 2.8 s; typing 248 ms a key, 254 ms in the ordinary live editor
-  alone. Cause: `classifyMarkdownLists` compares every node with every table on each edit. Older than
-  this work and proposed as a task of its own.
-- Row and column matching for step 2 is written and tested outside the tree (`tableMatch.ts`: align
-  columns by name and content, then rows by the columns both sides have).
-- The review of step 1 found no wrong write to a file and eleven things to fix: lookups that search
-  the whole page instead of one side, changes hidden in a folded callout or a row of dashes, an
-  original that goes stale, lost code colors, and work that blocks or grows too fast.
+- Results are in PROGRESS, milestone 15. Typing is slow in long documents with many lists because of
+  `classifyMarkdownLists`; older than this work and proposed as a task of its own.
 
 ### 10. Review findings fixed; tables need to stand out more
 
