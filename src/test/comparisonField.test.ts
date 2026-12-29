@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorState, Text } from "@codemirror/state";
-import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers } from "../editor/diff/comparisonField";
+import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers, setComparisonRooms } from "../editor/diff/comparisonField";
 import { revealedSource } from "../editor/markdown/sourceReveal";
-import { documentDiff, TextReplacement } from "../shared/diffModel";
+import { DocumentDiff, documentDiff, TextReplacement } from "../shared/diffModel";
 
 function open(doc: string, side: "original" | "modified", original: string, modified: string, edits: TextReplacement[]) {
   const { field, extension } = createComparisonField(side);
@@ -110,4 +110,35 @@ test("a table finds its changed rows, and in them the cells that differ", () => 
   assert.deepEqual([["one", 3], ["tour", 4], ["x |", 1]].map(([text, length]) => changeWithin(block, at(String(text)), at(String(text)) + Number(length))),
     [false, true, false]);
   assert.equal(changeWithin(block, after.length - 3, after.length - 3), true, "a cell the change emptied");
+});
+
+test("changes in tables and the room in them follow typing until the next diff", () => {
+  const old = "| a | b |\n| --- | --- |\n| one | 1 |\n| two | 2 |\n", now = "| a | new | b |\n| --- | --- | --- |\n| one | x | 10 |\n| add | x | 5 |\n| two | x | 2 |\n";
+  const tables = [{ original: { start: 1, end: 5 }, modified: { start: 1, end: 6 }, columns: [[0, 0], [null, 1], [1, 2]] as [number | null, number | null][],
+    rows: [[0, 0], [null, 1], [1, 2]] as [number | null, number | null][],
+    cells: [{ original: null, modified: { from: 6, to: 9 }, inner: [{ original: { from: 5, to: 5 }, modified: { from: 6, to: 9 } }] },
+      { original: { from: 32, to: 33 }, modified: { from: 48, to: 50 }, inner: [{ original: { from: 33, to: 33 }, modified: { from: 49, to: 50 } }] }] }];
+  const { field, extension } = createComparisonField("modified");
+  let state = EditorState.create({ doc: now, extensions: extension })
+    .update({ effects: setComparisonDiff.of({ diff: { blocks: [], exact: true, tables }, indicators: true }) }).state;
+  const seen = () => state.field(field).tables.map(table => ({ text: state.sliceDoc(table.from, table.to).length, columns: table.columns,
+    rows: table.rows.map(at => state.doc.lineAt(at).text), cells: table.cells.map(cell => `${state.sliceDoc(cell.from, cell.to)}: ${cell.inner.map(({ from, to }) => state.sliceDoc(from, to)).join()}`) }));
+  assert.deepEqual(seen(), [{ text: now.length - 1, columns: [1], rows: ["| add | x | 5 |"], cells: ["new: new", "10: 0"] }]);
+  state = state.update({ effects: setComparisonRooms.of([{ at: state.doc.line(4).from, least: 40, above: 0, below: 0 }]) }).state;
+  state = state.update({ changes: [{ from: 0, insert: "Above\n" }, { from: 50, insert: "!" }] }).state;
+  assert.deepEqual(seen()[0].cells, ["new: new", "10!: 0"], "what is typed at the end of a cell belongs to it, and is no known change");
+  assert.deepEqual(seen()[0].rows, ["| add | x | 5 |"]);
+  assert.equal(state.doc.lineAt(state.field(field).rooms[0].at).text, "| add | x | 5 |");
+});
+
+test("the room in a table goes when the next diff knows no partner for it", () => {
+  const doc = "| a |\n| --- |\n| one |\n\n| b |\n| --- |\n| two |\n\n| c |\n| --- |\n| three |\n";
+  const { field, extension } = createComparisonField("original");
+  const rooms = [{ at: doc.indexOf("| one"), least: 0, above: 60, below: 0 }, { at: doc.indexOf("| two"), least: 40, above: 0, below: 0 }, { at: doc.indexOf("| three"), least: 40, above: 0, below: 20 }];
+  const state = EditorState.create({ doc, extensions: extension }).update({ effects: setComparisonRooms.of(rooms) }).state;
+  const kept = (diff: DocumentDiff): string[] => state.update({ effects: setComparisonDiff.of({ diff, indicators: true }) }).state.field(field).rooms.map(({ at }) => doc.slice(at, doc.indexOf("\n", at)));
+  const gone = { original: { start: 1, end: 4 }, modified: { start: 1, end: 1 }, inner: [] };
+  const paired = { original: { start: 9, end: 12 }, modified: { start: 6, end: 9 }, columns: [[0, 0]] as [number, number][], rows: [[0, 0]] as [number, number][], cells: [] };
+  assert.deepEqual(kept({ exact: true, blocks: [gone], tables: [paired] }), ["| two |", "| three |"], "a table without a change keeps the height of its rows");
+  assert.deepEqual(kept({ exact: true, blocks: [gone] }), ["| two |"], "a gap needs rows that only the other side has");
 });

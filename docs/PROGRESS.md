@@ -11,7 +11,7 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  and rendered comparisons in milestone 15. The extension version counts the commits on `main` (A36). The installed version
+  and rendered comparisons in milestones 15 and 16. The extension version counts the commits on `main` (A36). The installed version
   is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
@@ -1074,6 +1074,54 @@ macOS, VS Code 1.150, Node.js 24, on the final code unless stated.
 
 Not exercised: Windows and Linux; a comparison opened by GitLens, which the check stands in for with
 ordinary `vscode.diff` tabs; a screen reader; input methods.
+
+## Milestone 16: tables in rendered comparisons (2026-12-29)
+
+Step 2 of [the plan](plans/2026-12-29-rendered-diff.md). Tables are compared by row, column, cell and
+character, with hatched rows where the other side has more and equal heights for rows that belong
+together. The behavior is in section 13 of the [design spec](DESIGN_SPEC.md), the code in
+[ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **The result is checked at run time.** When the lines outside the changes are not the same on both
+  sides, or anything fails, the engine's changes are shown instead. 8,000 random pairs of documents:
+  7,137 compared by cell, no wrong result and no fallback for a failure.
+- **Reviewed** by the `invariant-reviewer` subagent, which found no way to alter a document, a cell, the
+  caret or an edit. Fixed with a failing test first: matching had no limit of time or memory (two
+  tables of 500 rows and 10 columns of long text took 27 s, 20,000 columns asked for 3 GB); a failure
+  in it lost the engine's answer, and the fallback could change it; hatched rows stayed after their
+  table was gone; two rows that traded heights were not leveled again; and a press on a hatched row
+  acted on the row beside it. What is left of the 27 s is the engine's own limit of 5 s, in the worker.
+- **Not changed:** the frame around selected cells also encloses hatched rows between them. What is
+  copied holds the selected cells only.
+- **A test window without the focus** sent Undo to the chat input that VS Code opens at first start.
+  The comparison check starts without that panel now, and emulates the focus when it has none.
+
+- **Typing in a long table is faster everywhere.** Each cell was searched for in the whole table on
+  every key. In a table of 2,000 rows a key took 1.1 s in the ordinary live editor; it takes 0.2 s now.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24, on the final code unless stated. The screen was locked, so the test
+windows had no focus; the comparison and rendering checks emulated it.
+
+- `npm test`: exit 0, 140 of 140 and both bundle checks. `npm run test:agent`: 50 of 50.
+- `node scripts/edh-diff-check.mjs`: 21 of 21 sections in the default theme. The sections `swap`,
+  `tables`, `rows` and `wrap` also in `Default Light Modern` and `Default High Contrast`; the
+  screenshots of the tables were opened in all three.
+- The visual, structure-control, editor-state, editing-surface, find and rendering host checks exit 0;
+  `qa/edh-stock.png` and `qa/edh-live.png` opened, the ordinary live editor is unchanged. The toggle,
+  save-and-typing, wikilink and code-highlighting checks exit 0 on the commit before the faster lookup.
+- The release check passed 17 of 17 in three of four runs. The other one failed in "recovery switch
+  retains source row positions", the step that was intermittent in milestone 15.
+- Painted colors, as distance in OKLab, original and modified side: changed characters from their cell
+  0.177 and 0.170 in the dark theme, 0.112 and 0.073 in the light one; a changed word from its line
+  0.154 and 0.148, and 0.081 and 0.052.
+- `--measure`: a table of 2,000 rows with 1,000 changed is shown after 2.3 s, scrolls at 8.3 ms a frame in the
+  median and 18 ms at worst, and takes 267 ms a key in a cell, against 200 ms in the live editor alone.
+  The long documents of milestone 15 measure as they did.
+
+Not exercised: Windows and Linux; a window with the real focus on the final code; a screen reader;
+input methods.
 
 ## Known gaps and findings
 

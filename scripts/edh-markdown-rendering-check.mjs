@@ -246,6 +246,11 @@ try {
     }
     return null;
   }, "live editor context");
+  // Behind a locked screen the window never gets the focus, and source at the caret shows only with it.
+  if (!await liveEval("view.focus(); return document.hasFocus();")) {
+    console.log("NOTE The window has no focus, so its page is told that it has.");
+    await live.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  }
   await liveEval("win.__MLRT_HARNESS_MESSAGES=[]; win.addEventListener('message',event=>{if(event.data?.type==='setDocument')win.__MLRT_HARNESS_MESSAGES.push(event.data);if(event.data?.editorOptions)win.__MLRT_HARNESS_OPTIONS=event.data.editorOptions;}); return true;");
   if(geometryOnly&&narrow&&report.environment.windowResizeUnavailable)await liveEval("view.dom.style.width='450px';return true;");
   await select(0);

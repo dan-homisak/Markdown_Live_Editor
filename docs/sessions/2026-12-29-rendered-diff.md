@@ -4,12 +4,13 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
-  side for prose, on branch `live-diff-side-by-side`
-- Next step: pull request of step 1, merge, install; then step 2 on a branch of its own
+- Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
+  by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
+- Next step: open the pull request of step 2 once the host checks pass on the final code, merge,
+  install, then step 3 on a new branch. Step 1 is merged (4d499c9)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
-- Installed: nothing from this branch
+- Installed: 0.1.257, with step 1
 
 ## Direction
 
@@ -66,54 +67,28 @@ Status: open · Updated: 2026-12-29
 - Open, to try in the host check: closing a stock diff tab whose document has unsaved changes may
   ask to save. If so, that tab stays open and the rendered diff opens beside it.
 
-### 4. Host side and revealed source done; design of the page
+### 4. Host side and revealed source done
 
-- Done: 5e5a10c (`openSession` serves both editors, `src/host/comparisonSession.ts`, eye button both
-  ways, next and previous commands with Alt+F5), `src/editor/markdown/sourceReveal.ts`.
-- The host puts `window.__MLRT_COMPARISON__` (a `ComparisonState` with the original text) in the
-  page, then posts `comparison` messages; `comparisonCommand` carries next and previous. A diff
-  counts only when `modifiedText` is the fingerprint of the page's current text; until then the
-  blocks are mapped through the edits.
-- Design (agent): the page mounts `.mlrt-diff` with the original pane, a sash, the modified pane and
-  a 30 px overview (15 px per side). `initializeEditor` gets the modified pane instead of `#app`.
-  The original is a second `EditorView` from `createLiveEditorExtensions`, read-only, with its own
-  code highlighter that never asks the host.
-- Design (agent): one state field per editor holds the blocks and provides line, character, gutter
-  and filler decorations and `revealedSource`. Fillers are block widgets whose heights are measured
-  so that the pairs from `alignedLines` meet. Table rows get a class on the rendered row.
-- Stock title bar order: previous 10, next 11, whitespace toggle 20. Both arrows need changes to
-  exist to be enabled.
+- Done: 5e5a10c. What the page and the host exchange is in ARCHITECTURE, "Comparisons".
+- Stock title bar order: previous 10, next 11, whitespace toggle 20.
 
-### 5. The page works; alignment is being redone
+### 5. The page works; alignment redone
 
-- Done: 7c24b6e. Page in `src/editor/diff/`, `media/liveDiff.css`, fixture pair
-  `comparison-original.md` and `comparison-modified.md`, `scripts/edh-diff-check.mjs` with a driver
-  extension that runs VS Code API calls. Rows, colors, text edges and next/previous stops match the
-  stock diff on the first screen; reload and wheel sections pass.
+- Done: 7c24b6e. Page in `src/editor/diff/`, fixture pair `comparison-original.md` and
+  `comparison-modified.md`, `scripts/edh-diff-check.mjs` with a driver extension that runs API calls.
 - The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
   breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
   "Reopen Editor With...".
 - Stock facts: text starts 14 px after the numbers, 35 px for arrows between the sides, the gutter
   tint shows only when a theme sets `diffEditorGutter.*` (the CSS fallback is invalid), and the
   divider is `surface.border` in the modern interface (class `modern-ui`).
-- Finding: equal `scrollTop` with fillers from absolute heights does not settle. CodeMirror estimates
-  lines it has not drawn, and every filler changes those estimates. New design: fillers from local
-  height differences of lines measured on both sides, an estimate from the text elsewhere, and the
-  scroll position of one side derived from the top line of the other.
 - Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
   modified file or the document is open in another group (`doHandleCloseConfirmation`).
 
 ### 6. Step 1 works in the real window
 
-- Done: a4f06b9. All eight sections of `scripts/edh-diff-check.mjs` pass in the default theme (about
-  15 s), and `--only=swap` passes in light and high contrast. Screenshots opened in all three.
-- Unsaved changes: the way into the rendered diff goes through the plain file and "reopen with", which
-  replaces a tab without asking. The way back to raw leaves the rendered tab open in the background,
-  because VS Code would ask to save.
-- Left of step 1: fixture contract in `src/test/fixtures.test.ts` and the fixtures README, a case in
-  `scripts/check-markdown-host-lifecycle.mjs`, `npm test`, `npm run test:agent`,
-  `node scripts/record-markdown-bundle-impact.mjs`, the regression host checks one after another,
-  README, DESIGN_SPEC, ARCHITECTURE, TESTING, DECISIONS and PROGRESS, `invariant-reviewer`.
+- Done: a4f06b9. The way into the rendered diff with unsaved changes goes through the plain file and
+  "reopen with", which replaces a tab without asking. The way back leaves the rendered tab open.
 - Known limits to document: links open only from the modified side; the original offers no
   wiki-link status.
 
@@ -131,7 +106,6 @@ Status: open · Updated: 2026-12-29
   make it unreadable until the window reloads.
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
   line's background with `!important`. Anything that colors such a line has to paint there.
-- Bundle sizes since the record before the dependency: webview +46,924 bytes, host +97,033 bytes.
 
 ### 8. Older checks, measurement, review
 
@@ -146,31 +120,14 @@ Status: open · Updated: 2026-12-29
   the whole page instead of one side, changes hidden in a folded callout or a row of dashes, an
   original that goes stale, lost code colors, and work that blocks or grows too fast.
 
-### 9. Failing cases for the review findings
-
-- Sections `focus:`, `hidden:`, `settings:` and `slow:` in `scripts/edh-diff-check.mjs`, and two
-  comparison cases in `scripts/check-markdown-host-lifecycle.mjs`. Seen to fail before the fixes.
-
 ### 10. Review findings fixed; tables need to stand out more
 
-- Done: f881331 fixes all eleven findings and the smaller ones. The engine runs in a worker
-  (`src/host/diffWorker.ts`, `src/host/diffService.ts`, bundled as `dist/diffWorker.js`): 1,000 lines
-  with a quarter of the words changed kept the extension host busy for the full 5 s before.
+- Done: f881331 fixes all eleven findings. The engine runs in a worker (`src/host/diffWorker.ts`).
 - Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
   CodeMirror keeps the old content of nested compartments on a reconfiguration.
 - Direction: changes in tables must be as clear to the eye as in the text, whatever shading the
-  table has. This holds for step 2 as well.
-- Learned, from pixels in the dark theme: a changed row has the tint of a changed line, 43 27 26, but
-  no cell had the strong color of changed words, 99 54 51, no row had a sign, and the unchanged
-  header, 32 33 34, is about as bright as the tint.
-- Decided (agent): already in step 1, a cell that differs gets the color of changed words and a
-  changed row gets its sign. The host check compares, in every theme, how far a changed cell is from
-  an unchanged one with how far a changed word is from its text (OKLab, from a screenshot).
-- Left for step 2: characters inside a cell need a third, darker layer; the header cell of the column
-  whose alignment changed.
+  table has. This holds for step 2 as well. The host check compares painted colors (OKLab).
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
-- The stock diff says so when it stopped early at `diffEditor.maxComputationTime`; the rendered one
-  does not yet.
 
 ### 11. Step 1 is ready to merge
 
@@ -180,3 +137,62 @@ Status: open · Updated: 2026-12-29
 - The section `tables:` measures painted colors; `--colors` prints them. Step 2 has to keep it
   passing when characters inside a cell get a layer of their own.
 
+### 12. Design of step 2
+
+- `matchTables` is in `src/shared/tableMatch.ts` with its tests. It pairs columns, then rows.
+- Design (agent): the worker does all of it. After the text diff it parses the tables of both texts,
+  pairs tables by the lines the diff leaves paired around and in them, runs `matchTables`, and compares
+  the characters of each paired cell with the same engine. `DocumentDiff` gets `tables`, each with its
+  lines, column and row pairs, and changed cells with their inner changes in offsets.
+- Inside a paired table the blocks come from its rows and not from the engine, which merges an
+  edited cell with a row inserted after it. Navigation, marks, leveling and later the arrows use
+  blocks, so they follow.
+- Method (agent), in `src/shared/tableDiff.ts`: only tables that a block touches matter. A table is
+  paired with the likeliest table in the lines its own lines map to, in order. For each pair, the
+  blocks that overlap it, with the equal lines up to the edges of both tables, form a region;
+  overlapping regions merge. In a region the text before, between and after the paired tables is
+  compared again on its own, and each paired table gives blocks from its rows, adjacent ones merged.
+- Property to test and to verify at run time, with the engine's blocks as the way back: without the
+  lines in blocks, both sides are the same lines (by the whitespace rule in force).
+- Colors: row with the line color; in it a changed cell; in that the changed characters through
+  `setCellHighlight` (`src/editor/cellHighlight.ts`), because a cell's DOM must not change. Changed
+  characters have to stand out from their cell as changed words do from their line; the section
+  `tables:` measures it. A column only one side has is colored as a whole.
+- A row that differs only in padding is tinted without a marked cell; extra cells of a ragged row
+  tint the row; a changed alignment marks the header cell of its column.
+- Level rows: a hatched `tr` in the table for a row the other side has, and equal heights for paired
+  rows. CodeMirror cannot put room inside a table, which is one replaced widget. Only
+  `src/editor/table/TableWidget.ts` (twice) and `src/editor/table/tableStructureControls.ts` (once) count
+  `tbody tr` by position; they have to skip such rows.
+
+### 13. Step 2 is written, not yet seen in a window
+
+- Host: `src/shared/tableDiff.ts` replaces the engine's blocks around paired tables. 6,000 random pairs
+  of documents: 5,147 used it, none fell back. 10,000 rows with 200 edits take 46 ms in all.
+- `matchTables` divides a long stretch by equal rows, then by single columns whose values name a row.
+- Page: `src/editor/diff/comparisonTables.ts` draws colors, changed characters, gaps and heights into the
+  mounted tables; `src/editor/diff/tableLeveling.ts` finds the heights. A natural height cannot be read
+  while a least height is set, so only the lower row of a pair ever gets one, and it settles in steps.
+- A cell shows its source where rendering would hide a change (`data-shows-source`), by the rule the
+  text uses. Rows for gaps have the class `mlrt-table-gap`; code that counts rows uses `tableBodyRows`.
+- Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
+### 14. Seen in the window: rows, gaps, cells
+
+- New sections `rows:`, `wrap:` and `tall:`; `--only` takes several names with commas. `rows:` and `tables:`
+  pass; the picture shows gaps, colors and numbers level on both sides.
+- Undo by key failed whenever the test window had no focus, also in a stock editor. Its trace log says why:
+  the chat input that VS Code opens at first start still counted as focused after the check had closed
+  its panel, and took the command. The check starts without that panel and emulates the focus when the
+  window has none. 20 of 20 sections pass so, behind a locked screen. No product failure.
+- The caret's guard scrolls as well, so a changed row is centered after the guard has run.
+
+### 15. Review of step 2, fixed
+
+- Done: 9fead9d fixes all five findings and three of the notes, each with a test that failed first; what they
+  were is in PROGRESS, milestone 16. Kept: the frame of selected cells runs across hatched rows.
+- Decided (agent): a pair of tables there is no time for is compared as text, and the others still
+  by cell. Rows are aligned freely up to a million cells, columns up to 50 by 50.
+- Learned: 1.1 s a key in a table of 2,000 rows was the ordinary editor's: each cell was searched for in
+  the whole table. Fixed by searching its row; 0.2 s now, 0.27 s in a comparison.
+- Learned: the rendering check failed behind a locked screen on `main` as well. Its page has no focus there,
+  and source at the caret needs it. It emulates the focus now, as the comparison check does.

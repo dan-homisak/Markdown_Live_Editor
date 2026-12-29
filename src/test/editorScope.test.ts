@@ -10,7 +10,7 @@ import { bindTableToEditor, editorOwnsTarget, EditorScope, focusedElementIn, mar
 /** Two editors in their shells on one page, with only the DOM these functions read. */
 function page() {
   const highlights = new Map<string, { ranges: unknown[]; priority: number }>();
-  class Highlight { ranges: unknown[]; priority = 0; constructor(...ranges: unknown[]) { this.ranges = ranges; } }
+  class Highlight { ranges: unknown[] = []; priority = 0; add(range: unknown) { this.ranges.push(range); } }
   const ownerDocument = { activeElement: null as unknown, defaultView: { CSS: { highlights }, Highlight } };
   const editor = (name: string) => {
     const inner = { nodeType: 1, name: `${name} text` };

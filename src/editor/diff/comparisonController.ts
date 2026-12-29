@@ -3,15 +3,20 @@ import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { focusedElementIn } from "../editorScope";
 import { ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
 import { alignedLines } from "../../shared/diffModel";
-import { comparisonSegments, counterpart, editorLines, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers } from "./alignment";
-import { ComparisonSide, ComparisonValue, Filler, setComparisonDiff, setComparisonFillers } from "./comparisonField";
+import type { TableDiff } from "../../shared/tableDiff";
+import type { ParsedTable } from "../../shared/tableModel";
+import { getRenderedTableModel, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
+import { comparisonSegments, counterpart, drawnTop, editorLines, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
+import { ComparisonSide, ComparisonValue, Filler, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRooms } from "./comparisonField";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
-import { syncTableRowColors } from "./tableRowColors";
+import { ComparisonTables } from "./comparisonTables";
+import { DrawnPair, TableLeveler } from "./tableLeveling";
 
 interface Side {
   view: EditorView;
   field: StateField<ComparisonValue>;
+  tables: ComparisonTables;
   /** What was on screen since the last change of size or font, in offsets and in order. */
   measured: LineSpan[];
   /** What those heights depend on. */
@@ -45,6 +50,8 @@ export class ComparisonController {
   private readonly sides: Record<ComparisonSide, Side>;
   /** The stretches the diff on show puts level; null while the text is newer than it. */
   private segments: readonly Segment[] | null = null;
+  private tables: readonly TableDiff[] = [];
+  private readonly leveler = new TableLeveler();
   private waiting: ComparisonState | null = null;
   private latest: ComparisonState | null = null;
   private alignmentQueued = false;
@@ -65,7 +72,8 @@ export class ComparisonController {
   /** `isInputSettled` says whether typed text has reached the document and the host. */
   public constructor(private readonly panes: ComparisonPanes, original: Pick<Side, "view" | "field">, modified: Pick<Side, "view" | "field">,
     private readonly setOriginalText: (text: string) => void, private readonly isInputSettled: () => boolean) {
-    this.sides = { original: { ...original, measured: [], metrics: "" }, modified: { ...modified, measured: [], metrics: "" } };
+    const side = ({ view, field }: Pick<Side, "view" | "field">): Side => ({ view, field, tables: new ComparisonTables(view, field, tables => this.cellsRedrawn(view, tables)), measured: [], metrics: "" });
+    this.sides = { original: side(original), modified: side(modified) };
     const child = (className: string): HTMLElement => {
       const element = panes.overview.ownerDocument.createElement("div");
       element.className = className;
@@ -141,7 +149,13 @@ export class ComparisonController {
       if (this.waiting) queueMicrotask(() => this.showWaiting());
     }
     if (update.selectionSet && side === "modified" && this.visited?.head !== update.state.selection.main.head) this.visited = null;
-    if (update.docChanged || update.viewportChanged || update.geometryChanged) syncTableRowColors(update.view, this.sides[side].field);
+    this.sides[side].tables.draw();
+  }
+
+  /** A cell shows its source or its rendering now. One row can have grown by what another one shrank. */
+  private cellsRedrawn(view: EditorView, tables: readonly HTMLElement[]): void {
+    for (const table of tables) this.leveler.forget(table);
+    view.requestMeasure();
   }
 
   /** Called when an editor knows the heights of what it has on screen. */
@@ -186,8 +200,23 @@ export class ComparisonController {
       selection: EditorSelection.cursor(block.from),
       effects: EditorView.scrollIntoView(EditorSelection.range(block.from, block.to), { y: "center" }),
     });
-    // A caret does not stay in a rendered table. The table's guard moves it in a microtask.
-    queueMicrotask(() => queueMicrotask(() => { this.visited = { index, head: view.state.selection.main.head }; }));
+    // A caret does not stay in a rendered table. The table's guard moves it in a microtask, and scrolls to it.
+    queueMicrotask(() => queueMicrotask(() => {
+      this.visited = { index, head: view.state.selection.main.head };
+      if (view.state.field(field).blocks[index] === block) this.centerRows(block);
+    }));
+  }
+
+  /** To the editor a table is one block. The change can be anywhere in it. */
+  private centerRows({ from, to, empty }: SideBlock): void {
+    const { view, tables } = this.sides.modified;
+    // Has the editor scroll to the table first, which draws it.
+    view.elementAtHeight(0);
+    const boxes = tables.rowsOf(from, to, empty).map(row => row.getBoundingClientRect());
+    if (boxes.length === 0) return;
+    const pane = view.scrollDOM.getBoundingClientRect(), top = boxes[0].top, bottom = boxes[boxes.length - 1].bottom;
+    const place = bottom - top > pane.height ? top - pane.top : (top + bottom) / 2 - (pane.top + pane.bottom) / 2;
+    this.scrollTo(view.scrollDOM.scrollTop + place / view.scaleY);
   }
 
   private showWaiting(): void {
@@ -205,8 +234,7 @@ export class ComparisonController {
     modified.view.dispatch({ effects });
     this.segments = comparisonSegments(alignedLines(original.view.state.doc.toString(), text, waiting.diff),
       [original.view.state.doc.lines + 1, modified.view.state.doc.lines + 1], waiting.diff.blocks);
-    syncTableRowColors(original.view, original.field);
-    syncTableRowColors(modified.view, modified.field);
+    this.tables = waiting.diff.tables ?? [];
     this.align();
     // Whoever has begun to read or to write by now stays there.
     const untouched = modified.view.scrollDOM.scrollTop < 1 && modified.view.state.selection.main.head === 0;
@@ -232,6 +260,7 @@ export class ComparisonController {
       this.follow();
       return;
     }
+    this.levelTables();
     const spaces = levelSides(segments, this.lines("original"), this.lines("modified"));
     const next = { original: toFillers(original.view, spaces.original), modified: toFillers(modified.view, spaces.modified) };
     const changed = (["original", "modified"] as const).filter(name => !sameFillers(next[name], this.fillers(name)));
@@ -245,6 +274,40 @@ export class ComparisonController {
     }
     this.follow();
     this.paintOverview();
+    original.tables.paint();
+    modified.tables.paint();
+  }
+
+  /** The room in tables comes first: with their rows level, the text below them needs none. */
+  private levelTables(): void {
+    const { original, modified } = this.sides, rooms = ({ view, field }: Side) => () => view.state.field(field).rooms;
+    const changed = this.leveler.level(this.drawnPairs(), { original: { view: original.view, rooms: rooms(original) }, modified: { view: modified.view, rooms: rooms(modified) } },
+      (name, next) => this.sides[name].view.dispatch({ effects: setComparisonRooms.of(next) }));
+    if (!changed) return;
+    for (const { view } of [original, modified]) {
+      // Reading a height has the editor measure at once, so that this frame is already right.
+      view.requestMeasure();
+      view.elementAtHeight(0);
+    }
+  }
+
+  private drawnPairs(): DrawnPair[] {
+    const mounted = ({ view }: Side): Map<number, HTMLElement> => new Map(Array.from(view.contentDOM.querySelectorAll<HTMLElement>(TABLE_WIDGET_SELECTOR)).flatMap(wrapper => {
+      const table = getRenderedTableModel(wrapper);
+      return table ? [[table.startLine + 1, wrapper] as const] : [];
+    }));
+    const old = mounted(this.sides.original);
+    return Array.from(mounted(this.sides.modified)).flatMap(([line, modified]): DrawnPair[] => {
+      const table = this.tables.find(({ modified: { start } }) => start === line);
+      if (table) {
+        const original = old.get(table.original.start);
+        return original ? [{ original, modified, rows: table.rows }] : [];
+      }
+      // Without a change the same table stands at the line's counterpart. It can still wrap differently.
+      const place = unchangedOriginal(this.segments!, line), original = place === null ? undefined : old.get(place);
+      const model = getRenderedTableModel(modified)!;
+      return original && getRenderedTableModel(original)?.body.length === model.body.length ? [{ original, modified, rows: sameRows(model) }] : [];
+    });
   }
 
   private fillers(name: ComparisonSide): readonly Filler[] {
@@ -331,10 +394,14 @@ export class ComparisonController {
     const lines = { original: this.lines("original"), modified: this.lines("modified") };
     for (const segment of this.segments ?? []) {
       if (!segment.changed) continue;
-      const top = textTop(modified.view, this.fillers("modified"), segment.modified.from);
+      const top = drawnTop(modified.view, this.fillers("modified"), segment.modified.from);
       for (const name of ["original", "modified"] as const) {
         const { from, to } = segment[name];
-        if (from < to) spans[name].push({ top, bottom: top + lines[name].top(to) - lines[name].top(from) });
+        if (from >= to) continue;
+        const height = lines[name].inside(from) || lines[name].inside(to)
+          ? drawnTop(this.sides[name].view, this.fillers(name), to) - drawnTop(this.sides[name].view, this.fillers(name), from)
+          : lines[name].top(to) - lines[name].top(from);
+        spans[name].push({ top, bottom: top + height });
       }
     }
     for (const name of ["original", "modified"] as const) {
@@ -376,6 +443,15 @@ export class ComparisonController {
     overview.addEventListener("pointermove", move);
     overview.addEventListener("lostpointercapture", end);
   }
+}
+
+/** One list for each table as it stands, because the leveling remembers what it was given. */
+const rowsInOrder = new WeakMap<ParsedTable, DrawnPair["rows"]>();
+
+function sameRows(table: ParsedTable): DrawnPair["rows"] {
+  let rows = rowsInOrder.get(table);
+  if (!rows) rowsInOrder.set(table, rows = table.body.map((_, row) => [row, row] as const));
+  return rows;
 }
 
 function addSpan(spans: readonly LineSpan[], added: LineSpan): LineSpan[] {

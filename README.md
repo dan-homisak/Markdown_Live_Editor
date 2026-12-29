@@ -384,8 +384,11 @@ raw comparison.
   other, so matching lines stay at the same height while you scroll.
 - **A change in hidden syntax shows that syntax.** When `**` became `__`, or only the address of a
   link changed, both sides show the source of that construct.
-- **In a table**, a row that changed is colored and has its `+` or `-`, and the cells that differ
-  have the stronger color that changed words have in the text.
+- **Tables are compared by row, column and cell.** A row that changed is colored and has its `+` or
+  `-`, the cells that differ have a stronger color, and the characters that differ in them the
+  strongest. An added or removed row leaves a hatched row on the other side, an added or removed
+  column is colored as a whole, and matching rows have the same height on both sides. A row in which
+  only the spacing between the pipes changed is colored with no cell marked.
 - **`Alt+F5` and `Shift+Alt+F5`**, or the arrows in the title bar, go to the next and the previous
   change. The strip on the right marks every change in the document; click it to go there.
 - **The right side is the file itself.** Edit it as in the live editor, with the same Undo and

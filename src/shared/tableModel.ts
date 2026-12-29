@@ -280,6 +280,21 @@ export function markdownCellToDisplayText(text: string): string {
     .replace(/&#124;|&vert;/gi, "|");
 }
 
+/**
+ * Where an offset into the trimmed source of a cell is in its display text. Inside a sequence that
+ * stands for one character it is before that character, or with `end` after it.
+ */
+export function cellDisplayOffset(text: string, offset: number, end = false): number {
+  let shorter = 0;
+  for (const match of text.matchAll(/<br\s*\/?>|&#124;|&vert;/gi)) {
+    const from = match.index, to = from + match[0].length;
+    if (offset <= from) break;
+    if (offset < to) return from - shorter + (end ? 1 : 0);
+    shorter += match[0].length - 1;
+  }
+  return offset - shorter;
+}
+
 export function formatMarkdownRow(values: string[]): string {
   return `| ${values.map((value) => formatMarkdownCell(value)).join(" | ")} |`;
 }
