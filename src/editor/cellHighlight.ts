@@ -72,7 +72,14 @@ export function cellRingsVisible(view: EditorView, variable: string): boolean {
   return border !== "" && border !== "transparent" && !/^#(?:[0-9a-f]{3}0|[0-9a-f]{6}00)$/i.test(border);
 }
 
-/** Adds one ring per line box of `range`, positioned in its table's scroll container. */
+/** How far a row of text reaches above and below its letters (rowMetrics.ts). */
+export function rowAround(cell: HTMLElement): { above: number; below: number } {
+  const style = cell.ownerDocument.defaultView?.getComputedStyle(cell);
+  const read = (name: string): number => parseFloat(style?.getPropertyValue(name) ?? "") || 0;
+  return { above: read("--mlrt-row-above"), below: read("--mlrt-row-below") };
+}
+
+/** Adds one ring per line box of `range`, as high as the row, positioned in its table's scroll container. */
 export function collectCellRings(
   cell: HTMLElement,
   range: Range,
@@ -81,7 +88,7 @@ export function collectCellRings(
 ): void {
   const scroll = cell.closest<HTMLElement>(".mlrt-table-scroll");
   if (!scroll || cell.closest(`.${TABLE_HIDDEN_ROW_CLASS}`)) return;
-  const origin = scroll.getBoundingClientRect();
+  const origin = scroll.getBoundingClientRect(), { above, below } = rowAround(cell);
   let list = rings.get(scroll);
   if (!list) {
     list = [];
@@ -91,9 +98,9 @@ export function collectCellRings(
     if (rect.width <= 0 || rect.height <= 0) continue;
     list.push({
       left: rect.left - origin.left + scroll.scrollLeft,
-      top: rect.top - origin.top + scroll.scrollTop,
+      top: rect.top - above - origin.top + scroll.scrollTop,
       width: rect.width,
-      height: rect.height,
+      height: rect.height + above + below,
       className,
     });
   }

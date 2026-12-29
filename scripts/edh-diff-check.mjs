@@ -145,10 +145,30 @@ async function livePage() {
   }, "the live editor");
 }
 let workbench;
+/** Keeps a picture of the window in `qa/`, and returns it. */
 async function screenshot(name) {
   const { result } = await workbench.send("Page.captureScreenshot", { format: "png" });
   if (!result?.data) throw new Error("The window gave no screenshot.");
   await writeFile(path.join(qa, `diff-${name}${theme ? `-${theme.toLowerCase().replace(/[^a-z]+/g, "-")}` : ""}.png`), Buffer.from(result.data, "base64"));
+  return decodePng(Buffer.from(result.data, "base64"));
+}
+/**
+ * What differs between two pictures of the window in an area, in device pixels. `fills` counts places where both are of one color all
+ * around, so a filled area has another color, size or gaps. `edges` is the rest: the smoothing of letters and lines, and edges that lie
+ * a device pixel apart.
+ */
+function pictureDifferences(one, other, { left, top, right, bottom }) {
+  const { width } = one, color = ({ pixels: { data, channels } }, x, y, channel) => data[(y * width + x) * channels + channel];
+  const apart = (a, ax, ay, b, bx, by) => Math.max(...[0, 1, 2].map(channel => Math.abs(color(a, ax, ay, channel) - color(b, bx, by, channel))));
+  const flat = (picture, x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (apart(picture, x, y, picture, x + dx, y + dy) > 1) return false; return true; };
+  const found = { fills: 0, edges: 0, places: [] };
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+    if (apart(one, x, y, other, x, y) <= 6) continue;
+    if (!flat(one, x, y) || !flat(other, x, y)) { found.edges++; continue; }
+    found.fills++;
+    if (found.places.length < 8) found.places.push([x, y]);
+  }
+  return found;
 }
 /** The painted color at a place in the page on show, counted in CSS pixels from its corner. */
 async function webviewPixels() {
@@ -269,8 +289,8 @@ try {
         if (element.style.visibility !== "hidden" && element.textContent) rows[element.textContent] = Math.round((element.getBoundingClientRect().top - frame.top) * 100) / 100;
       }
       const number = view.dom.querySelector(".cm-lineNumbers .cm-gutterElement:not([style*=hidden])");
-      // The line's color is an image over whatever the line itself has.
-      const tint = win.getComputedStyle(view.dom.querySelector(".cm-line.mlrt-diff-line")).backgroundImage;
+      // The line's color is a shadow over whatever the line itself has.
+      const tint = win.getComputedStyle(view.dom.querySelector(".cm-line.mlrt-diff-line")).boxShadow;
       return { rows, line: tint.slice(tint.lastIndexOf("rgb")).match(/^[^)]*\\)/)[0], text: color(".mlrt-diff-text"), gutter: color(".cm-gutterElement.mlrt-diff-number"),
         changed: { left: line.getBoundingClientRect().left - frame.left, right: line.getBoundingClientRect().right + padding - frame.left },
         number: number.getBoundingClientRect().right - parseFloat(win.getComputedStyle(number).paddingRight) - frame.left,
@@ -340,8 +360,8 @@ try {
     await page.run("const at = now.state.doc.toString().indexOf('const changed'); now.dispatch({ effects: now.constructor.scrollIntoView(at, { y: 'center' }) }); return true;");
     await sleep(200);
     const code = await page.run(`const line = [...now.contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")].find(element => element.textContent.startsWith("const changed"));
-      const style = win.getComputedStyle(line, "::before"); return { image: style.backgroundImage, color: style.backgroundColor };`);
-    assert.match(code.image, /^linear-gradient\(.*, linear-gradient\(rgba?\((?!0, 0, 0, 0\))/, `a changed line of code is tinted, not ${code.image}`);
+      const style = win.getComputedStyle(line, "::before"); return { shadow: style.boxShadow, color: style.backgroundColor };`);
+    assert.match(code.shadow, /rgba?\((?!0, 0, 0, 0\))[^)]*\) 0px 0px 0px 100000px inset/, `a changed line of code is tinted, not ${code.shadow}`);
     assert.notEqual(code.color, "rgba(0, 0, 0, 0)", "and keeps the color of its block");
     // As its scrollbar does: a press on that side, then the scroll.
     await page.run("old.scrollDOM.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true })); old.scrollDOM.scrollTop = 0; return true;");
@@ -804,10 +824,90 @@ try {
     const numbers = view => Object.fromEntries([...view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].filter(element => element.style.visibility !== "hidden" && element.textContent)
       .map(element => [element.textContent, { top: box(element).top, right: round(box(element).right - parseFloat(win.getComputedStyle(element).paddingRight)) }]));
     const lines = view => [...view.contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")].filter(line => win.getComputedStyle(line).visibility === "visible")
-      .map(line => ({ ...box(line), text: line.textContent, tint: win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/g)?.at(-1) }));
+      .map(line => ({ ...box(line), text: line.textContent, tint: win.getComputedStyle(line).boxShadow.match(/rgba?\\([^)]*\\)/g)?.at(-1) }));
     return { inline: doc.querySelector(".mlrt-diff").classList.contains("mlrt-diff-inline"), numbers: { original: numbers(old), modified: numbers(now) }, removed: lines(old), added: lines(now),
       marks: [...doc.querySelectorAll(".mlrt-diff-marks > div")].map(element => ({ original: element.parentElement.classList.contains("mlrt-diff-marks-original"), top: box(element).top })) };`);
   const setDiff = (name, value) => api(`await vscode.workspace.getConfiguration("diffEditor").update(${JSON.stringify(name)}, ${JSON.stringify(value)}, vscode.ConfigurationTarget.Global);`);
+
+  // Boxes and styles can agree while the picture does not: a fill as high as its letters leaves stripes between rows. This comes
+  // before any other inline comparison: after one, the stock editor does not wrap the original side for a while.
+  await section("pixels: the shading is that of the stock diff, pixel by pixel", async () => {
+    const shaded = { original: path.join(workspace, "shaded-before.md"), modified: path.join(workspace, "shaded.md") };
+    const long = (word, count = 3) => Array.from({ length: count }, (_, index) => `Part ${index + 1} of this paragraph has some ${word} words, and it goes on until the row ends.`).join(" ");
+    // Text without Markdown, which looks the same in both: added, removed and partly changed lines that wrap, empty ones, joined ones and places without text.
+    const text = isNew => ["Shading", "", "Same line.", ...isNew ? [long("added")] : [], "The line below.", `Starts the same. ${isNew ? `And then ${long("other")}` : "Short."}`, "Between.",
+      `${long("plain", 2)} ${isNew ? "new" : "old"} ${long("plain", 1)}`, "Between.", ...isNew ? [] : [long("removed"), "And one more that goes."], "Kept.",
+      `Text ${isNew ? "with more " : ""}inside.`, `Text ${isNew ? "" : "with more "}inside.`, "Kept.", ...isNew ? ["", ""] : [], "Kept too.", ...isNew ? ["Two lines are one now."] : ["Two lines", "are one now."], "Kept.",
+      `The end changes${isNew ? " here" : ""}`, "Kept.", `Tall lyg ${isNew ? "\u00c5y" : "\u00c4y"} gyl`, "Kept.", `One word${isNew ? "." : `, then a lot that goes away and wraps onto the next row, ${long("old", 2)}`}`, "Last.", ""].join("\n");
+    await writeFile(shaded.original, text(false)); await writeFile(shaded.modified, text(true));
+    // The live editor marks the line with the caret only when its own setting says so.
+    const lineHighlight = value => api(`await vscode.workspace.getConfiguration("editor").update("renderLineHighlight", ${value}, vscode.ConfigurationTarget.Global);
+      await vscode.workspace.getConfiguration("editor").update("hideCursorInOverviewRuler", ${value === "undefined" ? value : true}, vscode.ConfigurationTarget.Global);`);
+    await lineHighlight('"none"');
+    try {
+      // In high contrast the stock diff moves old lines above the new ones by the width of their frame. They stay in line here.
+      for (const layout of /High Contrast/.test(theme) ? ["side"] : ["side", "inline"]) {
+        await closeAll();
+        await setDiff("renderSideBySide", layout === "side");
+        await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(shaded.original)}, ${uri(shaded.modified)}, "shading", { preview: true });`);
+        await stockChanges();
+        // The arrows of all changes show while the pointer is over their strip. The stock editor can still take it to be there from an earlier section.
+        const strip = await evaluate(workbench, `(() => { const box = document.querySelector(".monaco-diff-editor .gutter").getBoundingClientRect(); return { x: box.left + 17, y: box.top + 300 }; })()`);
+        // It ends above both sides, where the sliders of the scrollbars fade as well.
+        for (const at of [{ x: strip.x, y: strip.y }, { x: strip.x + 200, y: strip.y }, { x: strip.x + 200, y: strip.y - 312 }]) { await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at }); await sleep(100); }
+        // A caret blinks in either picture as it likes.
+        await evaluate(workbench, `document.querySelectorAll(".monaco-diff-editor .cursors-layer").forEach(layer => { layer.style.visibility = "hidden"; })`);
+        await sleep(2000);
+        const areas = await evaluate(workbench, `(() => {
+          const frame = document.querySelector(".monaco-diff-editor"), box = frame.getBoundingClientRect(), ratio = devicePixelRatio;
+          // Up to the thin line at the left of each scrollbar. Beyond it the stock editor marks carets and words, which this one does not. Inline, the original has none.
+          const bars = [...frame.querySelectorAll("${layout === "side" ? ".editor" : ".editor.modified"} .overflow-guard > .editor-scrollable > .scrollbar.vertical")].map(bar => bar.getBoundingClientRect()).filter(bar => bar.width > 0 && bar.height > 0).sort((a, b) => a.left - b.left);
+          let left = box.left;
+          return bars.map(bar => { const area = { left: Math.ceil(left * ratio) + 2, right: Math.floor((bar.left + 2) * ratio), top: Math.ceil(box.top * ratio) + 2, bottom: Math.floor(box.bottom * ratio) - 2 }; left = bar.right; return area; });
+        })()`);
+        assert.equal(areas.filter(({ left, right }) => right - left > 400).length, layout === "side" ? 2 : 1, JSON.stringify(areas));
+        const stock = await screenshot(`stock-pixels-${layout}`);
+        await toggle();
+        const shown = await rendered();
+        await shown.run("doc.querySelectorAll('.cm-cursorLayer').forEach(layer => { layer.style.visibility = 'hidden'; }); return true;");
+        await sleep(2000);
+        const ours = await screenshot(`rendered-pixels-${layout}`);
+        assert.equal(ours.width, stock.width);
+        for (const area of areas.filter(({ left, right }) => right > left)) {
+          const { fills, edges, places } = pictureDifferences(stock, ours, area), share = edges / ((area.right - area.left) * (area.bottom - area.top));
+          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, share });
+          // With frames for colors, stock also frames the start of a line whose line break before it changed: an empty frame two pixels wide.
+          assert.ok(fills <= (/High Contrast/.test(theme) ? 200 : 0), `${layout}: ${fills} pixels of the shading differ, first at ${JSON.stringify(places)}`);
+          assert.ok(share < 0.002, `${layout}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
+        }
+      }
+    } finally {
+      await lineHighlight("undefined"); await setDiff("renderSideBySide", undefined);
+    }
+    // In a cell the color of changed characters is painted in another way. Each of its rows joins the next there too.
+    await closeAll();
+    const cells = isNew => ["| Key | Text |", "| --- | --- |", `| wraps | ${isNew ? long("entirely other", 6) : "Short."} |`, ""].join("\n");
+    await writeFile(shaded.original, cells(false)); await writeFile(shaded.modified, cells(true));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(shaded.original)}, ${uri(shaded.modified)}, "cells", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    await page.run("doc.activeElement.blur(); return true;");
+    await sleep(300);
+    const { rows, ratio } = await page.run(`const range = [...win.CSS.highlights.get("mlrt-diff-cell-text")].filter(range => now.dom.contains(range.startContainer)).sort((a, b) => b.toString().length - a.toString().length)[0];
+      return { rows: [...range.getClientRects()].filter(row => row.width > 20).map(({ left, top, right, bottom }) => ({ left, top, right, bottom })), ratio: win.devicePixelRatio };`);
+    assert.ok(rows.length > 2, `the cell wraps: ${rows.length}`);
+    const pixel = await webviewPixels(), last = rows.at(-1), inside = [];
+    // Down through the rows: at every height, the most frequent color is that of the fill.
+    for (let y = rows[0].bottom - 3; y < last.top + 3; y += 1 / ratio) {
+      const seen = new Map();
+      for (let x = Math.max(...rows.map(row => row.left)) + 1; x < Math.min(...rows.map(row => row.right)) - 1; x += 1 / ratio) { const key = pixel(x, y).join(); seen.set(key, (seen.get(key) ?? 0) + 1); }
+      inside.push([...seen].sort((a, b) => b[1] - a[1])[0][0]);
+    }
+    const fill = inside.map(color => color.split(",").map(Number)), farthest = Math.max(...fill.flatMap(color => color.map((value, index) => Math.abs(value - fill[0][index]))));
+    assert.ok(farthest <= 3, `rows of changed text in a cell have gaps between them: ${[...new Set(inside)].join("; ")}`);
+    await screenshot("rendered-pixels-cells");
+  });
 
   await section("inline: old lines stand above the new ones, as in the stock diff", async () => {
     await closeAll();
@@ -914,7 +1014,7 @@ try {
 
     const chosen = async what => {
       // The line with the caret is one of the changed ones.
-      assert.match(await page.run(`return win.getComputedStyle([...now.dom.querySelectorAll(".cm-line.mlrt-diff-line")].find(line => line.textContent.startsWith("The "))).backgroundImage;`), /gradient/, `the changed line keeps its color with ${what} selected`);
+      assert.match(await page.run(`return win.getComputedStyle([...now.dom.querySelectorAll(".cm-line.mlrt-diff-line")].find(line => line.textContent.startsWith("The "))).boxShadow;`), /High Contrast/.test(theme) ? /inset/ : /rgba?\((?!0, 0, 0, 0\))[^)]*\) 0px 0px 0px 100000px inset/, `the changed line keeps its color with ${what} selected`);
       await until(async () => (await arrows(page)).length === 1, `one arrow for ${what}`).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await arrows(page))}`); });
       const [arrow] = await arrows(page);
       assert.equal(arrow.label, "Revert Selection"); assert.equal(arrow.opacity, "1", `shown without the pointer, ${what}`);
@@ -991,7 +1091,8 @@ try {
     const gutters = await page.run(`return [...old.dom.querySelectorAll(".cm-gutterElement.mlrt-diff-signed")].map(element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, y: box.top + box.height / 2 }; });`);
     assert.equal(gutters.length, 4, "two lines, and the table of contents with the empty line below it");
     for (const { left, right, y } of gutters) {
-      const drawn = (from, to) => new Set(Array.from({ length: Math.floor((to - from) * 2) }, (_, step) => pixels(from + step / 2, y).join())).size > 1;
+      // The stroke of a minus lies right above the middle of its line.
+      const drawn = (from, to) => [-1, -0.5, 0].some(up => new Set(Array.from({ length: Math.floor((to - from) * 2) }, (_, step) => pixels(from + step / 2, y + up).join())).size > 1);
       assert.ok(drawn(left, left + 24), "a removed line shows its number"); assert.ok(drawn(right - 16, right - 1), "and its sign");
     }
     const narrowest = await page.run(`const row = now.dom.querySelector(".mlrt-table-old-row"), cell = row.cells[2]; return { row: row.getBoundingClientRect().height, line: parseFloat(win.getComputedStyle(cell).lineHeight) };`);
@@ -1075,7 +1176,7 @@ try {
     // Lines that could be hidden have a shading of their own when they show.
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.showAllRegions");`);
     await until(async () => (await renderedRegions(page)).modified.bars.length === 0, "all lines");
-    const shades = await page.run(`return [...now.contentDOM.querySelectorAll(".cm-line")].filter(line => line.classList.contains("mlrt-diff-unchanged")).slice(0, 1).map(line => win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/)[0]);`);
+    const shades = await page.run(`return [...now.contentDOM.querySelectorAll(".cm-line")].filter(line => line.classList.contains("mlrt-diff-unchanged")).slice(0, 1).map(line => win.getComputedStyle(line).boxShadow.match(/rgba?\\([^)]*\\)/)[0]);`);
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.collapseAllRegions");`);
     await toggle();
     await stockChanges();

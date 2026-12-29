@@ -1248,13 +1248,32 @@ The read-only reviewer found no way to lose or change text. Fixed, most with a c
 - One read raw while the setting was off could have changed while someone typed in it, one of a file rendered in
   another group was taken from there, and the eye button pressed during a swap undid it.
 
+### Shading, compared pixel by pixel (2026-12-29)
+
+Enlarged pictures beside the stock diff showed what every check had passed: the red and green had gaps between rows,
+because the background of inline text is as high as its letters (14 px) and the stock editor fills the row
+(18 px). The block for a changed line break was as high as the row and stood out beside it. Corrected:
+
+- Every fill is as high as its row, in text and in table cells, also for find matches and occurrences in the
+  ordinary live editor. A change that wraps is colored to the edge.
+- Colors are exact. A gradient of one color, used before, is drawn with a grain. A change of whole lines still
+  differs by 2 of 255 levels, because the stock diff paints the line over the words.
+- The signs, the arrow, the thin bar for missing text, the columns of numbers, the scrollbars, and in high contrast one
+  frame per row look like the stock ones. Two marks beside the scrollbar stood too low or were too long.
+- The right pane has the pixel its divider took from it, and the thin line beside each scrollbar has the strength it has in stock.
+- The word at the caret has the theme's color for it, not that of selected text, in the ordinary live editor too.
+
+The new section `pixels:` compares pictures of both diffs. Before: 21,371 pixels of fills and 117,560 of letters
+and edges differed on the left side alone. Now no pixel of a fill does, side by side and inline, in the dark and the light theme.
+
 ### Verification
 
 macOS, VS Code 1.150, Node.js 24. The test windows had no focus; the checks emulated it. On the last commit that
 changes code:
 
-- `npm test` parts: 217 of 217 unit tests and both bundle checks. `npm run test:agent`, 50 of 50.
-- All 36 sections of `node scripts/edh-diff-check.mjs` in the default theme.
+- `npm test` parts: 218 of 218 unit tests and both bundle checks. `npm run test:agent`, 50 of 50.
+- All 37 sections of `node scripts/edh-diff-check.mjs` in the default theme, and those about looks in a light and a
+  high-contrast theme.
 - The visual, toggle, save-and-typing, editor-state, editing-surface, structure-control, find, wikilink,
   table-deletion, rendering and release host checks, all exit 0.
 

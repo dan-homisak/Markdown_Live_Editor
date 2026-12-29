@@ -13,7 +13,7 @@ import { getCellSelectionOffsets } from "../table/cellSelection";
 import { TABLE_SELECTION_CHANGE_EVENT } from "../table/tableRangeSelection";
 import { goesToCell } from "../find/findState";
 import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_HIDDEN_ROW_CLASS, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
-import { comparisonSegments, counterpart, drawnTop, editorLines, fillerBefore, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
+import { comparisonSegments, counterpart, drawnEnd, drawnTop, editorLines, fillerBefore, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
 import { endsInHidden, selectionOutside } from "../hiddenLines";
 import { ComparisonSide, ComparisonValue, Filler, sameRegions, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "./comparisonField";
 import { ActionItem, ComparisonActions } from "./comparisonActions";
@@ -97,6 +97,7 @@ export class ComparisonController {
   private showsArrows = true;
   private outdatedSince = 0;
   /** The mouse button is down on an arrow. The arrow stays and stands for what was selected when the press began. */
+  private scrollbarsTimer: ReturnType<typeof setTimeout> | undefined;
   private pressedOnArrow = false;
   private readonly mode = new ViewMode({ sideBySide: true, inlineWhenNarrow: true, breakpoint: 900 });
   /** What the inline view shows, or null while the sides stand beside each other. */
@@ -155,7 +156,7 @@ export class ComparisonController {
     page.addEventListener("selectionchange", () => this.queueActions());
     page.addEventListener(TABLE_SELECTION_CHANGE_EVENT, () => this.queueActions(), true);
     panes.root.addEventListener("wheel", event => this.scrollBoth(event), { passive: false });
-    panes.overview.addEventListener("pointerdown", event => this.dragViewport(event));
+    for (const track of [panes.overview, panes.scrollbars.original, panes.scrollbars.modified]) track.addEventListener("pointerdown", event => this.dragViewport(event, track));
     listenToRegionBars(panes.root, () => modified.view.defaultLineHeight, () => this.regions && this.segments && { regions: this.regions, diff: this.segments }, (region, request) => this.reshape(region, request));
     // A key in a table can lead to a row that is hidden.
     panes.root.addEventListener("focusin", event => {
@@ -726,6 +727,7 @@ export class ComparisonController {
   }
 
   private scrolled(name: ComparisonSide): void {
+    this.showScrollbars();
     const { view } = this.sides[name];
     // Setting a position reports a scroll as well. That one has nothing to pass on.
     if (this.scrolledTo.get(view) === view.scrollDOM.scrollTop) return;
@@ -781,13 +783,14 @@ export class ComparisonController {
         // Rows of the original that stand in the modified table are marked beside the ones that replaced them.
         const place = name === "original" && inline.original.taken.some(({ from, to }) => block.from >= from && block.to <= to) ? modified : this.sides[name];
         const { from, to } = place.view.state.field(place.field).blocks[index], lineAt = (at: number): number => place.view.state.doc.lineAt(at).number;
-        const side = place === modified ? "modified" : "original", at = (line: number): number => drawnTop(place.view, this.fillers(side), line);
-        spans[name].push({ top: at(lineAt(from)), bottom: at(lineAt(to) + 1) });
+        const side = place === modified ? "modified" : "original", fillers = this.fillers(side);
+        spans[name].push({ top: drawnTop(place.view, fillers, lineAt(from)), bottom: drawnEnd(place.view, fillers, lineAt(to) + 1) });
       });
     }
     for (const segment of inline ? [] : this.segments ?? []) {
       if (!segment.changed) continue;
-      const top = drawnTop(modified.view, this.fillers("modified"), segment.modified.from);
+      // Lines that are gone are marked beside the room they left, which is above the next line.
+      const top = (segment.modified.from < segment.modified.to ? drawnTop : drawnEnd)(modified.view, this.fillers("modified"), segment.modified.from);
       for (const name of ["original", "modified"] as const) {
         const { from, to } = segment[name];
         if (from >= to) continue;
@@ -809,33 +812,53 @@ export class ComparisonController {
   }
 
   private paintViewport(): void {
-    const { scrollDOM } = this.sides.modified.view, height = this.panes.overview.clientHeight;
-    const scale = height / Math.max(1, scrollDOM.scrollHeight);
+    const { scrollDOM } = this.sides.modified.view, { size, ratio } = sliderFor(scrollDOM, this.panes.overview.clientHeight);
     this.viewport.hidden = scrollDOM.scrollHeight <= scrollDOM.clientHeight;
-    this.viewport.style.top = `${scrollDOM.scrollTop * scale}px`;
-    this.viewport.style.height = `${scrollDOM.clientHeight * scale}px`;
+    this.viewport.style.top = `${Math.round(scrollDOM.scrollTop * ratio)}px`;
+    this.viewport.style.height = `${size}px`;
+    for (const { firstElementChild: slider } of Object.values(this.panes.scrollbars)) {
+      if (!(slider instanceof HTMLElement)) continue;
+      slider.hidden = this.viewport.hidden;
+      slider.style.top = this.viewport.style.top;
+      slider.style.height = this.viewport.style.height;
+    }
   }
 
-  /** Works as the scrollbar beside it: a press elsewhere goes there first. */
-  private dragViewport(event: PointerEvent): void {
+  /** The scrollbars show while the text moves, and fade when it rests. */
+  private showScrollbars(): void {
+    const { classList } = this.panes.root;
+    classList.add("mlrt-diff-scrolling");
+    clearTimeout(this.scrollbarsTimer);
+    this.scrollbarsTimer = setTimeout(() => classList.remove("mlrt-diff-scrolling"), 100);
+  }
+
+  /** The marks and both scrollbars move the text in the same way: a press beside the slider goes there first. */
+  private dragViewport(event: PointerEvent, track: HTMLElement): void {
     if (event.button !== 0) return;
     event.preventDefault();
-    const { overview } = this.panes, { scrollDOM } = this.sides.modified.view;
-    const box = overview.getBoundingClientRect(), scale = scrollDOM.scrollHeight / Math.max(1, box.height);
-    const at = (event.clientY - box.top) * scale;
-    if (at < scrollDOM.scrollTop || at > scrollDOM.scrollTop + scrollDOM.clientHeight) this.scrollTo(at - scrollDOM.clientHeight / 2);
+    const { scrollDOM } = this.sides.modified.view;
+    const box = track.getBoundingClientRect(), { size, ratio } = sliderFor(scrollDOM, box.height);
+    if (ratio <= 0) return;
+    const at = event.clientY - box.top, slider = scrollDOM.scrollTop * ratio;
+    if (at < slider || at > slider + size) this.scrollTo((at - size / 2) / ratio);
     const start = scrollDOM.scrollTop, from = event.clientY;
-    overview.setPointerCapture(event.pointerId);
-    overview.classList.add("mlrt-diff-overview-active");
-    const move = (next: PointerEvent): void => this.scrollTo(start + (next.clientY - from) * scale);
+    track.setPointerCapture(event.pointerId);
+    track.classList.add("mlrt-diff-track-active");
+    const move = (next: PointerEvent): void => this.scrollTo(start + (next.clientY - from) / ratio);
     const end = (): void => {
-      overview.classList.remove("mlrt-diff-overview-active");
-      overview.removeEventListener("pointermove", move);
-      overview.removeEventListener("lostpointercapture", end);
+      track.classList.remove("mlrt-diff-track-active");
+      track.removeEventListener("pointermove", move);
+      track.removeEventListener("lostpointercapture", end);
     };
-    overview.addEventListener("pointermove", move);
-    overview.addEventListener("lostpointercapture", end);
+    track.addEventListener("pointermove", move);
+    track.addEventListener("lostpointercapture", end);
   }
+}
+
+/** The slider of a scrollbar as the stock editor has it: whole pixels, and never too small to grab. */
+function sliderFor({ scrollHeight, clientHeight }: HTMLElement, track: number): { size: number; ratio: number } {
+  const size = Math.round(Math.max(20, Math.floor(clientHeight * track / Math.max(1, scrollHeight))));
+  return { size, ratio: scrollHeight > clientHeight ? (track - size) / (scrollHeight - clientHeight) : 0 };
 }
 
 /** One list for each table as it stands, because the leveling remembers what it was given. */

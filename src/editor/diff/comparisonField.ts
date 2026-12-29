@@ -6,6 +6,7 @@ import type { TableDiff } from "../../shared/tableDiff";
 import { getParsedTables } from "../../shared/tableModel";
 import { changedSource, revealedSource } from "../markdown/sourceReveal";
 import { RegionBar, RegionBarWidget, sameBar } from "./regionBar";
+import { createRowEnds } from "./rowEnds";
 import type { WovenTable } from "./wovenTables";
 
 export type ComparisonSide = "original" | "modified";
@@ -73,6 +74,8 @@ export interface ComparisonValue {
   /** The shading of lines that could be hidden. */
   unchanged: DecorationSet;
   decorations: DecorationSet;
+  /** The characters that changed, around every other mark, so that each change is one box with the font of its line. */
+  text: DecorationSet;
   gutter: RangeSet<GutterMarker>;
 }
 
@@ -218,7 +221,7 @@ class FillerWidget extends WidgetType {
   public override ignoreEvent(): boolean { return true; }
 }
 
-/** Where the other side has characters that this side lacks: a bar that takes no room. */
+/** Where the other side has characters that this side lacks: a bar that takes no room. And the end of a line whose break changed. */
 class PlaceWidget extends WidgetType {
   public constructor(private readonly className: string) { super(); }
   public override eq(other: PlaceWidget): boolean { return other.className === this.className; }
@@ -245,8 +248,8 @@ const unchangedLine = Decoration.line({ class: "mlrt-diff-unchanged" });
 const plainNumber = new ChangedLineMarker("mlrt-diff-number");
 const signedNumber = new ChangedLineMarker("mlrt-diff-number mlrt-diff-signed");
 
-function build(state: EditorState, blocks: readonly SideBlock[], fillers: readonly Filler[], indicators: boolean, inline: InlineSide | null, side: ComparisonSide): Pick<ComparisonValue, "decorations" | "gutter"> {
-  const decorations: Range<Decoration>[] = [], gutter: Range<GutterMarker>[] = [];
+function build(state: EditorState, blocks: readonly SideBlock[], fillers: readonly Filler[], indicators: boolean, inline: InlineSide | null, side: ComparisonSide): Pick<ComparisonValue, "decorations" | "text" | "gutter"> {
+  const decorations: Range<Decoration>[] = [], text: Range<Decoration>[] = [], gutter: Range<GutterMarker>[] = [];
   const { doc } = state, tables = getParsedTables(doc);
   // A rendered table owns its source. Its rows are colored in the table itself.
   let nextTable = 0;
@@ -262,24 +265,26 @@ function build(state: EditorState, blocks: readonly SideBlock[], fillers: readon
   }
   for (const block of blocks) {
     if (block.empty) continue;
-    // Above other lines, a removed one has the strong color only as far as its text, as in the stock diff.
-    const whole = block.whole && !(inline && side === "original");
+    // Above other lines, a removed one has the strong color only behind its text, as in the stock diff: not to the end of the
+    // row, and no bar where text was added.
+    const above = !!inline && side === "original", whole = block.whole && !above;
     // Lines and changes are both in order, so each line goes on where the last one stopped.
     let first = 0;
     for (let line = doc.lineAt(block.from); ; line = doc.line(line.number + 1)) {
       if (!inTable(line.from)) {
         decorations.push((whole ? wholeLine : changedLine).range(line.from));
         gutter.push((indicators ? signedNumber : plainNumber).range(line.from));
-        if (block.whole && !whole && line.from < line.to) decorations.push(changedText.range(line.from, line.to));
+        if (block.whole && !whole && line.from < line.to) text.push(changedText.range(line.from, line.to));
         if (!block.whole) {
           while (first < block.inner.length && block.inner[first].to < line.from) first++;
           for (let index = first; index < block.inner.length && block.inner[index].from <= line.to; index++) {
             const range = block.inner[index];
-            if (range.from === range.to) decorations.push(missingText.range(range.from));
-            else {
+            if (range.from === range.to) {
+              if (!above) decorations.push(missingText.range(range.from));
+            } else {
               const from = Math.max(range.from, line.from), to = Math.min(range.to, line.to);
-              if (from < to) decorations.push(changedText.range(from, to));
-              if (range.to > line.to) decorations.push(lineBreak.range(line.to));
+              if (from < to) text.push(changedText.range(from, to));
+              if (range.to > line.to && !above) decorations.push(lineBreak.range(line.to));
             }
           }
         }
@@ -291,7 +296,7 @@ function build(state: EditorState, blocks: readonly SideBlock[], fillers: readon
     decorations.push(Decoration.widget({ widget: new FillerWidget(filler.height, !!inline), block: true, side: filler.below ? 1 : -1 })
       .range(filler.at));
   }
-  return { decorations: Decoration.set(decorations, true), gutter: RangeSet.of(gutter, true) };
+  return { decorations: Decoration.set(decorations, true), text: Decoration.set(text, true), gutter: RangeSet.of(gutter, true) };
 }
 
 function shadeUnchanged(doc: Text, regions: readonly TextRange[]): DecorationSet {
@@ -307,7 +312,7 @@ function shadeUnchanged(doc: Text, regions: readonly TextRange[]): DecorationSet
 /** Everything one side of a comparison shows on top of the ordinary editor. */
 export function createComparisonField(side: ComparisonSide): { field: StateField<ComparisonValue>; extension: Extension } {
   const field = StateField.define<ComparisonValue>({
-    create: () => ({ blocks: [], tables: [], rooms: [], fillers: [], revealed: [], indicators: true, inline: null, hidden: [], regions: [], bars: Decoration.none, unchanged: Decoration.none, decorations: Decoration.none, gutter: RangeSet.empty }),
+    create: () => ({ blocks: [], tables: [], rooms: [], fillers: [], revealed: [], indicators: true, inline: null, hidden: [], regions: [], bars: Decoration.none, unchanged: Decoration.none, decorations: Decoration.none, text: Decoration.none, gutter: RangeSet.empty }),
     update(value, transaction) {
       let { blocks, tables, rooms, fillers, revealed, indicators, inline, hidden, regions, bars, unchanged } = value, rebuild = false;
       if (transaction.docChanged) {
@@ -354,6 +359,7 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
     },
     provide: self => [
       EditorView.decorations.from(self, value => value.decorations),
+      EditorView.outerDecorations.from(self, value => value.text),
       EditorView.decorations.from(self, value => value.unchanged),
       // Hidden tables have a block of their own, which starts where the bar can start as well.
       Prec.highest(EditorView.decorations.from(self, value => value.bars)),
@@ -386,7 +392,7 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
     { key: "ArrowUp", run: vertical(false, false), shift: vertical(false, true) },
     { key: "ArrowDown", run: vertical(true, false), shift: vertical(true, true) },
   ]));
-  return { field, extension: [field, keepInView, keysPassHiddenLines(), joinLinesByText(), keys, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
+  return { field, extension: [field, createRowEnds(), keepInView, keysPassHiddenLines(), joinLinesByText(), keys, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
 }
 
 /** In the inline view most of the original does not show. What is selected in it stays within lines that do. */

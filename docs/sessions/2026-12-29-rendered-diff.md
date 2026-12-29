@@ -6,9 +6,10 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
   `live-diff-automatic`. Steps 1 to 4 are merged (4270e08)
-- Next step: final runs on the last commit of pull request 11, PROGRESS milestone 20, all checks, pull request, merge, install
+- Next step: checkpoint 26 is written; last runs of all checks, enlarged looks in three themes, then merge and install
+  pull request 11
 - Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
-- Uncommitted: nothing
+- Uncommitted: everything of checkpoint 26
 - Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
@@ -67,15 +68,10 @@ Status: open · Updated: 2026-12-29
   Reason: by the cell's own ranges, "one" beside a removed column became "one1".
 - A table drops its selection on any press outside it, before the click: the arrow takes the selection at the press
   (window, capture) and stays until the release.
-- Arrows stay up to 500 ms after an edit, without effect until the new diff is in; `aria-busy` on the strip says so.
-- The line beside a change covers its hatched room too, as in stock. No strip for a read-only side, or with
-  `diffEditor.renderGutterMenu` off.
 - Tried with the proposals of the Claude Code extension 2.1.346 in an isolated window: its tab stays, its accept and
   reject work after going back to it, edits and arrows in the rendered tab reach the proposal, closing the rendered
   tab answers nothing, and the rendered tab closes with the proposal. A save counts as an answer only while the
   extension's own tab is in front; so it does not from the rendered one.
-- Fixed on the way: the line with the caret lost the color of its change while text or cells were selected.
-- A rendered tab beside another extension's comparison now closes with it, unless there is something to save.
 
 ### 18. The review of step 3
 
@@ -84,14 +80,11 @@ Status: open · Updated: 2026-12-29
   columns when an empty first cell, deep padding or a backslash came over (every row written is read
   back, `readsAs`); returning columns without dashes; compact empty cells; a companion tab of another
   original closed. 60 seeds of 4,000 random tables show no text in a wrong column or row.
-- Left as in stock: an engine change that spans text and a new table comes over whole.
 - Fixed as well, older and in the ordinary live editor too: a drag from a cell into the text below leaves a
   focused editor without a native selection, as `edh-visual-check.mjs` demands. Chromium puts a caret at
   its start on the next mouse move, and CodeMirror reads it. That caret is now dropped before anyone hears
   of it (`keepNativeSelectionEmpty`). Rejected: writing the range back, which that check refuses.
-- Merged as b85c7af. `--measure` had shown 1,006 ms a key in a table of 2,000 rows, because arrows were
-  measured for every changed row of a drawn table; now only those in view, 268 ms.
-- In high contrast, selected cells are unreadable in the ordinary live editor too. Older; a known gap.
+- Merged as b85c7af.
 
 ### 19. Design of step 4
 
@@ -99,9 +92,6 @@ Status: open · Updated: 2026-12-29
   numbers. Removed lines stand above their replacement and can be selected. Inner alignments of a block do not
   count. Inline when `renderSideBySide` is off, or `useInlineViewWhenSpaceIsLimited` and the width is at most the
   breakpoint. Widened past it in place, it stays inline until "Automatic" is chosen or another comparison opens.
-- Stock facts, menu: "Inline View" and the three view modes write `diffEditor.renderSideBySide` and
-  `diffEditor.useInlineViewWhenSpaceIsLimited`; "Toggle Collapse Unchanged Regions" writes
-  `diffEditor.hideUnchangedRegions.enabled` and is in the title bar.
 - Design, inline (agent): both editors stay, one over the other in the same box with equal text width. Of the
   original only removed lines show, in room the modified side leaves above their replacement.
 - Tables with the same columns: the modified table shows the old rows in red above the new ones, drawn as rows of
@@ -112,14 +102,9 @@ Status: open · Updated: 2026-12-29
   headings that begin in it and reach beyond it.
 - Design, regions (agent): a block replacement on both sides over whole lines and whole tables. A table that is
   only partly in a region hides rows itself, keeps its header, and shows a bar of its own.
-- Measured in the stock window (inline): strip 35 px, the original's numbers 3ch without glyph margin, then the
-  modified gutter as ever, so the text starts at 5.5ch more. A removed line has the light color to the edge and the
-  dark one only as far as its text. An arrow's item covers the removed and the added lines.
 - Design, inline, in detail: a table whose columns all pair is woven: removed and old changed rows go into the modified
   table, each above its replacement, with the original's number beside; the original's wrapper gets no height.
   Any other table a change touches is shown whole above the new one, so a changed piece grows to whole tables.
-- Pull request 7: its conflict (only `docs/PROGRESS.md`) is resolved by the session that owns the branch.
-- An extension's menu cannot show a check mark, so the view modes are commands with the stock names.
 
 ### 20. Inline built, regions designed
 
@@ -144,8 +129,6 @@ Status: open · Updated: 2026-12-29
   Hidden table rows keep their elements without height, the first one 24 px for the bar, which lies over the table.
 - A caret that gets into hidden lines shows them; collapsing moves a caret out. Find says where it goes
   with an effect, because a match in a cell changes no selection.
-- Fixed in the check: it took random ports and could drive the window of an earlier run. Now free ports, and the
-  window ends with the run. Another worktree's old window was left alone.
 
 ### 22. Regions in the window
 
@@ -153,7 +136,6 @@ Status: open · Updated: 2026-12-29
   New section `regions at work:` opens bars by click, drag, icon, double click, caret, keys and find, also in a table.
 - A region is cut at a table for good, not only while it is drawn, and the header belongs to no region: otherwise
   Collapse All after showing some lines gave other bars than at first. A drag counts from the regions at the press.
-- Opening from the stock diff starts at the bar when the first visible line stands right below one.
 - Stock always shows the arrow beside the caret, not only under the pointer; so does the comparison now.
 - An edited row becomes a change, so the context lines beside it show and stay on show after Undo, as in stock.
 - Stock, measured: arrow keys, also left and right, pass over a bar, and Backspace below one joins the two lines
@@ -188,7 +170,6 @@ Status: open · Updated: 2026-12-29
   request (median of nine, worst 656). Between them the pane is empty while the page loads.
 - Tried with GitLens 19.7.0 in an isolated window: its command to compare with a branch, and with the previous
   revision, open rendered with its own title; the keyboard is in the comparison; the eye button gives the raw one.
-- Loading the extension takes 20 ms, now once in every window. A45 records the decision; documents are written.
 
 ### 25. The review of step 5: no way to lose text; fixed
 
@@ -198,3 +179,22 @@ Status: open · Updated: 2026-12-29
 - A timeout of the section `automatic` in the full run was the check's: after `git reset` the list still offered the
   staged version for a moment, which had no changes left. The check waits for the list now.
 - `code --wait --diff` cannot be told from other comparisons: in the README as a limitation, not tried.
+
+### 26. Pixels: what enlarged screenshots showed
+
+- All checks had passed, but beside stock at 3x to 12x the shading was striped: an inline background is as high as
+  the letters (14 px), stock fills the row (18 px). Now measured padding (`rowMetrics.ts`: `--mlrt-row-*`), in table
+  cells an underline as thick as the row under a CSS highlight. Occurrences and find matches use both too.
+- Stock facts: a change that wraps is colored to the edge in every row but the last (`rowEnds.ts`); old lines of the
+  inline view have no such ends, no colored line end and no thin bar; the bar has its color twice.
+- Also fixed: signs (11 px glyph, icon color, 0.69 px strokes), arrow outline, number columns in whole pixels, marks
+  beside the scrollbar (removed lines one gap too low, old lines too long inline), the word under the caret marked
+  in the side without focus, the system's scrollbar in place of a flat one.
+- The new section `pixels:` of the diff check compares the pictures: no pixel of a fill differs in dark and light, side by
+  side and inline (before: 21,371 fill and 117,560 edge pixels). High contrast: frames per row, drawn by the same layer.
+- A CSS gradient of one color is drawn with a grain and missed the stock color; lines and cells now use inset shadows.
+- The word at the caret has `editor.wordHighlightText*` in stock, selected text `editor.selectionHighlight*`. The live editor
+  used the second for both; corrected in both editors.
+- Left as is: a change of whole lines is 2 of 255 levels brighter, because stock paints the line over the words.
+- The thin line left of each scrollbar belongs there, at half its color (one half is cut off in stock); ours was opaque and,
+  with the scrollbar, 1 px too far left: the divider took its pixel from the modified pane. Both now equal stock.

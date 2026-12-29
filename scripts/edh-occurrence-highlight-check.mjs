@@ -31,11 +31,11 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
       })(),
       theme: (() => {
         const probe = root.createElement('span');
-        probe.style.backgroundColor = 'var(--vscode-editor-selectionHighlightBackground)';
         view.dom.append(probe);
-        const color = root.defaultView.getComputedStyle(probe).backgroundColor;
+        const read = name => { probe.style.backgroundColor = 'var(--vscode-editor-' + name + 'Background)'; return root.defaultView.getComputedStyle(probe).backgroundColor; };
+        const colors = { word: read('wordHighlightText'), selection: read('selectionHighlight') };
         probe.remove();
-        return color;
+        return colors;
       })(),
     });
     ${body}
@@ -66,7 +66,8 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
     return report();`);
   assert.deepEqual(caret.prose, ["tracker", "tracker", "tracker"], "whole-word, case-sensitive prose matches");
   assert.deepEqual(caret.cells, ["tracker", "tracker"], "matches inside rendered table cells");
-  assert.equal(caret.fill, caret.theme, "occurrences use editor.selectionHighlightBackground");
+  assert.notEqual(caret.theme.word, "rgba(0, 0, 0, 0)", "the theme colors the word at the caret");
+  assert.equal(caret.fill, caret.theme.word, "the word at the caret uses editor.wordHighlightTextBackground, as in stock");
   await captureWorkbenchScreenshot(wb, path.join(qaDir, "edh-occurrence-caret.png"));
 
   // 2. A selection highlights its other case-insensitive occurrences.
@@ -78,6 +79,7 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
   assert.deepEqual(selected.prose, ["tracker", "Tracker", "TRACKER", "tracker"],
     "other occurrences of the selection, excluding the selection itself");
   assert.deepEqual(selected.cells, ["tracker", "tracker"]);
+  assert.equal(selected.fill, selected.theme.selection, "selected text uses editor.selectionHighlightBackground");
   await captureWorkbenchScreenshot(wb, path.join(qaDir, "edh-occurrence-selection.png"));
 
   // 3. Caret inside a table cell.
@@ -98,6 +100,7 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
   const inCell = await evaluate(`await frames(4); return report();`);
   assert.deepEqual(inCell.prose, ["tracker", "tracker", "tracker"],
     `a caret in a cell word drives prose highlighting: ${JSON.stringify(inCell)}`);
+  assert.equal(inCell.fill, inCell.theme.word, "with the color of the word at the caret");
   assert.deepEqual(inCell.cells, ["tracker", "tracker"], "and highlights the same word in every cell");
 
   // 4. The setting turns highlighting off immediately.
