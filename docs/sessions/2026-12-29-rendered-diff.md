@@ -6,7 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: the inline view after the design in checkpoint 19, tests first; then collapsed regions
+- Next step: write the inline view after the design in checkpoint 19, tests first (`alignment.test.ts`,
+  `comparisonField.test.ts`); then collapsed regions
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.259, with steps 1 to 3
@@ -187,3 +188,10 @@ Status: open · Updated: 2026-12-29
   headings that begin in it and reach beyond it.
 - Design, regions (agent): a block replacement on both sides over whole lines and whole tables. A table that is
   only partly in a region hides rows itself, keeps its header, and shows a bar of its own.
+- Measured in the stock window (inline): strip 35 px, the original's numbers 3ch without glyph margin, then the
+  modified gutter as ever, so the text starts at 5.5ch more. A removed line has the light color to the edge and the
+  dark one only as far as its text. An arrow's item covers the removed and the added lines.
+- Design, inline, in detail: a table whose columns all pair is woven: removed and old changed rows go into the modified
+  table, each above its replacement, with the original's number beside; the original's wrapper gets no height.
+  Any other table a change touches is shown whole above the new one, so a changed piece grows to whole tables.
+- An extension's menu cannot show a check mark, so the view modes are commands with the stock names.
