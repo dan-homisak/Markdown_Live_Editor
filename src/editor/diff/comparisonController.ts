@@ -366,9 +366,12 @@ export class ComparisonController {
           run: () => this.bringOver(current, current ? this.selected(current) : []) });
       }
     } else {
-      for (let index = countLeading(blocks, block => block.to < view.viewport.from); index < blocks.length && blocks[index].from <= view.viewport.to; index++) {
+      const start = countLeading(blocks, block => block.to < view.viewport.from), end = countLeading(blocks, block => block.from <= view.viewport.to);
+      // A long table is drawn as a whole. Changes stand below each other, so a few of them tell which are in view.
+      const above = countLeading(blocks.slice(start, end), block => { const { top, height } = this.extentOf(block); return top + height < 0; });
+      for (let index = start + above; index < end; index++) {
         const { top, height } = this.extentOf(blocks[index]);
-        if (top + height < 0 || top > room) continue;
+        if (top > room) break;
         items.push({ id: `${index}`, top, height, label: "Revert Block", always: false,
           run: () => this.bringOver(current, current?.reverts.block(index) ?? []) });
       }

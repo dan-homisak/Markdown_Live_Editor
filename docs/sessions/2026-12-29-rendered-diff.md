@@ -6,7 +6,7 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
   over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Next step: read the results of the window checks on the final code, write the verification part of
+- Next step: the last two points of checkpoint 18, write the verification part of
   milestone 17 in PROGRESS, then the pull request, the merge and the install; then step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
@@ -193,5 +193,9 @@ Status: open · Updated: 2026-12-29
   focused editor without a native selection, as `edh-visual-check.mjs` demands. Chromium puts a caret at
   its start on the next mouse move, and CodeMirror reads it. That caret is now dropped before anyone hears
   of it (`keepNativeSelectionEmpty`). Rejected: writing the range back, which that check refuses.
-- All window checks passed on 2d768e6 but the visual one, for that reason. On the final code the visual,
-  editor-state and `bring:` checks pass; the others run again, results in the scratch folder only.
+- On 91bf7fa all window checks pass, in the default theme and the arrow, table and tab sections in light and
+  high contrast; GitHub's three pass on pull request 9. `--measure` then showed 1,006 ms a key in a table of
+  2,000 rows: arrows were measured for every changed row of a drawn table. Now only those in view
+  (268 ms, 267 in step 2). After that change `npm test`, the full `edh-diff-check.mjs` and GitHub run again.
+- To find out: in high contrast, text selected by a drag from a table into text is unreadable (white on
+  white, black on navy). Is that so in the ordinary live editor and before this branch?
