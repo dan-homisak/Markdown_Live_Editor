@@ -47,8 +47,11 @@ import {
 } from "./shared/tableKeyboardNavigation";
 
 const LIVE_EDITOR_VIEW_TYPE = "markdownLiveRenderTables.liveEditor";
-/** The same editor with the original beside it. Opened on the modified file. */
-const LIVE_DIFF_VIEW_TYPE = "markdownLiveRenderTables.liveDiff";
+/**
+ * The same editor with the original beside it. Opened on the modified file. It is not offered for
+ * ordinary files, and VS Code then shows this identifier where it names the editor of a tab.
+ */
+const LIVE_DIFF_VIEW_TYPE = "Markdown Diff Editor";
 const DEBUG_SETTING = "debug";
 const DEFAULT_COPY_MODE_SETTING = "clipboard.defaultCopyMode";
 const DEFAULT_PASTE_MODE_SETTING = "clipboard.defaultPasteMode";

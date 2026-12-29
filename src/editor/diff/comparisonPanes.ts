@@ -1,0 +1,74 @@
+/** The room beside the editors in which the changes of the whole document are marked. */
+export const OVERVIEW_WIDTH = 30;
+/** Between the sides, where the stock editor puts its arrows. */
+const ACTIONS_WIDTH = 35;
+const MINIMUM_PANE_WIDTH = 100;
+
+export interface ComparisonPanes {
+  root: HTMLElement;
+  /** Each editor needs a shell of its own: page-wide listeners find an editor by it. */
+  original: HTMLElement;
+  modified: HTMLElement;
+  overview: HTMLElement;
+  /** Calls back whenever the panes have a new size. */
+  onLayout(listener: () => void): void;
+}
+
+/** Two editors side by side, with a divider that can be moved. */
+export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
+  const doc = mount.ownerDocument;
+  const element = (className: string, parent: HTMLElement): HTMLElement => {
+    const created = doc.createElement("div");
+    created.className = className;
+    parent.append(created);
+    return created;
+  };
+  mount.replaceChildren();
+  const root = element("mlrt-diff", mount);
+  const originalPane = element("mlrt-diff-pane mlrt-diff-pane-original", root);
+  element("mlrt-diff-actions", root);
+  const modifiedPane = element("mlrt-diff-pane mlrt-diff-pane-modified", root);
+  const overview = element("mlrt-diff-overview", root);
+  overview.setAttribute("aria-hidden", "true");
+  const sash = element("mlrt-diff-sash", root);
+  const original = element("", originalPane), modified = element("", modifiedPane);
+
+  let ratio = 0.5;
+  const listeners: (() => void)[] = [];
+  const layout = (): void => {
+    const available = root.clientWidth - OVERVIEW_WIDTH;
+    // A page that is not shown has no size, and keeps the last one.
+    if (available <= 0) return;
+    const wanted = Math.floor(available * ratio);
+    const width = available < 2 * MINIMUM_PANE_WIDTH ? Math.floor(available / 2)
+      : Math.min(available - MINIMUM_PANE_WIDTH, Math.max(MINIMUM_PANE_WIDTH, wanted));
+    root.style.setProperty("--mlrt-diff-original-width", `${width - ACTIONS_WIDTH}px`);
+    for (const listener of listeners) listener();
+  };
+  sash.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    sash.setPointerCapture(event.pointerId);
+    const offset = event.clientX - modifiedPane.getBoundingClientRect().left;
+    sash.classList.add("mlrt-diff-sash-active");
+    const move = (next: PointerEvent): void => {
+      const box = root.getBoundingClientRect();
+      ratio = Math.min(1, Math.max(0, (next.clientX - offset - box.left) / Math.max(1, box.width - OVERVIEW_WIDTH)));
+      layout();
+    };
+    const end = (): void => {
+      sash.classList.remove("mlrt-diff-sash-active");
+      sash.removeEventListener("pointermove", move);
+      sash.removeEventListener("lostpointercapture", end);
+    };
+    sash.addEventListener("pointermove", move);
+    sash.addEventListener("lostpointercapture", end);
+  });
+  sash.addEventListener("dblclick", () => {
+    ratio = 0.5;
+    layout();
+  });
+  new ResizeObserver(layout).observe(root);
+  layout();
+  return { root, original, modified, overview, onLayout: listener => { listeners.push(listener); } };
+}
