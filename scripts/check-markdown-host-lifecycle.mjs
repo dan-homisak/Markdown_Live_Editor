@@ -32,6 +32,8 @@ const warnings = [];
 const workspaceChanges = eventHub();
 const configChanges = eventHub();
 const closings = eventHub();
+const tabChanges = eventHub();
+const closedTabs = [];
 let provider, comparisonProvider;
 let applied = 0;
 const executed = [];
@@ -46,9 +48,11 @@ const originals = new Map(), stored = new Map();
 const remembered = name => ({ original: `test:///${name}-before.md`, modified: `test:///${name}.md`, title: name });
 stored.set("comparisons", [remembered("closed"), remembered("open")]);
 class TabInputCustom { constructor(uri, viewType) { this.uri = uri; this.viewType = viewType; } }
+class TabInputTextDiff { constructor(original, modified) { this.original = original; this.modified = modified; } }
 const vscode = {
   Disposable,
   TabInputCustom,
+  TabInputTextDiff,
   FilePermission: { Readonly: 1 },
   EndOfLine: { LF: 1, CRLF: 2 },
   Uri: { parse(value) { return { toString: () => value }; }, joinPath(base, ...parts) { return { fsPath: path.join(base.fsPath, ...parts) }; } },
@@ -64,7 +68,7 @@ const vscode = {
     },
     showWarningMessage(message) { warnings.push(message); },
     showErrorMessage(message) { errors.push(message); },
-    tabGroups: { activeTabGroup: {}, all: [{ tabs: [{ input: new TabInputCustom({ toString: () => "test:///open.md" }, "Markdown Diff Editor") }, { input: undefined }] }] },
+    tabGroups: { onDidChangeTabs: tabChanges.event, close(tabs) { closedTabs.push(...tabs); return Promise.resolve(true); }, activeTabGroup: {}, all: [{ tabs: [{ input: new TabInputCustom({ toString: () => "test:///open.md" }, "Markdown Diff Editor") }, { input: undefined }] }] },
   },
   commands: {
     registerCommand() { return new Disposable(); },
@@ -74,6 +78,7 @@ const vscode = {
   languages: { match({ pattern }) { return matching.has(pattern.pattern ?? pattern) ? 10 : 0; } },
   extensions: { onDidChange() { return new Disposable(); } },
   workspace: {
+    textDocuments: [],
     fs: {
       isWritableFileSystem() { return writable; },
       stat() { return new Promise(resolve => queries.push({ resolve })); },
@@ -391,8 +396,30 @@ assert.equal(closings.size, 0);
 assert.deepEqual([workspaceChanges.size, configChanges.size], listenersBefore, "a closed comparison leaves no listener");
 queries.length = 0;
 
+// The rendered tab beside a comparison another extension waits on goes with that comparison.
+{
+  const address = (scheme, name) => ({ scheme, path: `/${name}.md`, toString: () => `${scheme}:/${name}.md` });
+  const closesCompanion = ({ scheme = "proposal", viewType = "Markdown Diff Editor", shows = "note", remaining = [], isDirty = false } = {}) => {
+    const modified = address(scheme, "note"), stock = new TabInputTextDiff(address(scheme, "before"), modified);
+    const rendered = { input: new TabInputCustom(address(scheme, shows), viewType) };
+    vscode.window.tabGroups.all = [{ tabs: [rendered, ...(remaining.includes("stock") ? [{ input: stock }] : [])] }];
+    vscode.workspace.textDocuments = [{ uri: modified, isDirty }];
+    closedTabs.length = 0;
+    tabChanges.fire({ opened: [], changed: [], closed: [{ input: stock }] });
+    return closedTabs.length === 1 && closedTabs[0] === rendered;
+  };
+  assert.equal(closesCompanion(), true, "it closes with the comparison");
+  assert.equal(closesCompanion({ isDirty: true }), false, "not with something to save");
+  assert.equal(closesCompanion({ remaining: ["stock"] }), false, "not while the comparison is open elsewhere");
+  assert.equal(closesCompanion({ shows: "other" }), false, "not for another document");
+  assert.equal(closesCompanion({ viewType: "markdownLiveRenderTables.liveEditor" }), false, "not an ordinary live editor");
+  assert.equal(closesCompanion({ scheme: "file" }), false, "not the one that took the place of a stock comparison");
+  assert.equal(closesCompanion({ scheme: "git" }), false, "nor that of a committed version");
+}
+
 Disposable.from(...context.subscriptions).dispose();
 assert.equal(workspaceChanges.size, 0, "all document listeners are disposed");
 assert.equal(configChanges.size, 0, "all configuration listeners are disposed");
+assert.equal(tabChanges.size, 0, "the listener for closed tabs is disposed");
 assert.deepEqual(errors, []);
 console.log("Markdown host lifecycle checks passed: disposal, panel identity, permission ordering, task query isolation, viewport handoff after pending edits, no document snapshot for a save, and comparisons.");

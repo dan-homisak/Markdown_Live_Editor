@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
   over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Next step: the review's findings, the remaining host checks, milestone 17 in PROGRESS (the plan already
-  names it), then the pull request, the merge and the install; then step 4 (checkpoint 17)
+- Host checks and `npm test` pass on 5a9153a plus the tests of closing the companion tab
+- Next step: the review's findings, the verification part of milestone 17 in PROGRESS, then the pull request, the merge and the install; then step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.258, with steps 1 and 2
