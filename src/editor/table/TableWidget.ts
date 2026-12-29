@@ -288,15 +288,14 @@ function patchTableDOM(dom: HTMLElement, table: ParsedTable, preview: boolean): 
   setDataValue(dom, "srcFrom", String(table.from));
   setDataValue(dom, "srcTo", String(table.to));
   setDataValue(dom, "markdownPreviewEnabled", String(preview));
-  patchTableRowDOM(dom, dom.querySelector<HTMLTableRowElement>("thead tr"), table, table.header, "header", 0, preview);
+  patchTableRowDOM(dom.querySelector<HTMLTableRowElement>("thead tr"), table, table.header, "header", 0, preview);
   const rows = tableBodyRows(dom);
   table.body.forEach((row, rowIndex) => {
-    patchTableRowDOM(dom, rows[rowIndex], table, row, "body", rowIndex, preview);
+    patchTableRowDOM(rows[rowIndex] ?? null, table, row, "body", rowIndex, preview);
   });
 }
 
 function patchTableRowDOM(
-  dom: HTMLElement,
   tableRow: HTMLTableRowElement | null,
   table: ParsedTable,
   sourceRow: ParsedRow,
@@ -317,7 +316,7 @@ function patchTableRowDOM(
 
   const values = rowToDisplayValues(sourceRow, table.columnCount);
   for (let column = 0; column < table.columnCount; column++) {
-    const cell = queryCell(dom, rowKind, rowIndex, column);
+    const cell = tableRow && queryCell(tableRow, rowKind, rowIndex, column);
     if (!cell) {
       continue;
     }

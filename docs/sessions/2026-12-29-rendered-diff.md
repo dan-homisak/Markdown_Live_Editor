@@ -72,32 +72,23 @@ Status: open · Updated: 2026-12-29
 - Done: 5e5a10c. What the page and the host exchange is in ARCHITECTURE, "Comparisons".
 - Stock title bar order: previous 10, next 11, whitespace toggle 20.
 
-### 5. The page works; alignment is being redone
+### 5. The page works; alignment redone
 
-- Done: 7c24b6e. Page in `src/editor/diff/`, `media/liveDiff.css`, fixture pair
-  `comparison-original.md` and `comparison-modified.md`, `scripts/edh-diff-check.mjs` with a driver
-  extension that runs VS Code API calls. Rows, colors, text edges and next/previous stops match the
-  stock diff on the first screen; reload and wheel sections pass.
+- Done: 7c24b6e. Page in `src/editor/diff/`, fixture pair `comparison-original.md` and
+  `comparison-modified.md`, `scripts/edh-diff-check.mjs` with a driver extension that runs API calls.
 - The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
   breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
   "Reopen Editor With...".
 - Stock facts: text starts 14 px after the numbers, 35 px for arrows between the sides, the gutter
   tint shows only when a theme sets `diffEditorGutter.*` (the CSS fallback is invalid), and the
   divider is `surface.border` in the modern interface (class `modern-ui`).
-- Finding: equal `scrollTop` with fillers from absolute heights does not settle. CodeMirror estimates
-  lines it has not drawn, and every filler changes those estimates. New design: fillers from local
-  height differences of lines measured on both sides, an estimate from the text elsewhere, and the
-  scroll position of one side derived from the top line of the other.
 - Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
   modified file or the document is open in another group (`doHandleCloseConfirmation`).
 
 ### 6. Step 1 works in the real window
 
-- Done: a4f06b9. All eight sections of `scripts/edh-diff-check.mjs` pass in the default theme (about
-  15 s), and `--only=swap` passes in light and high contrast. Screenshots opened in all three.
-- Unsaved changes: the way into the rendered diff goes through the plain file and "reopen with", which
-  replaces a tab without asking. The way back to raw leaves the rendered tab open in the background,
-  because VS Code would ask to save.
+- Done: a4f06b9. The way into the rendered diff with unsaved changes goes through the plain file and
+  "reopen with", which replaces a tab without asking. The way back leaves the rendered tab open.
 - Known limits to document: links open only from the modified side; the original offers no
   wiki-link status.
 

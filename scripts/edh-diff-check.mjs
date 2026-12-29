@@ -856,6 +856,42 @@ try {
     console.log("     5000 lines with small edits everywhere:");
     await scrolling(dense);
 
+    // One table of 2,000 rows with a changed number in every second one.
+    const rows = version => ["| Key | A | B | Note |", "| --- | --- | --- | --- |", ...Array.from({ length: 2000 }, (_, row) => `| k${row} | ${row * 7} | ${version === "new" && row % 2 ? row * 3 + 1 : row * 3} | a note |`), ""].join("\n");
+    await closeAll();
+    await writeFile(path.join(workspace, "rows-before.md"), rows("old")); await writeFile(path.join(workspace, "rows.md"), rows("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(path.join(workspace, "rows-before.md"))}, ${uri(path.join(workspace, "rows.md"))}, "rows");`);
+    await stockChanges();
+    const asked = performance.now();
+    await toggle();
+    const long = await rendered();
+    console.log(`     a table of 2000 rows, 1000 of them changed: shown after ${Math.round(performance.now() - asked)} ms`);
+    await scrolling(long);
+    const typeInCell = `return (async () => { const target = now.dom.querySelectorAll("tbody tr")[60].querySelectorAll(".mlrt-table-cell")[3], times = []; target.focus();
+      for (let index = 0; index < 12; index++) { const start = win.performance.now(); doc.execCommand("insertText", false, "x"); await new Promise(resolve => win.requestAnimationFrame(() => resolve())); times.push(win.performance.now() - start); await new Promise(resolve => win.setTimeout(resolve, 80)); }
+      times.sort((a, b) => a - b); return { median: times[6], worst: times.at(-1) }; })();`;
+    const cellTyping = await long.run(typeInCell);
+    console.log(`     typing in one of its cells, to the next frame: median ${cellTyping.median.toFixed(1)}, worst ${cellTyping.worst.toFixed(1)} ms`);
+    if (process.argv.includes("--profile")) {
+      const { client } = long;
+      await client.send("Profiler.enable"); await client.send("Profiler.start");
+      await long.run(typeInCell);
+      const { result: { profile } } = await client.send("Profiler.stop"), own = new Map(), names = new Map(profile.nodes.map(node => [node.id, node]));
+      const parents = new Map(profile.nodes.flatMap(node => (node.children ?? []).map(child => [child, node.id]))), all = new Map();
+      profile.samples.forEach((id, index) => { const time = profile.timeDeltas[index] / 1000; const name = node => `${node.callFrame.functionName || "(anonymous)"}:${node.callFrame.lineNumber}`;
+        own.set(name(names.get(id)), (own.get(name(names.get(id))) ?? 0) + time);
+        const seen = new Set(); for (let at = id; at !== undefined; at = parents.get(at)) { const key = name(names.get(at)); if (!seen.has(key)) { seen.add(key); all.set(key, (all.get(key) ?? 0) + time); } } });
+      const top = map => [...map].sort((a, b) => b[1] - a[1]).slice(0, 28).map(([name, time]) => `${Math.round(time)} ${name}`).join(" | ");
+      console.log("     PROFILE own", top(own)); console.log("     PROFILE all", top(all));
+    }
+    await closeAll();
+    await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(path.join(workspace, "rows.md"))}, "markdownLiveRenderTables.liveEditor");`);
+    clients.clear();
+    const aloneRows = await livePage();
+    await sleep(800);
+    const ownCell = await aloneRows(typeInCell);
+    console.log(`     typing there in the live editor alone: median ${ownCell.median.toFixed(1)}, worst ${ownCell.worst.toFixed(1)} ms`);
+
     // The same document in an ordinary live editor, to tell what the comparison adds.
     await closeAll();
     const opened = performance.now();

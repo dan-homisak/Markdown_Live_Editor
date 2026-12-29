@@ -11,7 +11,7 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  and rendered comparisons in milestone 15. The extension version counts the commits on `main` (A36). The installed version
+  and rendered comparisons in milestones 15 and 16. The extension version counts the commits on `main` (A36). The installed version
   is the one of the last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
@@ -1074,6 +1074,29 @@ macOS, VS Code 1.150, Node.js 24, on the final code unless stated.
 
 Not exercised: Windows and Linux; a comparison opened by GitLens, which the check stands in for with
 ordinary `vscode.diff` tabs; a screen reader; input methods.
+
+## Milestone 16: tables in rendered comparisons (2026-12-29)
+
+Step 2 of [the plan](plans/2026-12-29-rendered-diff.md). Tables are compared by row, column, cell and
+character, with hatched rows where the other side has more and equal heights for rows that belong
+together. The behavior is in section 13 of the [design spec](DESIGN_SPEC.md), the code in
+[ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **The result is checked at run time.** When the lines outside the changes are not the same on both
+  sides, or anything fails, the engine's changes are shown instead. 8,000 random pairs of documents:
+  7,137 compared by cell, no wrong result and no fallback for a failure.
+- **Reviewed** by the `invariant-reviewer` subagent, which found no way to alter a document, a cell, the
+  caret or an edit. Fixed with a failing test first: matching had no limit of time or memory (two
+  tables of 500 rows and 10 columns of long text took 27 s, 20,000 columns asked for 3 GB); a failure
+  in it lost the engine's answer, and the fallback could change it; hatched rows stayed after their
+  table was gone; two rows that traded heights were not leveled again; and a press on a hatched row
+  acted on the row beside it. What is left of the 27 s is the engine's own limit of 5 s, in the worker.
+- **Not changed:** the frame around selected cells also encloses hatched rows between them. What is
+  copied holds the selected cells only.
+- **A test window without the focus** sent Undo to the chat input that VS Code opens at first start.
+  The comparison check starts without that panel now, and emulates the focus when it has none.
+
+@@VERIFICATION@@
 
 ## Known gaps and findings
 
