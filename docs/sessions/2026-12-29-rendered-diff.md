@@ -6,8 +6,9 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: write the inline view after the design in checkpoint 19, tests first (`alignment.test.ts`,
-  `comparisonField.test.ts`); then collapsed regions
+- Next step: `inlineLayout.ts` and its tests are done (pieces, segments, view mode). Next `wovenTables.ts` (old rows
+  for the modified table), then `comparisonField.ts`, `comparisonTables.ts`, the controller, panes, CSS, settings
+  and commands; then collapsed regions
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.259, with steps 1 to 3
@@ -194,4 +195,5 @@ Status: open · Updated: 2026-12-29
 - Design, inline, in detail: a table whose columns all pair is woven: removed and old changed rows go into the modified
   table, each above its replacement, with the original's number beside; the original's wrapper gets no height.
   Any other table a change touches is shown whole above the new one, so a changed piece grows to whole tables.
+- Pull request 7: its conflict (only `docs/PROGRESS.md`) is resolved by the session that owns the branch.
 - An extension's menu cannot show a check mark, so the view modes are commands with the stock names.

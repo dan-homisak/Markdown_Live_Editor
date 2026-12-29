@@ -10,7 +10,13 @@ const TOLERANCE = 0.1;
 export interface LineSpan { from: number; to: number }
 
 /** A stretch that starts at the same height on both sides. Unchanged ones have the same lines on both. */
-export interface Segment { original: LineSpan; modified: LineSpan; changed: boolean }
+export interface Segment {
+  original: LineSpan;
+  modified: LineSpan;
+  changed: boolean;
+  /** Only in the inline view: the original's lines stand above the modified ones, or they are rows in the modified table. */
+  inline?: "stacked" | "woven";
+}
 
 /** Where the lines of one side are when no filler is counted. */
 export interface SideLines {
@@ -79,6 +85,17 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
   };
   for (const segment of segments) {
     const { from: old, to: oldEnd } = segment.original, { from: now, to: nowEnd } = segment.modified;
+    if (segment.inline) {
+      const heightOf = (side: SideLines, span: LineSpan): number => covers(side.measured, span) ? height(side, span.from, span.to) : side.estimate(span);
+      if (segment.inline === "stacked") {
+        owed += heightOf(original, segment.original);
+        // The end of the old lines is level with the start of the new ones.
+        settle(oldEnd, now);
+      }
+      owed -= heightOf(modified, segment.modified);
+      settle(oldEnd, nowEnd);
+      continue;
+    }
     if (segment.changed) {
       owed += covers(original.measured, segment.original) && covers(modified.measured, segment.modified)
         ? height(original, old, oldEnd) - height(modified, now, nowEnd)
@@ -99,12 +116,12 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
 /**
  * A line near `line` and the one of the other side whose text belongs at the same height. In a
  * change that is where the change starts, or where it ends if the other side has none of it: the
- * room it leaves there stands above that line.
+ * room it leaves there stands above that line. In the inline view both sides are level below a change.
  */
 export function counterpart(segments: readonly Segment[], side: "original" | "modified", line: number): { line: number; other: number } {
   const other = side === "original" ? "modified" : "original", segment = segmentAt(segments, side, line);
   if (!segment) return { line: 1, other: 1 };
-  const edge = segment[other].from === segment[other].to ? "to" : "from";
+  const edge = segment.inline || segment[other].from === segment[other].to ? "to" : "from";
   return segment.changed ? { line: segment[side][edge], other: segment[other][edge] }
     : { line, other: line - segment[side].from + segment[other].from };
 }
