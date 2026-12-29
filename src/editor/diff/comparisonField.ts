@@ -147,7 +147,9 @@ export function mapHidden(doc: Text, hidden: readonly HiddenLines[], changes: Ch
     const first = doc.lineAt(from), last = doc.lineAt(Math.max(from, to));
     if (first.from < from) from = first.to + 1;
     if (last.to > to) to = last.from - 1;
-    return from <= to && to <= doc.length ? [{ ...lines, from, to }] : [];
+    // Where all of it was deleted, what is left is an empty line of the text around it.
+    const kept = from < to || (from === to && lines.from === lines.to);
+    return kept && to <= doc.length ? [{ ...lines, from, to }] : [];
   });
 }
 

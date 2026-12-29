@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: `regions.ts` (tested) is in; now draw the bars after checkpoint 21, then check them in the window
-  against stock, all themes, review, documents, merge
+- Next step: regions are drawn and pass their window checks; all themes, the whole comparison check, the
+  other host checks, `--measure`, review, documents, merge
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.259, with steps 1 to 3
@@ -22,41 +22,17 @@ Status: open · Updated: 2026-12-29
 
 ## Checkpoints
 
-### 1. Route chosen and tried
+### 1. to 6. Route, and how the page holds two editors (step 1)
 
 - Learned: in VS Code 1.150 a custom editor opened on the changed file replaces a stock diff tab
   that is in preview. A pinned one stays and must be closed, after looking the tab up again: the
-  earlier reference throws. Title, Undo, Redo, Save and the unsaved mark work. The swap took 16 to
-  23 ms with a trivial page; the real page is not measured.
+  earlier reference throws. The swap took 16 to 23 ms with a trivial page; the real page is not measured.
 - Rejected: a custom editor shown by the stock diff (two separate pages, and Undo does not reach
   the document), and the proposed `customEditorDiffs` API (needs a launch flag on every machine).
-- Learned, from code and not tried: a view type whose file pattern matches nothing should stay out
-  of the list of editors; Claude Code finds its diff by its tab and takes the tab closing as a
-  rejection.
-- Learned: the engine merges an edited table cell with a row inserted after it, so tables need their own matching.
-
-### 2. How the page holds two editors
-
-- Decided (agent): both editors share one page. State kept in maps keyed by `Document` moves to
-  the editor's own element, and page-wide listeners act only for the editor that owns the event.
-- Rejected: the original in a nested frame. It would isolate all state, but VS Code forwards
-  shortcuts and copy only from the outer page, so they would fail in the original's side.
-- Learned: the stock diff takes its colors from `diffEditor.*` with fallbacks (gutter to line to
-  text color), marks an empty character range with a 3 px bar, and draws filler as 8 px diagonal
-  stripes at -45 degrees.
-
-### 3. State per editor, change model, engine
-
-- Done: state per editor (dd47440, 33aff7c), `src/editor/editorScope.ts`; `src/shared/diffModel.ts`,
-  `src/host/diffComputer.ts`, `src/shared/comparison.ts` with unit tests.
-- Decided (agent): the original's pane scrolls in step with the modified one from one wheel
-  handler, as the stock editor scrolls both from script; following scroll events would lag a frame.
-- Decided (agent): hidden syntax is revealed where a change touches the hidden part itself. Not in
-  a block that exists on one side only, where the whole line is colored.
-- Decided (agent): `diffEditor.ignoreTrimWhitespace` is followed, on by default as in stock.
-
-### 5. and 6. The page works in the real window (7c24b6e, a4f06b9)
-
+- Learned: Claude Code finds its diff by its tab and takes the tab closing as a rejection.
+- Rejected: the original in a nested frame. VS Code forwards shortcuts and copy only from the outer page.
+- Decided (agent): both panes scroll from one wheel handler, as the stock editor does; following scroll
+  events would lag a frame. Hidden syntax is revealed where a change touches the hidden part itself.
 - The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
   breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
   "Reopen Editor With...".
@@ -205,3 +181,13 @@ Status: open · Updated: 2026-12-29
   with an effect, because a match in a cell changes no selection.
 - Fixed in the check: it took random ports and could drive the window of an earlier run. Now free ports, and the
   window ends with the run. Another worktree's old window was left alone.
+
+### 22. Regions in the window
+
+- Passes against stock: bars, lines and shading at the same places, side by side and inline, also after switching back.
+  New section `regions at work:` opens bars by click, drag, icon, double click, caret, keys and find, also in a table.
+- A region is cut at a table for good, not only while it is drawn, and the header belongs to no region: otherwise
+  Collapse All after showing some lines gave other bars than at first. A drag counts from the regions at the press.
+- Opening from the stock diff starts at the bar when the first visible line stands right below one.
+- Stock always shows the arrow beside the caret, not only under the pointer; so does the comparison now.
+- An edited row becomes a change, so the context lines beside it show and stay on show after Undo, as in stock.

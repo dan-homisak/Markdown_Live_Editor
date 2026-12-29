@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EditorState, Text } from "@codemirror/state";
-import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers, setComparisonRooms } from "../editor/diff/comparisonField";
+import { ChangeSpec, EditorState, Text } from "@codemirror/state";
+import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "../editor/diff/comparisonField";
 import { revealedSource } from "../editor/markdown/sourceReveal";
 import { DocumentDiff, documentDiff, TextReplacement } from "../shared/diffModel";
 
@@ -141,4 +141,38 @@ test("the room in a table goes when the next diff knows no partner for it", () =
   const paired = { original: { start: 9, end: 12 }, modified: { start: 6, end: 9 }, columns: [[0, 0]] as [number, number][], rows: [[0, 0]] as [number, number][], cells: [] };
   assert.deepEqual(kept({ exact: true, blocks: [gone], tables: [paired] }), ["| two |", "| three |"], "a table without a change keeps the height of its rows");
   assert.deepEqual(kept({ exact: true, blocks: [gone] }), ["| two |"], "a gap needs rows that only the other side has");
+});
+
+const tenLines = Array.from({ length: 10 }, (_, index) => `line ${index + 1}`).join("\n");
+/** A side of ten lines that leaves out these, the last one included. */
+function hiding(...spans: [number, number][]): Opened {
+  const { field, extension } = createComparisonField("modified"), state = EditorState.create({ doc: tenLines, extensions: extension });
+  const hidden = spans.map(([first, last], region) => ({ from: state.doc.line(first).from, to: state.doc.line(last).to, inTable: false,
+    bar: { region, lines: last - first + 1, above: 0, below: 0, headings: [] } }));
+  return { field, state: state.update({ effects: setComparisonRegions.of({ hidden, regions: hidden.map(({ from, to }) => ({ from, to })) }) }).state };
+}
+const hiddenText = ({ field, state }: Opened): string[] => state.field(field).hidden.map(({ from, to }) => state.sliceDoc(from, to));
+const after = (opened: Opened, changes: ChangeSpec): Opened => ({ ...opened, state: opened.state.update({ changes }).state });
+
+test("lines that are left out stay so while others are edited", () => {
+  const opened = hiding([4, 6]), { doc } = opened.state;
+  assert.deepEqual(hiddenText(opened), ["line 4\nline 5\nline 6"]);
+  assert.deepEqual(hiddenText(after(opened, { from: 0, insert: "zero\n" })), ["line 4\nline 5\nline 6"]);
+  assert.deepEqual(hiddenText(after(opened, { from: doc.line(3).to, insert: "\nmore" })), ["line 4\nline 5\nline 6"], "a new line right above");
+  assert.deepEqual(hiddenText(after(opened, { from: doc.line(7).from, insert: "more\n" })), ["line 4\nline 5\nline 6"], "a new line right below");
+});
+
+test("text is never left out in the middle of a line", () => {
+  const opened = hiding([4, 6]), { doc } = opened.state;
+  assert.deepEqual(hiddenText(after(opened, { from: doc.line(3).to, to: doc.line(4).from })), ["line 5\nline 6"], "joined with the line above");
+  assert.deepEqual(hiddenText(after(opened, { from: doc.line(6).to, to: doc.line(7).from })), ["line 4\nline 5"], "joined with the line below");
+  assert.deepEqual(hiddenText(after(opened, { from: doc.line(3).from, to: doc.line(7).to })), [], "all of it gone");
+  assert.deepEqual(hiddenText(after(opened, { from: 0, to: doc.length })), []);
+  for (let from = 0; from <= doc.length; from += 3) for (let to = from; to <= doc.length; to += 5) for (const insert of ["", "x", "x\ny", "\n"]) {
+    const next = after(hiding([1, 2], [4, 6], [9, 10]), { from, to, insert }), text = next.state.doc;
+    for (const range of next.state.field(next.field).hidden) {
+      assert.equal(text.lineAt(range.from).from, range.from, `${from}-${to} ${JSON.stringify(insert)}`);
+      assert.equal(text.lineAt(range.to).to, range.to, `${from}-${to} ${JSON.stringify(insert)}`);
+    }
+  }
 });
