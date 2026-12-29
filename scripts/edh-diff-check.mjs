@@ -155,20 +155,30 @@ async function screenshot(name) {
 /**
  * What differs between two pictures of the window in an area, in device pixels. `fills` counts places where both are of one color all
  * around, so a filled area has another color, size or gaps. `edges` is the rest: the smoothing of letters and lines, and edges that lie
- * a device pixel apart.
+ * a device pixel apart. `along` has the longest straight lines of differing pixels: a stripe is too thin to be a fill, and longer than any
+ * stroke of a letter.
  */
 function pictureDifferences(one, other, { left, top, right, bottom }) {
   const { width } = one, color = ({ pixels: { data, channels } }, x, y, channel) => data[(y * width + x) * channels + channel];
   const apart = (a, ax, ay, b, bx, by) => Math.max(...[0, 1, 2].map(channel => Math.abs(color(a, ax, ay, channel) - color(b, bx, by, channel))));
   const flat = (picture, x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (apart(picture, x, y, picture, x + dx, y + dy) > 1) return false; return true; };
-  const found = { fills: 0, edges: 0, places: [] };
-  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
-    if (apart(one, x, y, other, x, y) <= 6) continue;
+  const found = { fills: 0, edges: 0, places: [], along: { row: { length: 0 }, column: { length: 0 } } }, columns = new Map();
+  const extend = (length, x, y, way) => { if (length > found.along[way].length) found.along[way] = { length, x, y }; };
+  for (let y = top, row = 0; y < bottom; y++, row = 0) for (let x = left; x < right; x++) {
+    if (apart(one, x, y, other, x, y) <= 6) { row = 0; columns.delete(x); continue; }
+    columns.set(x, (columns.get(x) ?? 0) + 1);
+    extend(++row, x, y, "row");
+    extend(columns.get(x), x, y, "column");
     if (!flat(one, x, y) || !flat(other, x, y)) { found.edges++; continue; }
     found.fills++;
     if (found.places.length < 8) found.places.push([x, y]);
   }
   return found;
+}
+/** A stripe across is longer than a stroke of a letter. One that goes down is higher than the box of a word on three rows, whose side may be a pixel off. */
+function assertNoStripes({ along: { row, column } }, ratio, place) {
+  assert.ok(row.length < 15 * ratio, `${place}: a stripe across, ${JSON.stringify(row)}`);
+  assert.ok(column.length < 60 * ratio, `${place}: a stripe from top to bottom, ${JSON.stringify(column)}`);
 }
 /** The painted color at a place in the page on show, counted in CSS pixels from its corner. */
 async function webviewPixels() {
@@ -563,6 +573,29 @@ try {
     }
   });
 
+  await section("words: the word at the caret is marked in the side that has the focus, in tables too", async () => {
+    const files = { original: path.join(workspace, "words-before.md"), modified: path.join(workspace, "words.md") };
+    const text = value => `The word tracker.\n\n| A | B |\n| --- | --- |\n| tracker | ${value} |\n`;
+    await writeFile(files.original, text("old")); await writeFile(files.modified, text("new"));
+    await closeAll();
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(files.original)}, ${uri(files.modified)}, "words", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    // What is painted for the word on each side: its fill in the text, in the cell, and the border where the theme has one.
+    const marks = async focused => {
+      await page.run(`old.dispatch({ selection: { anchor: 11 } }); now.dispatch({ selection: { anchor: 11 } }); ${focused}.focus(); return true;`);
+      await sleep(400);
+      return page.run(`const read = view => { const mark = view.contentDOM.querySelector(".cm-line .mlrt-occurrence-word"), cell = [...view.dom.querySelectorAll(".mlrt-table-cell")].find(cell => cell.textContent.trim() === "tracker"), ring = view.dom.querySelector(".mlrt-table-occurrence-ring");
+        const style = win.getComputedStyle(mark), ringStyle = ring && win.getComputedStyle(ring), painted = value => !/rgba\\(\\d+, \\d+, \\d+, 0\\)|^none$/.test(value);
+        return { text: painted(style.backgroundColor), cell: painted(win.getComputedStyle(cell, "::highlight(mlrt-occurrence-word)").textDecorationColor),
+          textBorder: style.outlineStyle !== "none" && painted(style.outlineColor), cellBorder: !!ring && ringStyle.outlineStyle !== "none" && painted(ringStyle.outlineColor) }; };
+      return { old: read(old), now: read(now) };`);
+    };
+    const framed = /High Contrast/.test(theme), none = { text: false, cell: false, textBorder: false, cellBorder: false }, shown = framed ? { ...none, textBorder: true, cellBorder: true } : { ...none, text: true, cell: true };
+    assert.deepEqual(await marks("now"), { old: none, now: shown }, "with the focus in the modified side");
+    assert.deepEqual(await marks("old"), { old: shown, now: none }, "with the focus in the original");
+  });
   await section("hidden: a change in a fold or in the row of dashes is shown", async () => {
     const page = await showSmall();
     const changed = await page.run(`const lines = side => [...side.contentDOM.querySelectorAll(".mlrt-diff-line")].map(line => line.textContent);
@@ -874,8 +907,9 @@ try {
         const ours = await screenshot(`rendered-pixels-${layout}`);
         assert.equal(ours.width, stock.width);
         for (const area of areas.filter(({ left, right }) => right > left)) {
-          const { fills, edges, places } = pictureDifferences(stock, ours, area), share = edges / ((area.right - area.left) * (area.bottom - area.top));
-          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, share });
+          const differences = pictureDifferences(stock, ours, area), { fills, edges, places, along } = differences, share = edges / ((area.right - area.left) * (area.bottom - area.top));
+          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, share }, JSON.stringify(along));
+          assertNoStripes(differences, await evaluate(workbench, "devicePixelRatio"), layout);
           // With frames for colors, stock also frames the start of a line whose line break before it changed: an empty frame two pixels wide.
           assert.ok(fills <= (/High Contrast/.test(theme) ? 200 : 0), `${layout}: ${fills} pixels of the shading differ, first at ${JSON.stringify(places)}`);
           assert.ok(share < 0.002, `${layout}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
@@ -972,8 +1006,9 @@ try {
     const isFramed = /High Contrast/.test(theme);
     // In high contrast the slider of the stock diff is gone while it is held. Here it stays.
     for (const name of Object.keys(stock).filter(name => !isFramed || !/pressed/iu.test(name))) for (const [place, part] of Object.entries({ "both sides": area(root.left + 1, strip - 10), "the end of the scrollbar": area(strip - 3, strip), "the marks": area(strip + 1, root.right - 1) })) {
-      const { fills, edges, places } = pictureDifferences(stock[name], ours[name], part), share = edges / ((part.right - part.left) * (part.bottom - part.top));
-      if (process.argv.includes("--colors")) console.log("state", name, place, { fills, edges, share });
+      const differences = pictureDifferences(stock[name], ours[name], part), { fills, edges, places, along } = differences, share = edges / ((part.right - part.left) * (part.bottom - part.top));
+      if (process.argv.includes("--colors")) console.log("state", name, place, { fills, edges, share }, JSON.stringify(along));
+      assertNoStripes(differences, root.ratio, `${name}, ${place}`);
       assert.ok(fills <= (isFramed ? 200 : 0), `${name}, ${place}: ${fills} pixels differ, first at ${JSON.stringify(places)}`);
       assert.ok(share < 0.002, `${name}, ${place}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
     }

@@ -36,13 +36,18 @@ class RowMetrics {
     view.scrollDOM.append(this.probe);
     this.request = { read: () => this.measure(text, codeText, baseline), write: metrics => this.write(metrics) };
     view.requestMeasure(this.request);
+    ownerDocument.defaultView?.addEventListener("resize", this.resized);
   }
 
   public update(update: ViewUpdate): void {
     if (update.geometryChanged) this.view.requestMeasure(this.request);
   }
 
+  /** Also when the window moves to a display with other pixels, which changes no size in CSS pixels. */
+  private readonly resized = (): void => { this.view.requestMeasure(this.request); };
+
   public destroy(): void {
+    this.view.dom.ownerDocument.defaultView?.removeEventListener("resize", this.resized);
     this.probe.remove();
   }
 

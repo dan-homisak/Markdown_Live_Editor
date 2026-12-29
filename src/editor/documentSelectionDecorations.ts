@@ -25,6 +25,7 @@ import {
   styleSelectionRows,
 } from "./selectionGeometry";
 import {
+  wholePixels,
   caretX,
   createMeasureContext,
   extentsByRow,
@@ -173,13 +174,13 @@ const selectedWhitespaceLayer = layer({
 function measureWhitespace(view: EditorView): LayerMarker[] {
   const ranges = view.state.selection.ranges.filter((range) => !range.empty);
   if (ranges.length === 0 || !view.state.facet(selectionWhitespaceFacet)) return [];
-  const context = createMeasureContext(view), shapes: string[] = [];
+  const context = createMeasureContext(view), whole = wholePixels(view), shapes: string[] = [];
   let top: number | undefined;
   for (const range of ranges) {
     for (const segment of selectedLineSegments(view.state, range, view.viewport)) {
       for (const { rect, tab } of whitespaceRects(view, segment.from, segment.to)) {
         top ??= rect.top;
-        const left = Math.round(rect.left - context.pageLeft), center = rect.top + rect.height / 2 - top;
+        const left = whole(rect.left - context.pageLeft), center = rect.top + rect.height / 2 - top;
         shapes.push(tab ? arrowPath(left, center, context.charWidth) : dotPath(left + rect.width / 2, center, rect.width / 7));
       }
     }
@@ -237,6 +238,7 @@ function pieceClass(piece: SelectionPiece, rows: readonly MeasuredRow[]): string
 function measureRows(context: MeasureContext, segments: readonly SelectedLineSegment[]): MeasuredRow[] {
   const { view } = context;
   const snap = (value: number): number => snapToDevicePixel(value, context.devicePixelRatio);
+  const whole = wholePixels(view);
   const rows: MeasuredRow[] = [];
   for (const segment of segments) {
     if (segment.lineTo < view.viewport.from || segment.lineFrom > view.viewport.to) continue;
@@ -276,11 +278,10 @@ function measureRows(context: MeasureContext, segments: readonly SelectedLineSeg
     }
     const empty = segment.lineFrom === segment.lineTo;
     for (const row of lineRows) {
-      // Like VS Code, whose ranges start at, and are wide, a whole number of CSS pixels.
-      const left = context.pageLeft + Math.round(row.left - context.pageLeft);
+      const left = context.pageLeft + whole(row.left - context.pageLeft);
       rows.push({
         left: snap(left),
-        right: snap(left + Math.max(0, Math.round(row.right - row.left))),
+        right: snap(left + Math.max(0, whole(row.right - row.left))),
         top: snap(visual[row.row].top),
         bottom: snap(visual[row.row].bottom),
         empty,

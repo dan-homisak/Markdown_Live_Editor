@@ -257,7 +257,7 @@ try {
       win.__MLRT_SURFACE_SAMPLES__ = []; win.__MLRT_SURFACE_SAMPLING__ = true;
       const sample = () => {
         if (!win.__MLRT_SURFACE_SAMPLING__) return;
-        const active = doc.activeElement, highlight = (win.CSS.highlights.get('mlrt-occurrence') ?? win.CSS.highlights.get('mlrt-occurrence-word'));
+        const active = doc.activeElement, highlight = win.CSS.highlights.get('mlrt-occurrence-word');
         const own = highlight ? [...highlight].filter(range => active.contains(range.startContainer))
           .map(range => ({ text: range.toString(), width: range.getBoundingClientRect().width })) : [];
         win.__MLRT_SURFACE_SAMPLES__.push({ cell: active.textContent, own });
@@ -291,7 +291,7 @@ try {
       await frames(4);
       const box = rect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
       const marks = [...doc.querySelectorAll('.mlrt-occurrence')];
-      const highlight = (win.CSS.highlights.get('mlrt-occurrence') ?? win.CSS.highlights.get('mlrt-occurrence-word'));
+      const highlight = win.CSS.highlights.get('mlrt-occurrence-word');
       // The first cell of the first body row holds only the word; it has no focus.
       const cell = bodyCell(0, 0);
       const cellRanges = highlight ? [...highlight].filter(range => cell.contains(range.startContainer)) : [];
@@ -302,6 +302,7 @@ try {
       return { marks: marks.map(mark => box(mark.getBoundingClientRect())), cell: cellRanges.map(range => box(range.getBoundingClientRect())),
         ranges: allRanges, rings: rings.map(ring => box(ring.getBoundingClientRect())),
         markRadius: markStyle?.borderRadius ?? null, markShadow: markStyle?.boxShadow ?? null, markFill: markStyle?.backgroundColor ?? null,
+        rowAbove: parseFloat(win.getComputedStyle(view.dom).getPropertyValue('--mlrt-row-above')),
         ringShadow: ringStyle?.boxShadow ?? null, ringFill: ringStyle?.backgroundColor ?? null,
         frame: (() => { const f = win.frameElement?.getBoundingClientRect(); return f ? { x: f.left, y: f.top } : { x: 0, y: 0 }; })() };`);
     const outer = await evaluate(wb, `(() => { const frame = [...document.querySelectorAll('iframe')].find(f => f.src.startsWith('vscode-webview:') && f.getBoundingClientRect().width > 0).getBoundingClientRect();
@@ -342,7 +343,7 @@ try {
     for (const [index, ring] of style.rings.entries()) {
       const range = style.ranges[index];
       // The box is as high as the row, like the mark in prose. The range of the match is only as high as its letters.
-      assert.ok(["left", "width"].every(key => Math.abs(ring[key] - range[key]) <= 0.5) && ring.top <= range.top && ring.top + ring.height >= range.top + range.height
+      assert.ok(["left", "width"].every(key => Math.abs(ring[key] - range[key]) <= 0.5) && Math.abs(ring.top - (range.top - style.rowAbove)) <= 0.5
         && Math.abs(ring.height - style.marks[0].height) <= 0.5, `border box ${index} sits on its match: ${JSON.stringify({ ring, range, mark: style.marks[0] })}`);
     }
     assert.equal(style.ringShadow, style.markShadow, "the cell border is the prose border");

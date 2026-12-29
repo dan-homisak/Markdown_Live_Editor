@@ -98,8 +98,8 @@ export class ComparisonController {
   private chosen: RevertEdit[] | null = null;
   private showsArrows = true;
   private outdatedSince = 0;
-  /** The mouse button is down on an arrow. The arrow stays and stands for what was selected when the press began. */
   private scrollbarsTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The mouse button is down on an arrow. The arrow stays and stands for what was selected when the press began. */
   private pressedOnArrow = false;
   private caretsQueued = false;
   private caretLine: CaretLineOptions = { text: false, numbers: false, focusedOnly: false, ruler: false, rulerBorder: false };
@@ -135,6 +135,8 @@ export class ComparisonController {
       for (const event of ["pointerdown", "keydown", "focusin"]) panes[name].addEventListener(event, lead, { capture: true, passive: true });
     }
     const page = panes.root.ownerDocument;
+    // A display with other pixels changes no size in CSS pixels, only how the marks are rounded.
+    page.defaultView?.addEventListener("resize", () => this.paintOverview());
     styleSigns(page);
     page.addEventListener("pointerdown", event => {
       this.pressedOnTable = event.target instanceof Element && !!event.target.closest(".mlrt-table-widget") && !event.target.closest(`.${REGION_BAR_CLASS}`);
@@ -809,7 +811,7 @@ export class ComparisonController {
   private paintOverview(): void {
     const { overview } = this.panes, height = overview.clientHeight, { original, modified } = this.sides;
     const from = [height, this.segments, this.fillers("original"), this.fillers("modified"),
-      original.view.scrollDOM.scrollHeight, modified.view.scrollDOM.scrollHeight];
+      original.view.scrollDOM.scrollHeight, modified.view.scrollDOM.scrollHeight, overview.ownerDocument.defaultView?.devicePixelRatio ?? 1];
     styleSigns(overview.ownerDocument);
     if (from.every((value, index) => value === this.painted[index])) {
       this.paintViewport();

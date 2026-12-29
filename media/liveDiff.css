@@ -137,8 +137,12 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-original .mlrt-diff-missing { margin-left: -1px; margin-right: -2px; }
 
 /* The word under the caret is marked in the side that has the caret. */
-.mlrt-diff-original:not(:focus-within) .mlrt-occurrence,
-.mlrt-diff:has(.mlrt-diff-original:focus-within) .mlrt-diff-modified .mlrt-occurrence { background-color: transparent; box-shadow: none; }
+.mlrt-diff-original:not(:focus-within) :is(.mlrt-occurrence, .mlrt-table-occurrence-ring, .mlrt-table-cell[data-mlrt-highlight]),
+.mlrt-diff:has(.mlrt-diff-original:focus-within) .mlrt-diff-modified :is(.mlrt-occurrence, .mlrt-table-occurrence-ring, .mlrt-table-cell[data-mlrt-highlight]) {
+  --mlrt-occurrence-fill: transparent;
+  --mlrt-occurrence-border: transparent;
+  --vscode-editor-wordHighlightTextBackground: transparent;
+}
 
 /* A changed line break: the rest of the row */
 .mlrt-diff-line-break {

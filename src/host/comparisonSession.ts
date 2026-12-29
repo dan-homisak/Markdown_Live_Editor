@@ -84,7 +84,7 @@ export class ComparisonSession implements vscode.Disposable {
       // Only an open document reports its changes, for example the next commit.
       vscode.workspace.onDidCloseTextDocument(document => { if (this.isOriginal(document)) void this.refresh(); }),
       vscode.workspace.onDidChangeConfiguration(event => {
-        if (LOOK_SETTINGS.some(name => event.affectsConfiguration(name, this.document.uri))) this.schedule();
+        if (LOOK_SETTINGS.some(name => event.affectsConfiguration(name, { uri: this.document.uri, languageId: "markdown" }))) this.schedule();
       }),
     );
   }

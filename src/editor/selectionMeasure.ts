@@ -1,3 +1,4 @@
+import { Facet } from "@codemirror/state";
 import { EditorView, LayerMarker } from "@codemirror/view";
 import { SelectionPiece, snapToDevicePixel } from "./selectionGeometry";
 
@@ -6,6 +7,16 @@ import { SelectionPiece, snapToDevicePixel } from "./selectionGeometry";
  * here runs in CodeMirror's measure phase (layer `markers`), where layout reads
  * are allowed. Coordinates are client pixels unless noted.
  */
+
+/**
+ * VS Code's selections start at, and are wide, a whole number of CSS pixels, up to a pixel beside the letters. A
+ * comparison stands in the place of the stock one and does the same. Elsewhere a selection ends where its letters do.
+ */
+export const selectionInWholePixels = Facet.define<boolean, boolean>({ combine: values => values.some(Boolean) });
+
+export function wholePixels(view: EditorView): (value: number) => number {
+  return view.state.facet(selectionInWholePixels) ? Math.round : value => value;
+}
 
 export interface VisualRow {
   top: number;

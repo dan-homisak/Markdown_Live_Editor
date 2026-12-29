@@ -174,7 +174,7 @@
         "markdownLiveRenderTables.occurrenceHighlight.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Highlight other occurrences of the word at the caret, or of the selected text, throughout the document (including rendered table cells), like VS Code. Uses the theme's selection highlight color."
+          "description": "Highlight other occurrences of the word at the caret, or of the selected text, throughout the document (including rendered table cells), like VS Code. Uses the theme's colors for each: the word highlight for the word at the caret, the selection highlight for selected text."
         },
         "markdownLiveRenderTables.diff.openAutomatically": {
           "type": "boolean",

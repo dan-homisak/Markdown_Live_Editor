@@ -151,7 +151,7 @@ export function syncCellRings(
   rings.forEach((list, scroll) => {
     if (list.length === 0) return;
     const signature = list
-      .map(ring => `${ring.left.toFixed(2)},${ring.top.toFixed(2)},${ring.width.toFixed(2)},${ring.height.toFixed(2)},${ring.className ?? ""}`)
+      .map(ring => `${ring.left.toFixed(2)},${ring.top.toFixed(2)},${ring.width.toFixed(2)},${ring.height.toFixed(2)},${ring.className ?? ringClass}`)
       .join(";");
     let layer = scroll.querySelector<HTMLElement>(`:scope > .${layerClass}`);
     if (layer?.dataset.signature === signature) return;

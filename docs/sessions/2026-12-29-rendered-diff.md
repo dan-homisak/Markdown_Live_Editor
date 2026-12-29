@@ -6,9 +6,12 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
   `live-diff-automatic`, pull request 11. Steps 1 to 4 are merged (4270e08)
-- Next step: all checks once more on the final commit; then merge and install pull request 11
-- Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
-- Uncommitted: everything of checkpoint 27
+- Next step: correct what the review of 2a880af found (marks of a word stay on the side without focus in cells and
+  in high contrast; class of a kept ring; place of a ring in its check; stripes in the edge budget of `pixels:`; pixel ratio
+  in the key of the marks; description of `occurrenceHighlight.enabled`), and the visual check, which fails on the edges of a selected
+  character; numbers in PROGRESS from the last run; then all checks, merge and install pull request 11
+- Waiting on a decision: nothing here; pull request 7 (another branch) is open and conflicts with `main` again
+- Uncommitted: nothing of the code; 2a880af has checkpoint 27
 - Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
