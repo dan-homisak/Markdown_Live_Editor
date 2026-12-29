@@ -1,6 +1,7 @@
 import { ChangeDesc, EditorState, Extension, Range, RangeSet, StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, GutterMarker, gutterLineClass, WidgetType } from "@codemirror/view";
 import { DocumentDiff, TextRange } from "../../shared/diffModel";
+import type { TableDiff } from "../../shared/tableDiff";
 import { getParsedTables } from "../../shared/tableModel";
 import { changedSource, revealedSource } from "../markdown/sourceReveal";
 
@@ -21,8 +22,25 @@ export interface SideBlock {
 /** Space that keeps the two sides level: before the line at `at`, or below the last line. */
 export interface Filler { at: number; below: boolean; height: number }
 
+/** One of two paired tables as its editor sees it, in offsets like the blocks. */
+export interface SideTable {
+  from: number;
+  to: number;
+  /** Columns the other side lacks. */
+  columns: readonly number[];
+  /** The starts of rows the other side lacks. */
+  rows: readonly number[];
+  /** Cells that differ, by their text without the padding. */
+  cells: readonly (TextRange & { inner: readonly TextRange[] })[];
+}
+
+/** Room in a rendered table that keeps its rows level with the other side's. `at` is where the row starts. */
+export interface RowRoom { at: number; least: number; above: number; below: number }
+
 export interface ComparisonValue {
   blocks: readonly SideBlock[];
+  tables: readonly SideTable[];
+  rooms: readonly RowRoom[];
   fillers: readonly Filler[];
   revealed: readonly TextRange[];
   /** Whether changed lines carry a + or a -. */
@@ -33,6 +51,7 @@ export interface ComparisonValue {
 
 export const setComparisonDiff = StateEffect.define<{ diff: DocumentDiff; indicators: boolean }>();
 export const setComparisonFillers = StateEffect.define<readonly Filler[]>();
+export const setComparisonRooms = StateEffect.define<readonly RowRoom[]>();
 
 export function sideBlocks(doc: Text, diff: DocumentDiff, side: ComparisonSide): SideBlock[] {
   const other = side === "original" ? "modified" : "original";
@@ -49,13 +68,41 @@ export function sideBlocks(doc: Text, diff: DocumentDiff, side: ComparisonSide):
   });
 }
 
-function mapBlock(block: SideBlock, changes: ChangeDesc): SideBlock {
-  const from = changes.mapPos(block.from, -1);
-  return { ...block, from, to: Math.max(from, changes.mapPos(block.to, 1)),
-    inner: block.inner.map(range => {
-      const start = changes.mapPos(range.from, 1);
-      return { from: start, to: Math.max(start, changes.mapPos(range.to, -1)) };
+export function sideTables(doc: Text, tables: readonly TableDiff[], side: ComparisonSide): SideTable[] {
+  const own = side === "original" ? 0 : 1;
+  return tables.map(table => {
+    // The body starts below the header and the dashes.
+    const lines = table[side], startOf = (row: number): number => doc.line(lines.start + 2 + row).from;
+    const alone = (matches: TableDiff["rows"]): number[] => matches.flatMap(match => match[own] !== null && match[1 - own] === null ? [match[own]!] : []);
+    return {
+      from: doc.line(lines.start).from,
+      to: doc.line(lines.end - 1).to,
+      columns: alone(table.columns),
+      rows: alone(table.rows).map(startOf),
+      cells: table.cells.flatMap(cell => cell[side] ? [{ ...cell[side], inner: cell.inner.map(change => change[side]) }] : []),
+    };
+  });
+}
+
+/** Whether a table still has rows on the other side to be level with. One without a change can only need higher rows. */
+function hasPartner({ at, above, below }: RowRoom, blocks: readonly SideBlock[], tables: readonly SideTable[]): boolean {
+  if (tables.some(({ from, to }) => at >= from && at <= to)) return true;
+  return above === 0 && below === 0 && !blockAt(blocks, at, at);
+}
+
+/** What was typed at its edges belongs to a range, and to a change inside it does not. */
+function mapWide<T extends TextRange & { inner: readonly TextRange[] }>(range: T, changes: ChangeDesc): T {
+  const from = changes.mapPos(range.from, -1);
+  return { ...range, from, to: Math.max(from, changes.mapPos(range.to, 1)),
+    inner: range.inner.map(inner => {
+      const start = changes.mapPos(inner.from, 1);
+      return { from: start, to: Math.max(start, changes.mapPos(inner.to, -1)) };
     }) };
+}
+
+function mapTable(table: SideTable, changes: ChangeDesc): SideTable {
+  return { from: changes.mapPos(table.from, 1), to: changes.mapPos(table.to, 1), columns: table.columns,
+    rows: table.rows.map(at => changes.mapPos(at, 1)), cells: table.cells.map(cell => mapWide(cell, changes)) };
 }
 
 /** Changes that can touch hidden syntax in a line both sides have; whole lines are colored throughout. */
@@ -177,11 +224,13 @@ function build(state: EditorState, blocks: readonly SideBlock[], fillers: readon
 /** Everything one side of a comparison shows on top of the ordinary editor. */
 export function createComparisonField(side: ComparisonSide): { field: StateField<ComparisonValue>; extension: Extension } {
   const field = StateField.define<ComparisonValue>({
-    create: () => ({ blocks: [], fillers: [], revealed: [], indicators: true, decorations: Decoration.none, gutter: RangeSet.empty }),
+    create: () => ({ blocks: [], tables: [], rooms: [], fillers: [], revealed: [], indicators: true, decorations: Decoration.none, gutter: RangeSet.empty }),
     update(value, transaction) {
-      let { blocks, fillers, revealed, indicators } = value, rebuild = false;
+      let { blocks, tables, rooms, fillers, revealed, indicators } = value, rebuild = false;
       if (transaction.docChanged) {
-        blocks = blocks.map(block => mapBlock(block, transaction.changes));
+        blocks = blocks.map(block => mapWide(block, transaction.changes));
+        tables = tables.map(table => mapTable(table, transaction.changes));
+        rooms = rooms.map(room => ({ ...room, at: transaction.changes.mapPos(room.at, 1) }));
         fillers = fillers.map(filler => ({ ...filler, at: transaction.changes.mapPos(filler.at, filler.below ? 1 : -1) }));
         revealed = revealedRanges(blocks);
         rebuild = true;
@@ -189,19 +238,24 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
       for (const effect of transaction.effects) {
         if (effect.is(setComparisonDiff)) {
           blocks = sideBlocks(transaction.state.doc, effect.value.diff, side);
+          tables = sideTables(transaction.state.doc, effect.value.diff.tables ?? [], side);
+          rooms = rooms.filter(room => hasPartner(room, blocks, tables));
           indicators = effect.value.indicators;
           revealed = revealedRanges(blocks);
           rebuild = true;
         } else if (effect.is(setComparisonFillers)) {
           fillers = effect.value;
           rebuild = true;
+        } else if (effect.is(setComparisonRooms)) {
+          rooms = effect.value;
         }
       }
-      if (!rebuild) return value;
+      // Rooms are drawn in the tables themselves and take no part in the decorations.
+      if (!rebuild) return rooms === value.rooms ? value : { ...value, rooms };
       // A mapped filler can end up inside a line; it returns to a line's edge until it is measured again.
       const { doc } = transaction.state;
       const settled = fillers.map(filler => ({ ...filler, at: filler.below ? doc.length : doc.lineAt(filler.at).from }));
-      return { blocks, fillers: settled, revealed, indicators, ...build(transaction.state, blocks, settled, indicators) };
+      return { blocks, tables, rooms, fillers: settled, revealed, indicators, ...build(transaction.state, blocks, settled, indicators) };
     },
     provide: self => [
       EditorView.decorations.from(self, value => value.decorations),

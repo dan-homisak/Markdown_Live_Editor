@@ -40,6 +40,7 @@ import {
   setRenderedTableModel,
   setTableWidgetCleanup,
   setTableWidgetIdentity,
+  tableBodyRows,
 } from "./tableWidgetState";
 
 /**
@@ -266,7 +267,7 @@ function canPatchTableDOM(dom: HTMLElement, table: ParsedTable): boolean {
   }
 
   const headerRows = dom.querySelectorAll("thead tr");
-  const bodyRows = dom.querySelectorAll("tbody tr");
+  const bodyRows = tableBodyRows(dom);
   if (headerRows.length !== 1 || bodyRows.length !== table.body.length) {
     return false;
   }
@@ -276,7 +277,7 @@ function canPatchTableDOM(dom: HTMLElement, table: ParsedTable): boolean {
     return false;
   }
 
-  const rows = [...Array.from(headerRows), ...Array.from(bodyRows)];
+  const rows = [...Array.from(headerRows), ...bodyRows];
   return rows.every(
     (row) => row.querySelectorAll(".mlrt-table-cell").length === table.columnCount,
   );
@@ -287,24 +288,21 @@ function patchTableDOM(dom: HTMLElement, table: ParsedTable, preview: boolean): 
   setDataValue(dom, "srcFrom", String(table.from));
   setDataValue(dom, "srcTo", String(table.to));
   setDataValue(dom, "markdownPreviewEnabled", String(preview));
-  patchTableRowDOM(dom, table, table.header, "header", 0, preview);
+  patchTableRowDOM(dom.querySelector<HTMLTableRowElement>("thead tr"), table, table.header, "header", 0, preview);
+  const rows = tableBodyRows(dom);
   table.body.forEach((row, rowIndex) => {
-    patchTableRowDOM(dom, table, row, "body", rowIndex, preview);
+    patchTableRowDOM(rows[rowIndex] ?? null, table, row, "body", rowIndex, preview);
   });
 }
 
 function patchTableRowDOM(
-  dom: HTMLElement,
+  tableRow: HTMLTableRowElement | null,
   table: ParsedTable,
   sourceRow: ParsedRow,
   rowKind: "header" | "body",
   rowIndex: number,
   preview: boolean,
 ): void {
-  const tableRow =
-    rowKind === "header"
-      ? dom.querySelector<HTMLTableRowElement>("thead tr")
-      : dom.querySelectorAll<HTMLTableRowElement>("tbody tr")[rowIndex];
   const lineCell = tableRow?.querySelector<HTMLElement>(
     ".mlrt-table-source-line",
   );
@@ -318,7 +316,7 @@ function patchTableRowDOM(
 
   const values = rowToDisplayValues(sourceRow, table.columnCount);
   for (let column = 0; column < table.columnCount; column++) {
-    const cell = queryCell(dom, rowKind, rowIndex, column);
+    const cell = tableRow && queryCell(tableRow, rowKind, rowIndex, column);
     if (!cell) {
       continue;
     }

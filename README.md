@@ -384,22 +384,31 @@ raw comparison.
   other, so matching lines stay at the same height while you scroll.
 - **A change in hidden syntax shows that syntax.** When `**` became `__`, or only the address of a
   link changed, both sides show the source of that construct.
-- **In a table**, a row that changed is colored and has its `+` or `-`, and the cells that differ
-  have the stronger color that changed words have in the text.
+- **Tables are compared by row, column and cell.** A row that changed is colored and has its `+` or
+  `-`, the cells that differ have a stronger color, and the characters that differ in them the
+  strongest. An added or removed row leaves a hatched row on the other side, an added or removed
+  column is colored as a whole, and matching rows have the same height on both sides. A row in which
+  only the spacing between the pipes changed is colored with no cell marked.
 - **`Alt+F5` and `Shift+Alt+F5`**, or the arrows in the title bar, go to the next and the previous
   change. The strip on the right marks every change in the document; click it to go there.
 - **The right side is the file itself.** Edit it as in the live editor, with the same Undo and
   Save. The left side can be selected, copied and searched, not changed. When the right side is an
   earlier version, it cannot be changed either.
+- **Bring changes over with the arrows** between the two sides. They appear while the pointer is
+  there: each one puts the original's text back for the change beside it. Select something on the
+  right first, and a single arrow brings over only that: words, lines, cells, or text in a cell. In a
+  table, a row or a column that was added or removed comes over when it is selected as a whole.
+  Each arrow is one Undo step.
 - Drag the divider to give one side more room, and double-click it to make them equal again.
 
 Some extensions keep a comparison open while they wait for you to accept or reject it. Such a tab
-stays as it is, and the rendered comparison opens in a second tab beside it. Going back to raw
-with unsaved changes also leaves the rendered tab open, because VS Code would ask you to save
-before closing it.
+stays as it is, and the rendered comparison opens in a second tab beside it. What you change there
+is part of the proposal; go back with the eye button to accept or reject it. The second tab closes
+with the first. Going back to raw with unsaved changes also leaves the rendered tab open, because
+VS Code would ask you to save before closing it.
 
 The comparison follows VS Code's own `diffEditor.wordWrap`, `diffEditor.renderIndicators`,
-`diffEditor.ignoreTrimWhitespace` and `diffEditor.maxComputationTime`. As in VS Code, spaces at the
+`diffEditor.renderGutterMenu` (the arrows), `diffEditor.ignoreTrimWhitespace` and `diffEditor.maxComputationTime`. As in VS Code, spaces at the
 start and the end of a line are not compared unless `diffEditor.ignoreTrimWhitespace` is off.
 
 ## Settings
@@ -453,8 +462,8 @@ Available from the Command Palette under **Markdown Live Editor**.
   aliases, not a note's headings or blocks.
 - Links inside table cells are shown as text, and typing in a cell offers no suggestions.
 - A file can be open in one live editor at a time, and in one rendered comparison.
-- A rendered comparison is always side by side. It cannot stage or revert single changes; switch
-  to the raw comparison for that. Links open from the right side only.
+- A rendered comparison is always side by side. It cannot stage single changes; switch to the raw
+  comparison for that. Links open from the right side only.
 - VS Code's screen-reader mode shows literal Markdown markers instead of hiding them. Behavior
   with a screen reader, and with input methods for languages such as Chinese and Japanese, has
   been tested only through automation, not with the real tools.

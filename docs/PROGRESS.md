@@ -11,7 +11,7 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  rendered comparisons in milestone 15, and the faster classification of milestone 16. The
+  rendered comparisons in milestones 15 to 17, and the faster classification of milestone 18. The
   extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1068,7 +1068,7 @@ macOS, VS Code 1.150, Node.js 24, on the final code unless stated.
   page did not follow a changed settings file in time. The same build passed 17 of 17 right after.
 - A document of 18,338 lines with 416 changes, `--measure`: shown after 2.3 s, against 1.0 s for the
   live editor alone; scrolling 15.5 ms a frame in the median and 31.3 ms at worst; typing 262 ms a
-  key, against 254 ms in the live editor alone. Milestone 16 made both faster. 5,000 lines with
+  key, against 254 ms in the live editor alone. Milestone 18 made both faster. 5,000 lines with
   small edits everywhere: scrolling 8.5 ms in the median, 24 ms at worst.
 - The webview bundle grew by 53,457 bytes (12,509 compressed) and the host bundle by 19,513
   (4,766 compressed); the worker bundle has 85,258 (16,853 compressed).
@@ -1076,7 +1076,103 @@ macOS, VS Code 1.150, Node.js 24, on the final code unless stated.
 Not exercised: Windows and Linux; a comparison opened by GitLens, which the check stands in for with
 ordinary `vscode.diff` tabs; a screen reader; input methods.
 
-## Milestone 16: typing in long documents with lists and tables (2026-12-29)
+## Milestone 16: tables in rendered comparisons (2026-12-29)
+
+Step 2 of [the plan](plans/2026-12-29-rendered-diff.md). Tables are compared by row, column, cell and
+character, with hatched rows where the other side has more and equal heights for rows that belong
+together. The behavior is in section 13 of the [design spec](DESIGN_SPEC.md), the code in
+[ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **The result is checked at run time.** When the lines outside the changes are not the same on both
+  sides, or anything fails, the engine's changes are shown instead. 8,000 random pairs of documents:
+  7,137 compared by cell, no wrong result and no fallback for a failure.
+- **Reviewed** by the `invariant-reviewer` subagent, which found no way to alter a document, a cell, the
+  caret or an edit. Fixed with a failing test first: matching had no limit of time or memory (two
+  tables of 500 rows and 10 columns of long text took 27 s, 20,000 columns asked for 3 GB); a failure
+  in it lost the engine's answer, and the fallback could change it; hatched rows stayed after their
+  table was gone; two rows that traded heights were not leveled again; and a press on a hatched row
+  acted on the row beside it. What is left of the 27 s is the engine's own limit of 5 s, in the worker.
+- **Not changed:** the frame around selected cells also encloses hatched rows between them. What is
+  copied holds the selected cells only.
+- **A test window without the focus** sent Undo to the chat input that VS Code opens at first start.
+  The comparison check starts without that panel now, and emulates the focus when it has none.
+
+- **Typing in a long table is faster everywhere.** Each cell was searched for in the whole table on
+  every key. In a table of 2,000 rows a key took 1.1 s in the ordinary live editor; it takes 0.2 s now.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24, on the final code unless stated. The screen was locked, so the test
+windows had no focus; the comparison and rendering checks emulated it.
+
+- `npm test`: exit 0, 140 of 140 and both bundle checks. `npm run test:agent`: 50 of 50.
+- `node scripts/edh-diff-check.mjs`: 21 of 21 sections in the default theme. The sections `swap`,
+  `tables`, `rows` and `wrap` also in `Default Light Modern` and `Default High Contrast`; the
+  screenshots of the tables were opened in all three.
+- The visual, structure-control, editor-state, editing-surface, find and rendering host checks exit 0;
+  `qa/edh-stock.png` and `qa/edh-live.png` opened, the ordinary live editor is unchanged. The toggle,
+  save-and-typing, wikilink and code-highlighting checks exit 0 on the commit before the faster lookup.
+- The release check passed 17 of 17 in three of four runs. The other one failed in "recovery switch
+  retains source row positions", the step that was intermittent in milestone 15.
+- Painted colors, as distance in OKLab, original and modified side: changed characters from their cell
+  0.177 and 0.170 in the dark theme, 0.112 and 0.073 in the light one; a changed word from its line
+  0.154 and 0.148, and 0.081 and 0.052.
+- `--measure`: a table of 2,000 rows with 1,000 changed is shown after 2.3 s, scrolls at 8.3 ms a frame in the
+  median and 18 ms at worst, and takes 267 ms a key in a cell, against 200 ms in the live editor alone.
+  The long documents of milestone 15 measure as they did.
+
+Not exercised: Windows and Linux; a window with the real focus on the final code; a screen reader;
+input methods.
+
+## Milestone 17: bringing changes over in rendered comparisons (2026-12-29)
+
+Step 3 of [the plan](plans/2026-12-29-rendered-diff.md). Arrows between the two sides put the original's
+text back: for a change, or for what is selected of it. The behavior is in section 13 of the
+[design spec](DESIGN_SPEC.md), the code in [ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **Tables have rules of their own.** Applied by character like text, the changes of one selected cell
+  put the text of a removed column into the cell beside it, and left an added column's empty cells.
+  Now cells come over as cells, and rows and columns only as a whole.
+- **Reviewed** by the `invariant-reviewer` subagent. Fixed with a failing test first: after a short turn
+  of the wheel the arrows stood beside other changes than their own; a drag between text and a table
+  brought over cells that were not shown as selected; one cell brought back could move the others of
+  its row, or join two of them; a returning column could leave a table without its dashes; cells
+  written as `||` did not count as selected; and closing a comparison closed a rendered one of the same
+  file with another original. 240,000 random tables, written in five styles, show no text in a wrong
+  column or row.
+- **Two older defects fixed.** The line with the caret lost the color of its change while text or table
+  cells were selected. And in the ordinary live editor, a selection dragged from a table into the text
+  below collapsed to the start of the text when the mouse moved on.
+- **Tried with the Claude Code extension** 2.1.346 in an isolated window, with proposals opened through
+  its own channel. Its tab stays in place, and accept and reject work there after going back to it. Edits
+  and arrows in the rendered tab reach the proposal. Closing the rendered tab answers nothing, and it
+  closes with the proposal. A save counts as an answer only while the extension's own tab is in
+  front, so saving in the rendered tab does not accept.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24. The test windows had no focus; the checks emulated it. The last commit
+that changes code decides which arrows are measured. What ran on it, and what on the commit before:
+
+- On it: `npm test` parts, 163 of 163 unit tests and both bundle checks; all 23 sections of
+  `node scripts/edh-diff-check.mjs` in the default theme; `--measure`.
+- On the commit before: the visual, structure-control, toggle, save-and-typing, editing-surface,
+  editor-state, find, wikilink, table-deletion, rendering (25 of 25) and release (17 of 17) host checks,
+  all exit 0; the sections `swap`, `tables`, `rows`, `wrap`, `arrows` and `bring` in
+  `Default Light Modern` and `Default High Contrast`; `npm run test:agent`, 50 of 50.
+- Screenshots of the arrows opened in all three themes, and `qa/edh-stock.png` and `qa/edh-live.png`.
+- Taking out one fix at a time, the checks for arrows after scrolling, for the shown selection and for the
+  selection that stays each fail.
+- `--measure`: a table of 2,000 rows with 1,000 changed is shown after 2.5 s and takes 268 ms a key in a
+  cell, against 198 ms in the live editor alone. Measuring the arrow of every changed row had made that
+  1,006 ms. The long documents of milestone 15 measure as they did.
+- Once, `edh-diff-check.mjs` timed out waiting for the stock diff's colors, before anything of the
+  extension was open. It did not happen again in the runs after it.
+
+Not exercised: Windows and Linux windows; a window with the real focus; GitLens itself; a screen reader;
+input methods.
+
+## Milestone 18: typing in long documents with lists and tables (2026-12-29)
 
 Every edit classifies the lists, the document index (headings, footnotes, numbers) and the list
 markers of the whole document. For each syntax node, and for each marker, all three looked at
@@ -1134,6 +1230,11 @@ checks; Windows and Linux outside GitHub's checks; typing at 100,000 lines on th
 
 ## Known gaps and findings
 
+- **Selected table cells cannot be read in the dark high contrast theme.** Their text takes the theme's
+  black `editor.selectionForeground` on a fill of 13% blue over black (`media/liveEditor.css`). After a
+  drag from a table into text, the selected text is white on white as well. Seen in the ordinary live
+  editor; older than the comparisons.
+
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
   `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written
   without the quotes Obsidian expects there; an open note other than the one being edited
@@ -1153,7 +1254,7 @@ checks; Windows and Linux outside GitHub's checks; typing at 100,000 lines on th
 - **Typing is slower than the target in long documents.** The spec wants rendering to add at most
   8 ms a key at 10,000 lines and 16 ms at 100,000, in 95% of cases. The whole time a key takes was
   measured: a median of 28 ms at 100,000 mostly plain lines (milestone 7, find closed), and with a
-  list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 16).
+  list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 18).
   It now grows with the length of the document and is spread over several passes over all of it:
   the lists and the index, the list markers, the preview parts, and CodeMirror's comparison of
   decorations and table heights. A numbered list or a footnote anywhere in the document makes
@@ -1201,7 +1302,7 @@ checks; Windows and Linux outside GitHub's checks; typing at 100,000 lines on th
 - **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
   `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.
 - **Most performance targets are unmeasured for the current design.** Apart from typing
-  (milestones 7 and 16), the spec's large-file targets were last measured on version 0.1.174.
+  (milestones 7 and 18), the spec's large-file targets were last measured on version 0.1.174.
 - **Manual coverage never recorded:** OS input method sessions and a screen reader.
 - **`scripts/` is flat**, and some case modules are named for when they were written (P08).
 - **The README screenshot is the only image.** It shows the dark theme.

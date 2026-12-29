@@ -102,18 +102,27 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
  * room it leaves there stands above that line.
  */
 export function counterpart(segments: readonly Segment[], side: "original" | "modified", line: number): { line: number; other: number } {
-  const other = side === "original" ? "modified" : "original";
+  const other = side === "original" ? "modified" : "original", segment = segmentAt(segments, side, line);
+  if (!segment) return { line: 1, other: 1 };
+  const edge = segment[other].from === segment[other].to ? "to" : "from";
+  return segment.changed ? { line: segment[side][edge], other: segment[other][edge] }
+    : { line, other: line - segment[side].from + segment[other].from };
+}
+
+/** The line of the original that this unchanged line of the modified side is, or null inside a change. */
+export function unchangedOriginal(segments: readonly Segment[], line: number): number | null {
+  const segment = segmentAt(segments, "modified", line);
+  return segment && !segment.changed ? line - segment.modified.from + segment.original.from : null;
+}
+
+function segmentAt(segments: readonly Segment[], side: "original" | "modified", line: number): Segment | undefined {
   let low = 0, high = segments.length;
   while (low < high) {
     const middle = (low + high) >> 1;
     if (segments[middle][side].to <= line) low = middle + 1;
     else high = middle;
   }
-  const segment = segments[Math.min(low, segments.length - 1)];
-  if (!segment) return { line: 1, other: 1 };
-  const edge = segment[other].from === segment[other].to ? "to" : "from";
-  return segment.changed ? { line: segment[side][edge], other: segment[other][edge] }
-    : { line, other: line - segment[side].from + segment[other].from };
+  return segments[Math.min(low, segments.length - 1)];
 }
 
 function overlaps(spans: readonly LineSpan[], within: LineSpan): LineSpan[] {
@@ -176,6 +185,19 @@ export function textTop(view: EditorView, fillers: readonly Filler[], line: numb
   const place = placeOf(view, line);
   if (place === null) return view.lineBlockAt(view.state.doc.length).bottom;
   return view.lineBlockAt(place).top + fillerHeights(fillers).at(place);
+}
+
+/** The height of the filler that stands before the line at this offset. */
+export function fillerBefore(fillers: readonly Filler[], from: number): number { return fillerHeights(fillers).at(from); }
+
+/** Where a line is drawn. The rows of a table count as equally high, which is near enough for a mark in the overview. */
+export function drawnTop(view: EditorView, fillers: readonly Filler[], line: number): number {
+  const { doc } = view.state;
+  if (line > doc.lines) return textTop(view, fillers, line);
+  const block = view.lineBlockAt(doc.line(line).from), first = doc.lineAt(block.from).number;
+  if (first === line) return textTop(view, fillers, line);
+  const top = textTop(view, fillers, first), lines = doc.lineAt(block.to).number + 1 - first;
+  return top + (block.bottom - top) * (line - first) / lines;
 }
 
 interface FillerHeights { total: number; before(position: number): number; at(position: number): number }

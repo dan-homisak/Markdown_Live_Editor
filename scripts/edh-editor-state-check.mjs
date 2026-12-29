@@ -162,6 +162,31 @@ try {
     assert.equal(results.focus.text, true, "and the page gave it to the text");
   });
 
+  await section("a selection dragged between a table and text stays when the mouse moves on", async () => {
+    const main = await live("of the long part");
+    const [cell, line] = await main.run(`const middle = element => { const box = element.getBoundingClientRect(); return { x: box.left + 40, y: box.top + box.height / 2 }; };
+      return [middle([...view.dom.querySelectorAll(".mlrt-table-cell")].at(-1)), middle([...view.dom.querySelectorAll(".cm-line")].find(line => line.textContent.startsWith("Line 2 ")))];`);
+    const frame = await evaluate(wb, `(() => { const box = [...document.querySelectorAll("iframe.webview")].find(frame => frame.offsetWidth > 0 && getComputedStyle(frame).visibility !== "hidden").getBoundingClientRect(); return { x: box.left, y: box.top }; })()`);
+    const mouse = (type, { x, y }, buttons) => wb.send("Input.dispatchMouseEvent", { type, x: x + frame.x, y: y + frame.y, buttons, ...(type === "mouseMoved" && !buttons ? {} : { button: "left", clickCount: 1 }) });
+    const selection = () => main.run("const { anchor, head } = view.state.selection.main; return { anchor, head, cells: view.dom.querySelectorAll('.mlrt-document-range-selected').length };");
+    results.dragged = {};
+    for (const [name, from, to] of [["down", cell, line], ["up", line, cell]]) {
+      await mouse("mouseMoved", from, 0);
+      await mouse("mousePressed", from, 1);
+      for (let step = 1; step <= 5; step++) { await mouse("mouseMoved", { x: from.x + (to.x - from.x) * step / 5, y: from.y + (to.y - from.y) * step / 5 }, 1); await sleep(20); }
+      await mouse("mouseReleased", to, 0);
+      await sleep(300);
+      const selected = await selection();
+      for (const y of [40, 80]) { await mouse("mouseMoved", { x: line.x + 200, y: line.y + y }, 0); await sleep(200); }
+      results.dragged[name] = { selected, moved: await selection() };
+      await main.run("view.dispatch({ selection: { anchor: 0 } }); return true;");
+    }
+    for (const [name, { selected, moved }] of Object.entries(results.dragged)) {
+      assert.ok(selected.cells > 0 && selected.anchor !== selected.head, `the drag ${name} selects cells and text`);
+      assert.deepEqual(moved, selected, `it stays after a drag ${name}`);
+    }
+  });
+
   await section("a read-only document refuses typing", async () => {
     await openTab("ReadOnly.md");
     const editor = await live("Last line");
@@ -350,7 +375,7 @@ try {
   await writeFile(path.join(qa, "editor-state-results.json"), JSON.stringify(results, null, 2));
   assert.deepEqual(results.warnings.filter(message => /conflicting|could not apply/.test(message)), [], "no edit warning was shown");
   if (failures.length > 0) throw new Error(`${failures.length} section(s) failed:\n- ${failures.join("\n- ")}`);
-  console.log("Editor state checks passed: opening text, keyboard, read-only, line paste, table paste, find box clipboard, paste and Undo in view, font settings, row height, space kept at an auto-save.");
+  console.log("Editor state checks passed: opening text, keyboard, dragged selection, read-only, line paste, table paste, find box clipboard, paste and Undo in view, font settings, row height, space kept at an auto-save.");
 } finally {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   for (const ws of sockets) ws.close();

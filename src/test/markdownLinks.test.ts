@@ -253,7 +253,7 @@ async function host(initialText = "[site](https://example.test)", files?: string
       showWarningMessage: (message: string) => errors.push(message), showErrorMessage: (message: string) => errors.push(message),
       showInformationMessage: (message: string) => errors.push(message),
       showTextDocument: async (target: any) => { shownDocuments.push(target); },
-      tabGroups: { all: [], activeTabGroup: { activeTab: { input: new TabInputCustom(document.uri, "markdownLiveRenderTables.liveEditor") } } },
+      tabGroups: { all: [], onDidChangeTabs: hub().event, activeTabGroup: { activeTab: { input: new TabInputCustom(document.uri, "markdownLiveRenderTables.liveEditor") } } },
     },
     commands: { registerCommand: (name: string, callback: () => Promise<void>) => { commands.set(name, callback); return new Disposable(); },
       executeCommand: async (...args: any[]) => { executed.push(args); } },

@@ -49,10 +49,12 @@ Each step is a branch and a pull request, merged and installed when its checks p
 
 1. Side by side, for prose: the eye button on a stock Markdown diff, tab replacement, both
    editors, line and character colors, alignment, scrolling, next and previous, back to raw,
-   restore after a window reload. Tables show only changed rows.
-2. Tables: row, column and cell matching, cell colors, filler rows, equal row heights.
+   restore after a window reload. Tables show only changed rows. Done (4d499c9).
+2. Tables: row, column and cell matching, cell colors, filler rows, equal row heights. Done
+   (milestone 16).
 3. Bringing changes over: arrows for blocks, selected characters, table rows and selected cells.
-   Try the approval flow of the Claude Code extension: accept, reject, edit then save.
+   Try the approval flow of the Claude Code extension: accept, reject, edit then save. Done
+   (milestone 17).
 4. The inline view and collapsed unchanged regions, with the automatic switch to inline when the
    window is narrow.
 5. Automatic opening through the new setting.

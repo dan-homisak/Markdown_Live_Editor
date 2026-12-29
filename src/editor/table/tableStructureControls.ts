@@ -15,6 +15,7 @@ import {
   getRenderedTableModel,
   getTableWidgetId,
   getTableWidgetTable,
+  tableBodyRows,
 } from "./tableWidgetState";
 import { refuseTableEdit } from "./tableSourceWrite";
 import { getTableRangeSelection, selectTableColumn, selectTableRow, selectionCells, selectionRectangle, toggleTableSelection } from "./tableRangeSelection";
@@ -897,11 +898,9 @@ function collectRenderedRows(
     rows.push({ element: headerRow, rowKind: "header", rowIndex: 0 });
   }
 
-  tableElement
-    .querySelectorAll<HTMLTableRowElement>("tbody tr")
-    .forEach((element, rowIndex) => {
-      rows.push({ element, rowKind: "body", rowIndex });
-    });
+  tableBodyRows(tableElement).forEach((element, rowIndex) => {
+    rows.push({ element, rowKind: "body", rowIndex });
+  });
   return rows;
 }
 

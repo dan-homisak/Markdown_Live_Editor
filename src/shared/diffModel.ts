@@ -1,3 +1,5 @@
+import type { TableDiff } from "./tableDiff";
+
 /** Half-open offsets into one side's text. */
 export interface TextRange { from: number; to: number }
 /** Lines from `start` up to but not including `end`, counted from 1. Empty when both are equal. */
@@ -15,6 +17,8 @@ export interface DocumentDiff {
   blocks: DiffBlock[];
   /** False when the engine's answer did not hold, so that everything is shown as changed. */
   exact: boolean;
+  /** Tables both sides have and a change touches, in order. Their rows, not the engine, make the blocks in them. */
+  tables?: TableDiff[];
 }
 
 /** Offsets of the first character of every line, for turning offsets into lines. */
@@ -56,18 +60,20 @@ export function documentDiff(original: string, modified: string, replacements: r
       inner: [{ original: { from: 0, to: original.length }, modified: { from: 0, to: modified.length } }] }] };
   }
   const blocks: DiffBlock[] = [];
-  for (const change of inner) {
-    const block = changedLines(change, before, after);
-    const last = blocks.at(-1);
-    if (last && (block.original.start <= last.original.end || block.modified.start <= last.modified.end)) {
-      last.original.end = Math.max(last.original.end, block.original.end);
-      last.modified.end = Math.max(last.modified.end, block.modified.end);
-      last.inner.push(change);
-    } else {
-      blocks.push(block);
-    }
-  }
+  for (const change of inner) appendBlock(blocks, changedLines(change, before, after));
   return { blocks, exact: true };
+}
+
+/** Adds the next block in order. Blocks without an unchanged line between them are one. */
+export function appendBlock(blocks: DiffBlock[], block: DiffBlock): void {
+  const last = blocks.at(-1);
+  if (last && (block.original.start <= last.original.end || block.modified.start <= last.modified.end)) {
+    last.original.end = Math.max(last.original.end, block.original.end);
+    last.modified.end = Math.max(last.modified.end, block.modified.end);
+    for (const change of block.inner) last.inner.push(change);
+  } else {
+    blocks.push(block);
+  }
 }
 
 function innerChanges(original: string, modified: string, replacements: readonly TextReplacement[],

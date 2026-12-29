@@ -37,6 +37,7 @@ import {
   getRenderedTableModel,
   getTableWidgetId,
   getTableWidgetTable,
+  TABLE_GAP_CLASS,
 } from "./tableWidgetState";
 import { TableSelectionKind } from "../../shared/tableDeletion";
 import { rectangleCells, selectedCellsBounds, tableCellKey, toggleSelectedCells } from "../../shared/tableSelectionSet";
@@ -770,7 +771,30 @@ export function bindTableRangeSelection(
     if (finalRange) {
       clearNativeSelection(wrapper.ownerDocument);
       restoreDocumentDragRange(finalRange, finalProjection, finalDocument);
+      keepNativeSelectionEmpty();
     }
+  };
+
+  /**
+   * After such a drag the editor has the focus and there is no native selection, so that nothing is
+   * painted twice. Chromium then puts a caret at the very start of the text on the next mouse move, and
+   * CodeMirror would take it for a click there. For as long as this selection lasts, that caret goes
+   * before anyone hears of it.
+   */
+  const keepNativeSelectionEmpty = (): void => {
+    const page = wrapper.ownerDocument, kept = view.state.selection.main;
+    if (kept.empty) return;
+    const onSelectionChange = (event: Event): void => {
+      if (!view.dom.isConnected || !view.state.selection.main.eq(kept)) {
+        page.removeEventListener("selectionchange", onSelectionChange, true);
+        return;
+      }
+      const native = page.defaultView?.getSelection();
+      if (!view.hasFocus || !native || native.rangeCount === 0 || !native.isCollapsed) return;
+      event.stopImmediatePropagation();
+      native.removeAllRanges();
+    };
+    page.addEventListener("selectionchange", onSelectionChange, true);
   };
 
   const onLostPointerCapture = (event: PointerEvent): void => {
@@ -1652,7 +1676,7 @@ export function tableSelectionStart(
   if (
     event.target instanceof Element &&
     event.target.closest(
-      "button, input, select, textarea, a, .mlrt-table-structure-menu, .mlrt-table-scrollbar",
+      `button, input, select, textarea, a, .mlrt-table-structure-menu, .mlrt-table-scrollbar, .${TABLE_GAP_CLASS}`,
     )
   ) {
     return null;
