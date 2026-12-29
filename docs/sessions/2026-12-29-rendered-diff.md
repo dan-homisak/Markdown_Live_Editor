@@ -131,21 +131,11 @@ Status: open · Updated: 2026-12-29
 
 ### 10. Review findings fixed; tables need to stand out more
 
-- Done: f881331 fixes all eleven findings and the smaller ones. The engine runs in a worker
-  (`src/host/diffWorker.ts`, `src/host/diffService.ts`, bundled as `dist/diffWorker.js`): 1,000 lines
-  with a quarter of the words changed kept the extension host busy for the full 5 s before.
+- Done: f881331 fixes all eleven findings. The engine runs in a worker (`src/host/diffWorker.ts`).
 - Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
   CodeMirror keeps the old content of nested compartments on a reconfiguration.
 - Direction: changes in tables must be as clear to the eye as in the text, whatever shading the
-  table has. This holds for step 2 as well.
-- Learned, from pixels in the dark theme: a changed row has the tint of a changed line, 43 27 26, but
-  no cell had the strong color of changed words, 99 54 51, no row had a sign, and the unchanged
-  header, 32 33 34, is about as bright as the tint.
-- Decided (agent): already in step 1, a cell that differs gets the color of changed words and a
-  changed row gets its sign. The host check compares, in every theme, how far a changed cell is from
-  an unchanged one with how far a changed word is from its text (OKLab, from a screenshot).
-- Left for step 2: characters inside a cell need a third, darker layer; the header cell of the column
-  whose alignment changed.
+  table has. This holds for step 2 as well. The host check compares painted colors (OKLab).
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
 
 ### 11. Step 1 is ready to merge

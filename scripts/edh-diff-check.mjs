@@ -669,20 +669,21 @@ try {
   await section("tall: next and previous go to rows of a table higher than the window", async () => {
     const rows = version => ["# Title", "", "| Key | Value |", "| --- | --- |", ...Array.from({ length: 160 }, (_, row) => `| row ${row} | ${row % 50 === 30 && version === "new" ? "edited" : `value ${row}`} |`), "", "End.", ""].join("\n");
     await closeAll();
-    await writeFile(small.original, rows("old")); await writeFile(small.modified, rows("new").replace("| row 95 | value 95 |\n", ""));
-    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(small.original)}, ${uri(small.modified)}, "tall", { preview: true });`);
+    // Files of their own: a file opened before comes back where it was left.
+    const tall = { original: path.join(workspace, "tall-before.md"), modified: path.join(workspace, "tall.md") };
+    await writeFile(tall.original, rows("old")); await writeFile(tall.modified, rows("new").replace("| row 95 | value 95 |\n", ""));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(tall.original)}, ${uri(tall.modified)}, "tall", { preview: true });`);
     await stockChanges();
     await toggle();
     const page = await rendered();
     const place = () => page.run(`const pane = now.scrollDOM.getBoundingClientRect(); return [...now.dom.querySelectorAll("tr.mlrt-diff-line, tr.mlrt-table-gap")].filter(row => { const box = row.getBoundingClientRect(); return box.bottom > pane.top + pane.height / 4 && box.top < pane.bottom - pane.height / 4; }).map(row => row.querySelector(".mlrt-table-cell")?.textContent.trim() ?? "gap");`);
-    await until(async () => (await place()).length > 0, "the first change");
-    const visited = [await place()];
-    for (const command of ["nextChange", "nextChange", "nextChange", "nextChange", "previousChange"]) {
+    const visited = [];
+    for (const command of ["nextChange", "nextChange", "nextChange", "nextChange", "previousChange", "nextChange", "nextChange"]) {
       await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.${command}");`);
       await sleep(250);
       visited.push(await place());
     }
-    assert.deepEqual(visited, [["row 30"], ["row 80"], ["gap"], ["row 130"], ["row 30"], ["row 130"]]);
+    assert.deepEqual(visited, [["row 30"], ["row 80"], ["gap"], ["row 130"], ["gap"], ["row 130"], ["row 30"]]);
     assertLevel(await tablesOnPage(page));
     const marks = await page.run(`const ruler = doc.querySelector(".mlrt-diff-overview").getBoundingClientRect(); return [...doc.querySelectorAll(".mlrt-diff-marks-modified > div")].map(mark => (mark.getBoundingClientRect().top - ruler.top) / ruler.height);`);
     assert.equal(marks.length, 3, "a mark for every edited row");
