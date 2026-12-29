@@ -1,3 +1,4 @@
+import { Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { DiffBlock } from "../../shared/diffModel";
 import { Filler } from "./comparisonField";
@@ -132,6 +133,7 @@ function covers(spans: readonly LineSpan[], whole: LineSpan): boolean {
 export function editorLines(view: EditorView, fillers: readonly Filler[], measured: readonly LineSpan[]): SideLines {
   const { doc } = view.state;
   const placed = fillerHeights(fillers);
+  const columns = Math.max(10, Math.floor(view.contentDOM.clientWidth / Math.max(1, view.defaultCharacterWidth)));
   const inside = (line: number): boolean => {
     if (line > doc.lines) return false;
     const { from } = doc.line(line);
@@ -147,14 +149,26 @@ export function editorLines(view: EditorView, fillers: readonly Filler[], measur
     measured: measured.map(span => ({ from: doc.lineAt(span.from).number, to: doc.lineAt(span.to).number + 1 })),
     visible: { from: doc.lineAt(view.viewport.from).number, to: doc.lineAt(view.viewport.to).number + 1 },
     estimate: span => {
-      const columns = Math.max(10, Math.floor(view.contentDOM.clientWidth / Math.max(1, view.defaultCharacterWidth)));
-      let rows = 0;
-      for (let line = span.from; line < span.to; line++) {
-        rows += view.lineWrapping ? Math.max(1, Math.ceil(doc.line(line).length / columns)) : 1;
-      }
-      return rows * view.defaultLineHeight;
+      if (!view.lineWrapping) return (span.to - span.from) * view.defaultLineHeight;
+      return estimatedRows(doc, columns, span) * view.defaultLineHeight;
     },
   };
+}
+
+const rowsOf = new WeakMap<Text, { columns: number; rows: Map<string, number> }>();
+
+/** Asked again for every change on every scroll, so the answers are kept as long as the text and the width stay. */
+function estimatedRows(doc: Text, columns: number, span: LineSpan): number {
+  let known = rowsOf.get(doc);
+  if (known?.columns !== columns) rowsOf.set(doc, known = { columns, rows: new Map() });
+  const key = `${span.from}:${span.to}`;
+  let rows = known.rows.get(key);
+  if (rows === undefined) {
+    rows = 0;
+    for (let line = span.from; line < span.to; line++) rows += Math.max(1, Math.ceil(doc.line(line).length / columns));
+    known.rows.set(key, rows);
+  }
+  return rows;
 }
 
 /** The height at which the text of a line starts, below a filler that stands before it. */
@@ -164,7 +178,18 @@ export function textTop(view: EditorView, fillers: readonly Filler[], line: numb
   return view.lineBlockAt(place).top + fillerHeights(fillers).at(place);
 }
 
-function fillerHeights(fillers: readonly Filler[]): { total: number; before(position: number): number; at(position: number): number } {
+interface FillerHeights { total: number; before(position: number): number; at(position: number): number }
+
+/** By the list itself, which is never changed: every line that is looked up asks for its sums. */
+const heightsOf = new WeakMap<readonly Filler[], FillerHeights>();
+
+function fillerHeights(fillers: readonly Filler[]): FillerHeights {
+  let heights = heightsOf.get(fillers);
+  if (!heights) heightsOf.set(fillers, heights = sumFillers(fillers));
+  return heights;
+}
+
+function sumFillers(fillers: readonly Filler[]): FillerHeights {
   const above = [0];
   for (const filler of fillers) above.push(above[above.length - 1] + filler.height);
   const index = (position: number): number => {

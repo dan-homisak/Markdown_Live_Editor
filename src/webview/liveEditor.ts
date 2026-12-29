@@ -48,6 +48,7 @@ import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighl
 import { InitialCodeHighlighting } from "../shared/codeHighlighting";
 import { computeMinimalTextChange } from "../shared/textChange";
 import { ComparisonCommandMessage, ComparisonMessage, ComparisonState } from "../shared/comparison";
+import { focusedElementIn } from "../editor/editorScope";
 import { comparisonMeasuring, ComparisonController } from "../editor/diff/comparisonController";
 import { createComparisonField } from "../editor/diff/comparisonField";
 import { mountComparisonPanes } from "../editor/diff/comparisonPanes";
@@ -302,12 +303,7 @@ try {
     find: {
       mount: overlayHost,
       isReadOnly: () => appliedMarkdownRenderingOptions.readOnly,
-      // The same condition the task actions wait for: no composition under
-      // way, and none still waiting to be sent to the host.
-      isInputSettled: () =>
-        !editorCompositionActive && pendingEditorComposition === null &&
-        deferredHostDocumentDuringEditorComposition === null &&
-        pendingEditorCommandsAfterComposition.length === 0,
+      isInputSettled,
       announce: message => announceEditorStatus(document, message),
     },
     multiCursor: {
@@ -439,7 +435,7 @@ try {
       window.__MLRT_CODE_HIGHLIGHTING__ ?? undefined);
     window.__MLRT_ORIGINAL_VIEW__ = original.view;
     const controller = new ComparisonController(panes, { view: original.view, field: originalSide.field },
-      { view, field: modifiedSide.field }, text => original.setText(text));
+      { view, field: modifiedSide.field }, text => original.setText(text), isInputSettled);
     comparison = { original, controller };
     controller.apply(comparisonState);
     if (!initialViewState) controller.revealFirstChange();
@@ -664,6 +660,7 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
   }
   if (message && typeof message === "object" && "type" in message &&
       message.type === "markdownLinkCommand" && "action" in message && message.action === "open") {
+    if (refusedInOriginal()) return;
     if (editorCompositionActive || view.compositionStarted || pendingEditorComposition ||
         deferredHostDocumentDuringEditorComposition || !openMarkdownLinkAtCaret(view)) {
       announceEditorStatus(document, "Place a single caret in a Markdown link to open it after editing finishes.");
@@ -677,6 +674,7 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     return;
   }
   if (isHostMarkdownTaskCommandMessage(message)) {
+    if (refusedInOriginal()) return;
     // The palette can own focus while this editor retains its intentional
     // source selection. Composition commands are rejected rather than queued.
     if (
@@ -957,7 +955,7 @@ function installEditorCommandBridge(root: HTMLElement): void {
 
       event.preventDefault();
       event.stopImmediatePropagation();
-      dispatchUndoRedo(command);
+      if (!originalHasFocus()) dispatchUndoRedo(command);
     },
     true,
   );
@@ -1276,7 +1274,7 @@ function restoreEditorAfterAcknowledgement(
  * was rebuilt, or that the user left, is handled after the next render.
  */
 function placeCaretInFocusedTableCell(detail: TableCellCommitDetail): boolean {
-  const cell = findCell(document.activeElement);
+  const cell = findCell(focusedElementIn(view));
   if (
     !cell ||
     cell.dataset.composing === "true" ||
@@ -1292,7 +1290,7 @@ function placeCaretInFocusedTableCell(detail: TableCellCommitDetail): boolean {
 }
 
 function popPendingHostUndoFocus(text: string): PendingHostUndoFocus | null {
-  const cell = findCell(document.activeElement);
+  const cell = findCell(focusedElementIn(view));
   const restore: HostUndoRestoreTarget = cell ? { kind: "tableCell", detail: {
     tableFrom: Number(cell.dataset.tableFrom), rowKind: cell.dataset.rowKind ?? "body", rowIndex: Number(cell.dataset.rowIndex),
     column: Number(cell.dataset.column), from: Number(cell.dataset.sourceFrom), to: Number(cell.dataset.sourceTo),
@@ -1603,6 +1601,16 @@ function updateEditorOptions(value: unknown): void {
   if (comparison?.original.setOptions(originalEditorOptions())) comparison.controller.reapply();
 }
 
+/**
+ * The condition the task actions wait for: no composition under way, and none still waiting to be
+ * sent to the host.
+ */
+function isInputSettled(): boolean {
+  return !editorCompositionActive && pendingEditorComposition === null &&
+    deferredHostDocumentDuringEditorComposition === null &&
+    pendingEditorCommandsAfterComposition.length === 0;
+}
+
 function originalEditorOptions(): Parameters<OriginalEditor["setOptions"]>[0] {
   return { ...editorOptions, markdownRendering: effectiveMarkdownRenderingOptions(editorOptions) };
 }
@@ -1610,6 +1618,13 @@ function originalEditorOptions(): Parameters<OriginalEditor["setOptions"]>[0] {
 function originalHasFocus(): boolean {
   // The pane and not the editor in it: the find box stands beside the editor.
   return !!comparison && !!document.activeElement?.closest(".mlrt-diff-pane-original");
+}
+
+/** Commands aimed at the caret must not act on the other side's, which may be out of sight. */
+function refusedInOriginal(): boolean {
+  if (!originalHasFocus()) return false;
+  announceEditorStatus(document, "The original side of a comparison cannot be changed. Use the modified side.");
+  return true;
 }
 
 function isComparisonState(value: unknown): value is ComparisonState {
@@ -2089,7 +2104,7 @@ function focusTableCellAfterRender(detail: TableCellCommitDetail, mayScroll = tr
         `[data-row-index="${detail.rowIndex}"]`,
         `[data-column="${detail.column}"]`,
       ].join("");
-      const cell = document.querySelector<HTMLElement>(selector);
+      const cell = view.dom.querySelector<HTMLElement>(selector);
       if (!cell) {
         // Far from the viewport the table is not drawn. Bring it in and look
         // once more; the caret returns to the cell that was undone.

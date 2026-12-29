@@ -10,6 +10,9 @@ export interface ComparisonState {
   options: ComparisonOptions;
 }
 
+/** Stands where a fingerprint goes while the changes are still being looked for. It matches no text. */
+export const NOT_COMPARED = "";
+
 export interface ComparisonOptions {
   /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
   indicators: boolean;

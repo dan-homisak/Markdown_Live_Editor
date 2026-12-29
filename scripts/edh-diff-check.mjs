@@ -429,6 +429,110 @@ try {
     await writeFile(files.modified, modified);
   });
 
+  // A pair of its own: what the frozen fixture has no case for.
+  const small = { original: path.join(workspace, "small-before.md"), modified: path.join(workspace, "small.md") };
+  const smallText = version => ["# Title", "", "| A | B |", "| --- | --- |", `| one | ${version} |`, "", `- [ ] task ${version}`, "", "> [!note]- Folded", `> body ${version}`, "",
+    "| C | D |", version === "old" ? "| --- | --- |" : "| :--- | --- |", "| c | d |", "", "```js", `const word = "${version}";`, "```", ""].join("\n");
+  const showSmall = async () => {
+    await closeAll();
+    await writeFile(small.original, smallText("old")); await writeFile(small.modified, smallText("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(small.original)}, ${uri(small.modified)}, "small", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    return rendered();
+  };
+  const cell = (side, text) => `[...${side}.dom.querySelectorAll(".mlrt-table-cell")].find(cell => cell.textContent.trim() === ${JSON.stringify(text)})`;
+  const where = `(old.dom.contains(doc.activeElement) ? "original" : now.dom.contains(doc.activeElement) ? "modified" : "other") + (doc.activeElement.closest(".mlrt-table-cell") ? " cell" : "")`;
+
+  await section("focus: keys and commands stay with the side they belong to", async () => {
+    const page = await showSmall();
+    await page.run(`${cell("now", "new")}.focus(); win.getSelection().selectAllChildren(doc.activeElement); win.getSelection().collapseToEnd(); return true;`);
+    await type("er");
+    await until(async () => (await documentText(small.modified)).includes("| one | newer |"), "the edit in the cell");
+    const undo = { key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 };
+    await workbench.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...undo }); await workbench.send("Input.dispatchKeyEvent", { type: "keyUp", ...undo });
+    await until(async () => (await documentText(small.modified)) === smallText("new"), "Undo by key");
+    await sleep(400);
+    assert.equal(await page.run(`return ${where};`), "modified cell", "Undo leaves the caret in the cell that was undone");
+
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.toString().indexOf('task new') } }); old.focus(); return true;");
+    for (const command of ["toggleTaskCheckbox", "focusTaskCheckbox"]) await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.${command}");`);
+    await sleep(300);
+    assert.equal(await documentText(small.modified), smallText("new"), "a task command from the original changes nothing");
+    assert.equal(await page.run(`return ${where};`), "original", "and leaves the focus there");
+
+    // Next from inside a table cell goes on from that cell, and the keys go to the caret.
+    await page.run(`${cell("now", "new")}.focus(); return true;`);
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.nextChange");`);
+    await sleep(200);
+    assert.equal(await page.run("return now.state.doc.lineAt(now.state.selection.main.head).text;"), "- [ ] task new");
+    assert.equal(await page.run(`return ${where};`), "modified", "the focus is with the caret");
+    await page.run(`${cell("old", "old")}.focus(); return true;`);
+    for (let index = 0; index < 4; index++) {
+      await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.nextChange");`);
+      await sleep(120);
+      const line = await page.run("return now.state.doc.lineAt(now.state.selection.main.head).text;");
+      assert.ok(!line.startsWith("|"), `no caret in the source of a rendered table: ${line}`);
+    }
+  });
+
+  await section("hidden: a change in a fold or in the row of dashes is shown", async () => {
+    const page = await showSmall();
+    const changed = await page.run(`const lines = side => [...side.contentDOM.querySelectorAll(".mlrt-diff-line")].map(line => line.textContent);
+      return { old: lines(old), now: lines(now) };`);
+    for (const [side, text] of [["old", "body old"], ["now", "body new"]]) assert.ok(changed[side].some(line => line.includes(text)), `the body of a folded callout: ${changed[side].join(" / ")}`);
+    for (const side of ["old", "now"]) assert.ok(changed[side].some(line => /C\s*D\s*$/.test(line)), `the header above a changed row of dashes: ${changed[side].join(" / ")}`);
+    await screenshot("rendered-hidden");
+  });
+
+  await section("settings: a changed setting keeps the colors of the original's code", async () => {
+    const page = await showSmall();
+    const colors = () => page.run(`const line = [...old.contentDOM.querySelectorAll(".cm-line")].find(line => line.textContent.startsWith("const ")); if (!line) return 0;
+      return new Set([...line.querySelectorAll("span")].map(span => win.getComputedStyle(span).color)).size;`);
+    await until(async () => await colors() > 1, "code colors");
+    await api(`await vscode.workspace.getConfiguration("diffEditor").update("wordWrap", "off", vscode.ConfigurationTarget.Global);`);
+    await sleep(300);
+    await writeFile(small.original, smallText("old").replace("const word", "const other"));
+    await until(() => page.run(`return old.state.doc.toString().includes("const other");`), "the original's new text");
+    await sleep(200);
+    assert.ok(await colors() > 1, "still colored");
+    await api(`await vscode.workspace.getConfiguration("diffEditor").update("wordWrap", undefined, vscode.ConfigurationTarget.Global);`);
+  });
+
+  // Small edits all over a long text: the engine works on it until its time is up.
+  const everywhere = async lines => {
+    const words = "alpha beta gamma delta river table stone light green paper house winter morning little always never between under across every".split(" ");
+    let seed = 7;
+    const random = below => (seed = (seed * 1103515245 + 12345) % 2147483648) % below;
+    const text = Array.from({ length: lines }, () => Array.from({ length: 6 + random(12) }, () => words[random(words.length)]));
+    const pair = { original: path.join(workspace, "everywhere-before.md"), modified: path.join(workspace, "everywhere.md") };
+    await closeAll();
+    await writeFile(pair.original, text.map(line => line.join(" ")).join("\n"));
+    await writeFile(pair.modified, text.map(line => line.map(word => random(4) ? word : words[random(words.length)]).join(" ")).join("\n"));
+    await api(`await vscode.workspace.getConfiguration("diffEditor").update("maxComputationTime", 3000, vscode.ConfigurationTarget.Global);`);
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "everywhere", { preview: true });`);
+    await stockChanges();
+    return pair;
+  };
+
+  await section("slow: both texts show and take edits while the changes are looked for", async () => {
+    const pair = await everywhere(3000);
+    await toggle();
+    const page = await comparisonPage();
+    const colored = () => page.run("return now.contentDOM.querySelectorAll('.mlrt-diff-line').length;");
+    assert.equal(await colored(), 0, "the texts come first");
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(3).to } }); return true;");
+    const typed = performance.now();
+    await type(" added");
+    await until(async () => (await documentText(pair.modified)).split("\n")[2].endsWith(" added"), "the edit in the document");
+    const took = performance.now() - typed;
+    assert.equal(await colored(), 0, "the edit did not wait for the changes");
+    assert.ok(took < 1500, `the edit took ${Math.round(took)} ms`);
+    await until(async () => await colored() > 5, "the colors", 15000);
+    assert.equal(await page.run("return now.state.doc.lineAt(now.state.selection.main.head).number;"), 3, "whoever has begun to write stays there");
+    await api(`await vscode.workspace.getConfiguration("diffEditor").update("maxComputationTime", undefined, vscode.ConfigurationTarget.Global);`);
+  });
+
   await section("source control: its comparisons are replaced, and a committed version cannot be edited", async () => {
     await closeAll();
     const repository = `(async () => { const git = vscode.extensions.getExtension("vscode.git"), api = (await git.activate()).getAPI(1);
@@ -468,6 +572,13 @@ try {
     assert.equal(await page.run("return now.state.doc.toString();"), modified, "typing in it does nothing");
   });
 
+  const scrolling = async page => {
+    const frames = await page.run(`const times = []; let last = performance.now();
+      return new Promise(resolve => { const step = () => { const time = win.performance.now(); times.push(time - last); last = time;
+        if (times.length > 121) { times.splice(0, 2); times.sort((a, b) => a - b); resolve({ median: times[60], p95: times[114], worst: times.at(-1) }); return; }
+        now.scrollDOM.scrollTop += 240; win.requestAnimationFrame(step); }; win.requestAnimationFrame(step); });`);
+    console.log(`     scrolling 240 px a frame: median ${frames.median.toFixed(1)}, 95% ${frames.p95.toFixed(1)}, worst ${frames.worst.toFixed(1)} ms`);
+  };
   // Numbers and no judgment: `--measure`, on a document of 20,000 lines with 400 changes.
   if (process.argv.includes("--measure")) await section("measure: a large document", async () => {
     await closeAll();
@@ -483,11 +594,7 @@ try {
     await toggle();
     const page = await rendered();
     console.log(`     ${big.split("\n").length} lines, ${Math.floor(count / 4)} changes: shown after ${Math.round(performance.now() - started)} ms`);
-    const frames = await page.run(`const times = []; let last = performance.now();
-      return new Promise(resolve => { const step = () => { const time = win.performance.now(); times.push(time - last); last = time;
-        if (times.length > 121) { times.splice(0, 2); times.sort((a, b) => a - b); resolve({ median: times[60], p95: times[114], worst: times.at(-1) }); return; }
-        now.scrollDOM.scrollTop += 240; win.requestAnimationFrame(step); }; win.requestAnimationFrame(step); });`);
-    console.log(`     scrolling 240 px a frame: median ${frames.median.toFixed(1)}, 95% ${frames.p95.toFixed(1)}, worst ${frames.worst.toFixed(1)} ms`);
+    await scrolling(page);
     const typeIn = `const line = now.state.doc.lineAt(now.viewport.from + 200), times = [];
       for (let index = 0; index < 40; index++) { const start = win.performance.now(); now.dispatch({ changes: { from: line.to, insert: "x" }, userEvent: "input.type" }); now.measure?.(); times.push(win.performance.now() - start); await new Promise(resolve => win.setTimeout(resolve, 60)); }
       times.sort((a, b) => a - b); return { median: times[20], worst: times.at(-1) };`;
@@ -497,6 +604,12 @@ try {
     const apart = await page.run(`const rows = view => new Map([...view.contentDOM.querySelectorAll(".cm-line")].filter(line => /^## Part/.test(line.textContent)).map(line => [line.textContent, line.getBoundingClientRect().top]));
       const left = rows(old), out = []; for (const [text, top] of rows(now)) if (left.has(text)) out.push(Math.abs(left.get(text) - top)); return out;`);
     assert.ok(apart.length > 2 && Math.max(...apart) <= 0.5, `level once the changes are known: ${apart}`);
+
+    await everywhere(5000);
+    await toggle();
+    const dense = await rendered();
+    console.log("     5000 lines with small edits everywhere:");
+    await scrolling(dense);
 
     // The same document in an ordinary live editor, to tell what the comparison adds.
     await closeAll();

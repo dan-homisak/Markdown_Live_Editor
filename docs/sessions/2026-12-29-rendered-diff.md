@@ -161,3 +161,23 @@ Status: open · Updated: 2026-12-29
   Also: composition is not respected by `align`, `showWaiting` and `goTo`; `reapply` keeps stale
   measurements; the README says what is stored is for an open comparison, but entries stay; the time
   limit in `src/test/diffComputer.test.ts` can fail on a slow computer.
+
+### 9. Failing cases for the review findings are written; fixes follow
+
+- Sections `focus:`, `hidden:` and `settings:` in `scripts/edh-diff-check.mjs`, and two comparison
+  cases in `scripts/check-markdown-host-lifecycle.mjs`. Seen to fail on findings 1, 4, 8 and 7; 2, 3,
+  5 and 6 come after those in the same sections.
+- Chosen fixes: 1 `view.dom.querySelector` and `focusedElementIn(view)`; 2 announce and return when
+  the original has the focus, also in `beforeinput`; 3 `goTo` blurs the cell, dispatches, focuses the
+  modified side, and `run` starts from the focused cell's line, while `isTableCellFocused` asks its
+  own editor only; 4 a callout with a change in its fold opens unless the user folded it; 5 the header
+  row takes the line color when a block covers the row of dashes; 6 clear the original when
+  `compareWith` cannot read it, and keep the last text when only a refresh fails; 7 match by address
+  and read again on `onDidCloseTextDocument`; 8 engine kept across `setState`; 9 measure two very
+  different large texts first, then a cap of about a second with a delay that grows with the last
+  run, or a worker; 10 an index that advances through `inner`; 11 filler sums once per pass, cached
+  estimates, overview painted only when segments, fillers or height changed.
+- Also: `showWaiting` waits for the end of a composition; `reapply` clears measured heights; entries
+  of closed comparisons are dropped when the extension starts, and the README says so; the time limit
+  in `src/test/diffComputer.test.ts` becomes one that a slow computer passes.
+

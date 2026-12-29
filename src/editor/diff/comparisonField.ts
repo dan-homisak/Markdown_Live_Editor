@@ -2,7 +2,7 @@ import { ChangeDesc, EditorState, Extension, Range, RangeSet, StateEffect, State
 import { Decoration, DecorationSet, EditorView, GutterMarker, gutterLineClass, WidgetType } from "@codemirror/view";
 import { DocumentDiff, TextRange } from "../../shared/diffModel";
 import { getParsedTables } from "../../shared/tableModel";
-import { revealedSource } from "../markdown/sourceReveal";
+import { changedSource, revealedSource } from "../markdown/sourceReveal";
 
 export type ComparisonSide = "original" | "modified";
 
@@ -63,6 +63,18 @@ export function revealedRanges(blocks: readonly SideBlock[]): TextRange[] {
   return blocks.flatMap(block => block.whole || block.empty ? [] : [...block.inner]);
 }
 
+/** The changed block with lines in this stretch, if there is one. */
+export function blockAt(blocks: readonly SideBlock[], from: number, to: number): SideBlock | undefined {
+  let low = 0, high = blocks.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (blocks[middle].to < from) low = middle + 1;
+    else high = middle;
+  }
+  for (; low < blocks.length && blocks[low].from <= to; low++) if (!blocks[low].empty) return blocks[low];
+  return undefined;
+}
+
 class FillerWidget extends WidgetType {
   public constructor(private readonly height: number) { super(); }
   public override eq(other: FillerWidget): boolean { return other.height === this.height; }
@@ -117,13 +129,16 @@ function build(state: EditorState, blocks: readonly SideBlock[], fillers: readon
   };
   for (const block of blocks) {
     if (block.empty) continue;
+    // Lines and changes are both in order, so each line goes on where the last one stopped.
+    let first = 0;
     for (let line = doc.lineAt(block.from); ; line = doc.line(line.number + 1)) {
       if (!inTable(line.from)) {
         decorations.push((block.whole ? wholeLine : changedLine).range(line.from));
         gutter.push((indicators ? signedNumber : plainNumber).range(line.from));
         if (!block.whole) {
-          for (const range of block.inner) {
-            if (range.to < line.from || range.from > line.to) continue;
+          while (first < block.inner.length && block.inner[first].to < line.from) first++;
+          for (let index = first; index < block.inner.length && block.inner[index].from <= line.to; index++) {
+            const range = block.inner[index];
             if (range.from === range.to) decorations.push(missingText.range(range.from));
             else {
               const from = Math.max(range.from, line.from), to = Math.min(range.to, line.to);
@@ -176,6 +191,7 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
       EditorView.decorations.from(self, value => value.decorations),
       gutterLineClass.from(self, value => value.gutter),
       revealedSource.from(self, value => value.revealed),
+      changedSource.from(self, value => value.blocks),
     ],
   });
   return { field, extension: [field, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };

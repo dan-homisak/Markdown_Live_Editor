@@ -1,6 +1,6 @@
 import { markdownChangedWindows, markdownRenderTree as syntaxTree } from "./markdownRenderTree";
 import { focusedElementIn } from "../editorScope";
-import { revealedSource, sourceRevealed } from "./sourceReveal";
+import { changedSource, foldHidesChange, revealedSource, sourceRevealed } from "./sourceReveal";
 import { ChangeDesc, EditorSelection, EditorState, Extension, Facet, Range, StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, keymap, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import { SyntaxNode, Tree } from "@lezer/common";
@@ -386,7 +386,8 @@ function decorations(state: EditorState, value: Omit<PreviewState, "decorations"
       continue;
     }
     if (active || part.from < coveredTo) continue;
-    const collapsed = value.folds.get(part.from) ?? part.collapsed ?? false;
+    const collapsed = value.folds.get(part.from) ??
+      (!!part.collapsed && !(part.foldTo && foldHidesChange(state.facet(changedSource), state.doc.lineAt(part.to).to, part.foldTo)));
     ranges.push(Decoration.replace({ block: part.block, inclusive: part.block === true,
       ...(part.kind !== "hide" ? { widget: new PreviewWidget(part, state.doc.sliceString(part.from, part.to), collapsed, value.estimates) } : {}) }).range(part.from, part.to));
     coveredTo = Math.max(coveredTo, part.to);
@@ -426,6 +427,7 @@ export const markdownPreviewField = StateField.define<PreviewState>({
     if (!changed && !transaction.selection && focused === value.focused && composing === value.composing &&
         projected === value.projected && folds === value.folds &&
         transaction.state.facet(revealedSource) === transaction.startState.facet(revealedSource) &&
+        transaction.state.facet(changedSource) === transaction.startState.facet(changedSource) &&
         transaction.state.field(markdownListField, false) === transaction.startState.field(markdownListField, false)) return value;
     let parts = value.parts;
     if (transaction.docChanged && !value.composing) {

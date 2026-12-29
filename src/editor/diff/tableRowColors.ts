@@ -1,6 +1,6 @@
 import { StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ComparisonValue } from "./comparisonField";
+import { blockAt, ComparisonValue } from "./comparisonField";
 
 const key = {};
 
@@ -9,11 +9,15 @@ export function syncTableRowColors(view: EditorView, field: StateField<Compariso
   view.requestMeasure({
     key,
     read: () => {
-      const { blocks } = view.state.field(field);
+      const { blocks } = view.state.field(field), { doc } = view.state;
       return Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".mlrt-table-widget tr")).map(row => {
-        const from = Number(row.querySelector<HTMLElement>(".mlrt-table-cell[data-source-from]")?.dataset.sourceFrom ?? "NaN");
-        const block = blocks.find(candidate => !candidate.empty && candidate.from <= from && from <= candidate.to);
-        return { row, changed: !!block, whole: !!block?.whole };
+        const cell = row.querySelector<HTMLElement>(".mlrt-table-cell[data-source-from]");
+        const from = Number(cell?.dataset.sourceFrom ?? "NaN");
+        if (Number.isNaN(from) || from > doc.length) return { row, changed: false, whole: false };
+        // The row of dashes below the header is not drawn, so the header stands for it.
+        const line = doc.lineAt(from), to = cell?.dataset.rowKind === "header" && line.number < doc.lines ? doc.line(line.number + 1).to : from;
+        const block = blockAt(blocks, from, to);
+        return { row, changed: !!block, whole: !!block?.whole && block.from <= from };
       });
     },
     write: rows => {

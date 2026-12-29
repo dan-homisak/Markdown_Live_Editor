@@ -31,6 +31,7 @@ const errors = [];
 const warnings = [];
 const workspaceChanges = eventHub();
 const configChanges = eventHub();
+const closings = eventHub();
 let provider, comparisonProvider;
 let applied = 0;
 const executed = [];
@@ -41,8 +42,13 @@ let matching = new Set();
 let writable = true;
 // The documents a comparison can read its original from, and what the workspace remembers.
 const originals = new Map(), stored = new Map();
+// Two were open when VS Code last ran. The tab of one was closed.
+const remembered = name => ({ original: `test:///${name}-before.md`, modified: `test:///${name}.md`, title: name });
+stored.set("comparisons", [remembered("closed"), remembered("open")]);
+class TabInputCustom { constructor(uri, viewType) { this.uri = uri; this.viewType = viewType; } }
 const vscode = {
   Disposable,
+  TabInputCustom,
   FilePermission: { Readonly: 1 },
   EndOfLine: { LF: 1, CRLF: 2 },
   Uri: { parse(value) { return { toString: () => value }; }, joinPath(base, ...parts) { return { fsPath: path.join(base.fsPath, ...parts) }; } },
@@ -58,7 +64,7 @@ const vscode = {
     },
     showWarningMessage(message) { warnings.push(message); },
     showErrorMessage(message) { errors.push(message); },
-    tabGroups: { activeTabGroup: {} },
+    tabGroups: { activeTabGroup: {}, all: [{ tabs: [{ input: new TabInputCustom({ toString: () => "test:///open.md" }, "Markdown Diff Editor") }, { input: undefined }] }] },
   },
   commands: {
     registerCommand() { return new Disposable(); },
@@ -75,6 +81,7 @@ const vscode = {
     getConfiguration(section) { return { get(key, fallback) { return section === "files" && key in filesSettings ? filesSettings[key] : fallback; } }; },
     getWorkspaceFolder() { return { name: "notes" }; },
     onDidChangeTextDocument: workspaceChanges.event,
+    onDidCloseTextDocument: closings.event,
     onDidChangeConfiguration: configChanges.event,
     openTextDocument(uri) { return originals.has(uri.toString()) ? Promise.resolve(originals.get(uri.toString())) : Promise.reject(new Error("gone")); },
     applyEdit() { applied++; return Promise.resolve(true); },
@@ -94,10 +101,11 @@ vm.runInNewContext(await readFile(entry, "utf8"), {
   },
   console, Buffer, process, TextEncoder, TextDecoder, setTimeout, clearTimeout,
 }, { filename: entry });
-const context = { extensionUri: { fsPath: projectRoot }, subscriptions: [],
+const context = { extensionUri: { fsPath: projectRoot }, subscriptions: [], asAbsolutePath: name => path.join(projectRoot, name),
   workspaceState: { get: key => stored.get(key), update(key, value) { stored.set(key, value); return Promise.resolve(); } } };
 hostModule.exports.activate(context);
 assert.ok(provider && comparisonProvider, "activation registered the actual custom-editor providers");
+assert.deepEqual(stored.get("comparisons").map(entry => entry.title), ["open"], "closed comparisons are forgotten when VS Code starts again");
 
 let fixtureId = 0;
 function fixture() {
@@ -322,7 +330,7 @@ async function openComparison(original) {
   await opening;
   return { compared, target, disposedByHost: () => disposedByHost };
 }
-originals.set("test:///before.md", { getText: () => "- [ ] older task" });
+originals.set("test:///before.md", { uri: { toString: () => "test:///before.md" }, getText: () => "- [ ] older task" });
 const listenersBefore = [workspaceChanges.size, configChanges.size];
 {
   const { compared, target } = await openComparison("test:///before.md");
@@ -342,6 +350,32 @@ const listenersBefore = [workspaceChanges.size, configChanges.size];
   assert.equal(applied, appliedBefore + 1, "a valid one is applied");
   target.closed.fire();
 }
+// The changes are looked for in a worker thread, so an answer takes a moment.
+async function answered(target, count) {
+  for (let turn = 0; turn < 400 && originalsSent(target).length < count; turn++) await new Promise(resolve => setTimeout(resolve, 10));
+}
+const originalsSent = target => target.messages.filter(message => message.type === "comparison" && message.originalText !== undefined).map(message => message.originalText);
+{
+  // VS Code lets go of a document that no editor shows. The next version of it is another object.
+  const first = { uri: { toString: () => "test:///before.md" }, getText: () => "- [ ] older task" };
+  originals.set("test:///before.md", first);
+  const { compared, target } = await openComparison("test:///before.md");
+  const reopened = { uri: first.uri, getText: () => "- [ ] committed task" };
+  originals.set("test:///before.md", reopened);
+  closings.fire(first);
+  await answered(target, 1);
+  assert.deepEqual(originalsSent(target), ["- [ ] committed task"], "a released original is read again");
+  reopened.getText = () => "- [ ] next task";
+  workspaceChanges.fire({ document: reopened, contentChanges: [{ text: "x" }] });
+  await answered(target, 2);
+  assert.equal(originalsSent(target).at(-1), "- [ ] next task", "and followed from then on");
+
+  await provider.openComparison({ original: "test:///gone.md", modified: compared.uri.toString(), title: "gone" }, {});
+  await answered(target, 3);
+  assert.equal(warnings.length, 1, "another original that cannot be read is said");
+  assert.equal(originalsSent(target).at(-1), "", "and the former one is not shown in its place");
+  target.closed.fire();
+}
 {
   const { target } = await openComparison("test:///gone.md");
   assert.equal(warnings.length, 1, "a missing original is said");
@@ -353,6 +387,7 @@ const listenersBefore = [workspaceChanges.size, configChanges.size];
   assert.ok(disposedByHost(), "without a remembered original there is no comparison");
   assert.deepEqual(executed, ["vscode.openWith"], "and the file itself opens");
 }
+assert.equal(closings.size, 0);
 assert.deepEqual([workspaceChanges.size, configChanges.size], listenersBefore, "a closed comparison leaves no listener");
 queries.length = 0;
 

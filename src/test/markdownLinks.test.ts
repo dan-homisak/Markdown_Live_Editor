@@ -253,7 +253,7 @@ async function host(initialText = "[site](https://example.test)", files?: string
       showWarningMessage: (message: string) => errors.push(message), showErrorMessage: (message: string) => errors.push(message),
       showInformationMessage: (message: string) => errors.push(message),
       showTextDocument: async (target: any) => { shownDocuments.push(target); },
-      tabGroups: { activeTabGroup: { activeTab: { input: new TabInputCustom(document.uri, "markdownLiveRenderTables.liveEditor") } } },
+      tabGroups: { all: [], activeTabGroup: { activeTab: { input: new TabInputCustom(document.uri, "markdownLiveRenderTables.liveEditor") } } },
     },
     commands: { registerCommand: (name: string, callback: () => Promise<void>) => { commands.set(name, callback); return new Disposable(); },
       executeCommand: async (...args: any[]) => { executed.push(args); } },
@@ -296,7 +296,8 @@ async function host(initialText = "[site](https://example.test)", files?: string
     console, process, Buffer, URL, TextEncoder, TextDecoder,
     setTimeout: (callback: () => void) => { timers.set(nextTimer, callback); return nextTimer++; },
     clearTimeout: (id: number) => { timers.delete(id); } }, { filename: entry });
-  hostModule.exports.activate({ extensionUri: { fsPath: process.cwd() }, subscriptions: [] });
+  hostModule.exports.activate({ extensionUri: { fsPath: process.cwd() }, subscriptions: [], asAbsolutePath: (name: string) => path.join(process.cwd(), name),
+    workspaceState: { get: () => undefined, update: () => Promise.resolve() } });
   await provider.resolveCustomTextEditor(document, panel);
   received.fire({ type: "ready" }); await flush();
   const initial = messages.find(message => message.type === "setDocument");

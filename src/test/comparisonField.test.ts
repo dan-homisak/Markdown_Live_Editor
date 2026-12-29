@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EditorState } from "@codemirror/state";
+import { EditorState, Text } from "@codemirror/state";
 import { createComparisonField, setComparisonDiff, setComparisonFillers } from "../editor/diff/comparisonField";
 import { revealedSource } from "../editor/markdown/sourceReveal";
 import { documentDiff, TextReplacement } from "../shared/diffModel";
@@ -77,4 +77,23 @@ test("fillers stand before their line and move with it", () => {
   assert.ok(painted({ ...right, state: filled }).includes("filler 19 before line 3"));
   const typed = filled.update({ changes: { from: 0, insert: "zero\n" } }).state;
   assert.ok(painted({ ...right, state: typed }).includes("filler 19 before line 4"));
+});
+
+test("one large block is colored in one pass over its changes", () => {
+  const count = 4000, text = Array.from({ length: count }, (_, line) => `line ${line} x`).join("\n");
+  const doc = Text.of(text.split("\n"));
+  let reads = 0;
+  const inner = Array.from({ length: count }, (_, line) => {
+    const at = doc.line(line + 1).to - 1;
+    const range = { get from() { reads++; return at; }, get to() { reads++; return at + 1; } };
+    return { original: range, modified: range };
+  });
+  const { field, extension } = createComparisonField("modified");
+  const all = { start: 1, end: count + 1 };
+  const state = EditorState.create({ doc, extensions: extension }).update({
+    effects: setComparisonDiff.of({ diff: { exact: true, blocks: [{ original: all, modified: all, inner }] }, indicators: true }) }).state;
+  let marks = 0;
+  state.field(field).decorations.between(0, doc.length, (from, to) => { if (from < to) marks++; });
+  assert.equal(marks, count);
+  assert.ok(reads < count * 20, `${reads} reads for ${count} changes`);
 });

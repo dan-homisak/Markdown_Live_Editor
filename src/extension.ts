@@ -1,4 +1,5 @@
 import { ComparisonSession, ComparisonStore } from "./host/comparisonSession";
+import { DiffService } from "./host/diffService";
 import { ComparisonCommandMessage, comparisonPlacement, ComparisonState, StoredComparison } from "./shared/comparison";
 import { DOCUMENT_ACCESS_SETTINGS, DocumentAccess, readDocumentAccess } from "./host/documentAccess";
 import { HistoryAvailability } from "./shared/historyAvailability";
@@ -147,13 +148,18 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   /** The active editor's key: a file can be open in the live editor and in a comparison at once. */
   private activeEditorKey: string | undefined;
   private readonly comparisonSessions = new Map<string, ComparisonSession>();
-  private comparisonStore: ComparisonStore | undefined;
+  private readonly comparisons: ComparisonStore;
+  private readonly diffs: DiffService;
   /** File names per workspace folder, for wikilinks. In memory only. */
   private readonly noteIndex = new WorkspaceNoteIndex();
   /** Tags and aliases of the notes in those folders, for suggestions. In memory only. */
   private readonly noteMetadata = new WorkspaceNoteMetadata();
 
   public constructor(private readonly context: vscode.ExtensionContext) {
+    this.comparisons = new ComparisonStore(context.workspaceState);
+    this.diffs = new DiffService(context.asAbsolutePath("dist/diffWorker.js"), error => logDebug(`Finding changes failed: ${error}`));
+    void this.comparisons.keepOnly(new Set(vscode.window.tabGroups.all.flatMap(group => group.tabs).flatMap(({ input }) =>
+      input instanceof vscode.TabInputCustom && input.viewType === LIVE_DIFF_VIEW_TYPE ? [input.uri.toString()] : [])));
     // Raw grammar/theme data can be reused after its panel is disposed. Keep
     // only a few documents, and invalidate even while no live panel is open.
     const invalidate = (): void => this.initialHighlightingByDocument.clear();
@@ -186,10 +192,6 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     }
     this.initialHighlightingByDocument.set(documentKey, pending);
     return pending;
-  }
-
-  private get comparisons(): ComparisonStore {
-    return this.comparisonStore ??= new ComparisonStore(this.context.workspaceState);
   }
 
   public comparisonFor(modified: vscode.Uri): StoredComparison | undefined {
@@ -354,7 +356,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       }
       vscode.Disposable.from(...disposables).dispose();
     }));
-    const comparison = comparisonSource && new ComparisonSession(document, comparisonSource,
+    const comparison = comparisonSource && new ComparisonSession(document, comparisonSource, this.diffs,
       message => { if (!disposed) void webview.postMessage(message); });
     if (comparison) disposables.push(comparison);
     const [initialAccess, originalFound] = await Promise.all([readDocumentAccess(document), comparison?.load() ?? true]);
@@ -924,7 +926,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         if (isReadyMessage(message)) {
           webviewReady = true;
           postDocument();
-          if (comparison) void webview.postMessage({ type: "comparison", ...comparison.state() });
+          void comparison?.state().then(state => { if (!disposed) void webview.postMessage({ type: "comparison", ...state }); });
           // A page that loads again starts from the metrics it was made with.
           if (metricsChanged) postEditorMetrics();
           void refreshReadOnly();
@@ -1053,7 +1055,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       }),
     );
 
-    const initialHighlighting = await this.initialHighlighting(documentKey, codeHighlighting);
+    const [initialHighlighting, comparisonState] = await Promise.all([this.initialHighlighting(documentKey, codeHighlighting), comparison?.state()]);
     if (disposed || document.isClosed) return;
     webview.html = getEditorHtml(
       webview,
@@ -1065,7 +1067,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       access,
       initialHighlighting,
       initialViewState,
-      comparison?.state(),
+      comparisonState,
     );
 
   }
