@@ -6,8 +6,9 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: key the table selection, document selection, cut and clipboard state by editor
-  instead of by page, failing tests first; then the change model and the tab rules
+- Next step: the host side. `resolveCustomTextEditor` takes a view type and an optional comparison
+  instead of being split up; a comparison session loads the original and posts diffs. Then the
+  page: two shells in `src/editor/diff/`, then `scripts/edh-diff-check.mjs`
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -51,3 +52,18 @@ Status: open · Updated: 2026-12-29
 - Learned: the stock diff takes its colors from `diffEditor.*` with fallbacks (gutter to line to
   text color), marks an empty character range with a 3 px bar, and draws filler as 8 px diagonal
   stripes at -45 degrees.
+
+### 3. State per editor, change model, engine
+
+- Done: state per editor (dd47440, 33aff7c), `src/editor/editorScope.ts`; `src/shared/diffModel.ts`,
+  `src/host/diffComputer.ts`, `src/shared/comparison.ts` with unit tests.
+- Checks after 33aff7c, all exit 0: `npm test` (59 of 59), then the visual, structure, editing
+  surface, editor state, find, rendering and release host checks.
+- Decided (agent): the original's pane scrolls in step with the modified one from one wheel
+  handler, as the stock editor scrolls both from script; following scroll events would lag a frame.
+- Decided (agent): hidden syntax is revealed where a change touches the hidden part itself. Not in
+  a block that exists on one side only, where the whole line is colored.
+- Decided (agent): `diffEditor.ignoreTrimWhitespace` is followed, on by default as in stock.
+- Learned: the engine's package is an ES module only, so tests load it through esbuild, as shipped.
+- Open, to try in the host check: closing a stock diff tab whose document has unsaved changes may
+  ask to save. If so, that tab stays open and the rendered diff opens beside it.

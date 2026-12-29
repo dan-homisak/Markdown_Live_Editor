@@ -1,0 +1,64 @@
+import type { DocumentDiff } from "./diffModel";
+
+/** What the page needs to show one comparison. The texts use LF line breaks. */
+export interface ComparisonState {
+  /** Absent in updates that leave the original as it was. */
+  originalText?: string;
+  diff: DocumentDiff;
+  /** Identifies the modified text the diff was made from; the page drops a diff of another text. */
+  modifiedText: string;
+  options: ComparisonOptions;
+}
+
+export interface ComparisonOptions {
+  /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
+  indicators: boolean;
+  /** `diffEditor.renderOverviewRuler`: the marks beside the scrollbar. */
+  overviewRuler: boolean;
+  /** `diffEditor.splitViewDefaultRatio`: the original's share of the width. */
+  splitRatio: number;
+}
+
+export interface ComparisonMessage extends ComparisonState { type: "comparison" }
+export interface ComparisonCommandMessage { type: "comparisonCommand"; command: "nextChange" | "previousChange" }
+
+/** A short stand-in for a text, to tell whether two sides mean the same one. */
+export function comparisonFingerprint(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  return `${text.length}:${hash >>> 0}`;
+}
+
+/** The parts of an address the rules below look at. */
+export interface ComparisonSide { scheme: string; path: string }
+
+/** Documents whose comparisons no other extension is waiting on. */
+const REPLACEABLE_SCHEMES = new Set(["file", "vscode-remote", "untitled", "git", "gitlens"]);
+
+export function isMarkdownSide(side: ComparisonSide): boolean {
+  return /\.(?:md|markdown)$/iu.test(side.path);
+}
+
+/**
+ * Where a rendered diff may open. An extension can hold its comparison open while it waits for an
+ * answer and take the closing of that tab as a refusal, so only comparisons made from ordinary
+ * and version-control documents have their tab replaced. Any other one gets a tab beside it.
+ */
+export function comparisonPlacement(original: ComparisonSide, modified: ComparisonSide): "replace" | "beside" | null {
+  if (!isMarkdownSide(original) || !isMarkdownSide(modified)) return null;
+  return REPLACEABLE_SCHEMES.has(original.scheme) && REPLACEABLE_SCHEMES.has(modified.scheme) ? "replace" : "beside";
+}
+
+/** Which original belongs to an open comparison. Kept so that a comparison survives a reload; never any content. */
+export interface StoredComparison {
+  original: string;
+  modified: string;
+  title: string;
+}
+
+/** Reads what an earlier session stored, which may be from another version or damaged. */
+export function readStoredComparisons(value: unknown): StoredComparison[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is StoredComparison => !!entry && typeof entry === "object" &&
+    ["original", "modified", "title"].every(key => typeof (entry as Record<string, unknown>)[key] === "string"));
+}
