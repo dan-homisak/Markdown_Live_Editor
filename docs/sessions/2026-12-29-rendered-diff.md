@@ -6,11 +6,10 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
   by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
-- Next step: merge step 1 (pull request 6) when GitHub is green for its last commit and install it at
-  `origin/main`; then step 2 by the design of checkpoint 12
+- Next step: step 2 by the design of checkpoint 12. Step 1 is merged (4d499c9)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
-- Installed: nothing from this branch
+- Installed: 0.1.257, with step 1
 
 ## Direction
 
