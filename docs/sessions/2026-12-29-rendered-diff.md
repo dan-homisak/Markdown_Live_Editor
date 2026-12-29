@@ -67,10 +67,7 @@ Status: open · Updated: 2026-12-29
 - Open, to try in the host check: closing a stock diff tab whose document has unsaved changes may
   ask to save. If so, that tab stays open and the rendered diff opens beside it.
 
-### 4. Host side and revealed source done
-
-- Done: 5e5a10c. What the page and the host exchange is in ARCHITECTURE, "Comparisons".
-- Stock title bar order: previous 10, next 11, whitespace toggle 20.
+### 4. Host side and revealed source done (5e5a10c)
 
 ### 5. The page works; alignment redone
 
