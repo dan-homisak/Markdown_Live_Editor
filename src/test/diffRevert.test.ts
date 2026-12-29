@@ -30,10 +30,12 @@ function selected(original: string, marked: string, ignoreTrimWhitespace = false
   return applied(modified, new Reverts(original, modified, compute(original, modified, ignoreTrimWhitespace)).selection([{ from, to } satisfies TextRange]));
 }
 /** Reverts the cells of the first table for which `chosen` holds. Row 0 is the header. */
-function cells(original: string, modified: string, chosen: (row: number, column: number) => boolean): string {
+function cells(original: string, modified: string, chosen: (row: number, column: number) => boolean, ignoreTrimWhitespace = false): string {
   const [table] = parseMarkdownTables(modified);
   const ranges = [table.header, ...table.body].flatMap((row, index) => row.cells.filter((_, column) => chosen(index, column)).map(({ start, end }) => ({ from: start, to: end })));
-  return applied(modified, new Reverts(original, modified, compute(original, modified)).selection(ranges));
+  const edits = new Reverts(original, modified, compute(original, modified, ignoreTrimWhitespace)).selection(ranges);
+  for (const { from, to, inTable } of edits) assert.ok(!inTable || from >= table.from && to <= table.to, "what is said to be in the table is");
+  return applied(modified, edits);
 }
 const table = (...rows: string[]): string => rows.map((row, index) => index === 0 ? `| ${row} |\n|${row.split("|").map(() => " --- ").join("|")}|\n` : `| ${row} |\n`).join("");
 
@@ -135,6 +137,112 @@ test("short rows, rows without outer pipes and changed alignment", () => {
   const right = original.replace("| --- | --- |", "| --- | ---: |").replace("| 2 |", "| 3 |");
   assert.equal(cells(original, right, (row, column) => row === 0 && column === 1), original.replace("| 2 |", "| 3 |"));
   assert.equal(cells(original, right, (row, column) => row === 0 && column === 0), right);
+});
+
+test("a cell that comes over leaves the others of its row where they are", () => {
+  const open = (...rows: string[]): string => ["a | b | c", "--- | --- | ---", ...rows, "z | y | w", ""].join("\n"), closed = (...rows: string[]): string => ["| a | b | c |", "| --- | --- | --- |", ...rows, "| z | y | w |", ""].join("\n");
+  const first = (row: number, column: number): boolean => row === 1 && column === 0;
+  assert.equal(cells(closed("|  | same | 1 |"), open("x | same | 2"), first), open("|  | same | 2 |"), "an empty first cell needs its pipe");
+  assert.equal(cells(closed("|      x | same | 1 |"), open("q | same | 2"), first), open("| x | same | 2 |"), "deep padding would make code of the row");
+  assert.equal(selected(closed("|c:\\ |same|0|"), closed("|c:\\⟦dir⟧|same|1|")), closed("|c:\\ |same|1|"), "a backslash before a pipe would join two cells");
+  const wide = "| k | a | c | d |\n| --- | --- | --- | --- |\n| 1 | x | p | q |\n";
+  const [result] = parseMarkdownTables(cells("| k | a |\n| --- | --- |\n| 1 | x | extra |\n", wide, (_, column) => column === 1 || column === 2));
+  assert.ok(result, "a column that had no dashes gets some");
+  assert.deepEqual(result.body.map(row => row.cells.map(cell => cell.raw.trim())), [["1", "x", "extra", "q"]]);
+});
+
+test("empty cells without a space count as selected cells", () => {
+  const short = "|a|b|\n|---|---|\n|x|1|\n|z|3|\n", long = "|a|b|\n|---|---|\n|x|1|\n|y||\n|z|3|\n", emptied = "|a|b|\n|---|---|\n|x||\n|z|3|\n";
+  assert.equal(cells(short, long, row => row === 2), short);
+  assert.equal(cells(short, emptied, (row, column) => row === 1 && column === 1), short);
+  assert.equal(cells(short, emptied, () => true), short);
+  assert.equal(cells("|a|b|\n|---|---|\n|x|1|\n|z|3|\n", "|a|b|\n|---|---|\n|x|1|\n|z||\n", () => true), short, "also as the last of the table");
+});
+
+test("spaces that are no change here stay as they are", () => {
+  const row = (spaces: string, value: number): string => `| a | b |\n| --- | --- |\n| x | 1 |${spaces}\n| y | ${value} |\n`;
+  assert.equal(cells(row("  ", 2), row("", 3), index => index >= 1, true), row("", 2));
+  assert.equal(cells(row("  ", 2), row("", 3), index => index >= 1), row("  ", 2), "where they count, they come over");
+});
+
+test("only edits that belong to a table say so", () => {
+  const rows = "| a | b |\n| --- | --- |\n| x | 1 |\n", edits = (original: string, modified: string): RevertEdit[] => new Reverts(original, modified, compute(original, modified)).block(0);
+  assert.deepEqual(edits(`Text.\nGone.\n${rows}`, `Text.\n${rows}`).map(edit => !!edit.inTable), [false], "text right above a table");
+  assert.deepEqual(edits(`${rows}\nText.\n`, `${rows.replace("1", "2")}\nText.\n`).map(edit => !!edit.inTable), [true]);
+  const below = edits(`${rows}\nText.\n`, `${rows}| y | 2 |\n\nText.\n`), back = edits(`${rows}| y | 2 |\n\nText.\n`, `${rows}\nText.\n`);
+  assert.deepEqual([below, back].map(([{ from, to, inTable }]) => ({ from, to, inTable })), [{ from: rows.length - 1, to: rows.length + 9, inTable: true }, { from: rows.length - 1, to: rows.length - 1, inTable: true }], "a last row goes and returns within the table");
+});
+
+test("in any table, however it is written, text stays in its column and its row", () => {
+  let seed = Number(process.env.MLRT_TEST_SEED ?? 11);
+  const random = (below: number): number => (seed = (seed * 48271) % 2147483647) % below;
+  /** Every cell names its column and its row, so that no text can pass for that of another cell. */
+  const word = (column: string, row: string): string => ["", "", `${column}.${row}`, `${column}.${row} old text`, `${column}.${row} new \\| text`, `${column}.${row} c:\\`][random(6)];
+  const written = (cells: string[], columns: number): string => {
+    const style = random(5), padded = cells.map(cell => cell.endsWith("\\") ? `${cell} ` : cell);
+    while (random(3) === 0 && padded.length > 1 && !padded.at(-1)) padded.pop();
+    if (padded.length === columns && random(6) === 0) padded.push(" ");
+    if (style === 0) return `|${padded.join("|")}|`;
+    if (style === 1 && padded.length > 1 && padded[0] && padded.at(-1)) return padded.join(" | ");
+    if (style === 2) return `|      ${padded.join("  |   ")}   |`;
+    return `| ${padded.join(" | ")} |`;
+  };
+  let compared = 0;
+  for (let round = 0; round < 4000; round++) {
+    type Grid = { columns: string[]; rows: { name: string; cells: Map<string, string> }[] };
+    const columns = Array.from({ length: 1 + random(4) }, (_, column) => `h${column}`);
+    const old: Grid = { columns, rows: Array.from({ length: 1 + random(5) }, (_, row) => ({ name: `r${row}`, cells: new Map(columns.map(column => [column, word(column, `r${row}`)])) })) };
+    const now: Grid = { columns: [...columns], rows: old.rows.map(({ name, cells }) => ({ name, cells: new Map(cells) })) };
+    for (let edit = random(5); edit > 0; edit--) {
+      const kind = random(6), row = random(now.rows.length), column = random(now.columns.length);
+      if (kind === 0) { const added = `n${edit}`; now.columns.splice(column, 0, added); for (const { name, cells } of now.rows) cells.set(added, word(added, name)); }
+      else if (kind === 1 && now.columns.length > 1) now.columns.splice(column, 1);
+      else if (kind === 2) now.rows.splice(row, 0, { name: `a${edit}`, cells: new Map(now.columns.map(column => [column, word(column, `a${edit}`)])) });
+      else if (kind === 3 && now.rows.length > 1) now.rows.splice(row, 1);
+      else now.rows[row].cells.set(now.columns[column], word(now.columns[column], now.rows[row].name));
+    }
+    const source = ({ columns, rows }: Grid): string => `Above.\n\n${[`| ${columns.join(" | ")} |`, `|${columns.map(() => " --- ").join("|")}|`, ...rows.map(({ cells }) => written(columns.map(column => cells.get(column) ?? ""), columns.length))].join("\n")}\n\nBelow.\n`;
+    const original = source(old), modified = source(now), [shown] = parseMarkdownTables(modified);
+    if (shown.body.length !== now.rows.length || parseMarkdownTables(original)[0].body.length !== old.rows.length) continue;
+    const diff = compute(original, modified);
+    if (diff.tables?.length !== 1) continue;
+    compared++;
+    // Whole rows, whole columns, single cells, and text in cells.
+    const picked = new Set<string>(), { columnCount } = shown;
+    for (let count = random(4); count > 0; count--) {
+      const kind = random(3), row = random(shown.body.length + 1), column = random(columnCount);
+      for (let at = 0; at < columnCount; at++) if (kind === 0) picked.add(`${row}:${at}`);
+      for (let at = 0; at <= shown.body.length; at++) if (kind === 1) picked.add(`${at}:${column}`);
+      if (kind === 2) picked.add(`${row}:${column}`);
+    }
+    const inText = random(4) === 0, ranges = [shown.header, ...shown.body].flatMap((row, index) => row.cells.flatMap(({ start, end }, column) => {
+      if (!picked.has(`${index}:${column}`)) return [];
+      const from = inText ? start + random(end - start + 1) : start, to = inText ? from + random(end - from + 1) : end;
+      return !inText || from < to ? [{ from, to }] : [];
+    }));
+    const edits = new Reverts(original, modified, diff).selection(ranges), result = applied(modified, edits), what = JSON.stringify({ original, modified, ranges, result }, null, 1);
+    const tables = parseMarkdownTables(result);
+    assert.equal(tables.length, 1, what);
+    assert.ok(edits.every(({ from, to, inTable }) => inTable && from >= shown.from && to <= shown.to), `within the table ${what}`);
+    const [after] = tables, names = after.header.cells.map(cell => cell.raw.trim());
+    const lines = result.split("\n");
+    assert.deepEqual([lines[0], lines[1], lines.at(-3), lines.at(-2)], ["Above.", "", "", "Below."], what);
+    assert.equal(after.body.length, lines.length - 7, `every line below the dashes is a row ${what}`);
+    assert.equal(after.delimiter.cells.length, Math.max(names.length, 1), `every column has its dashes ${what}`);
+    const together = diff.tables[0].rows.map(([a, b]) => [a === null ? "" : old.rows[a].name, b === null ? "" : now.rows[b].name]);
+    for (const row of after.body) {
+      const from = new Set(row.cells.flatMap(cell => /\.(\w+)/u.exec(cell.raw)?.[1] ?? []));
+      if (!inText) assert.ok(together.some(names => [...from].every(name => names.includes(name))), `cells of several rows in "${row.text}" ${what}`);
+      row.cells.forEach((cell, column) => {
+        const text = cell.raw.trim();
+        // Parts of two versions of a text can meet in a cell. Its column's name is in all of them.
+        if (text && names[column] && !inText) assert.ok(text.startsWith(`${names[column]}.`), `"${text}" is not in ${names[column]} ${what}`);
+        if (text && !names[column]) assert.fail(`"${text}" is in no column ${what}`);
+      });
+    }
+    if (ranges.length === 0) assert.equal(result, modified);
+  }
+  assert.ok(compared > 2500, `${compared} tables were compared by cell`);
 });
 
 test("whatever cells are selected, a table stays a table and the text around it stays as it is", () => {

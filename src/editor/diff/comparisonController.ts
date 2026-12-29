@@ -1,5 +1,6 @@
 import { ChangeDesc, EditorSelection, Extension, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
+import { getDocumentSelectionProjection } from "../documentSelectionState";
 import { focusedElementIn } from "../editorScope";
 import { ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
 import { alignedLines, TextRange } from "../../shared/diffModel";
@@ -16,6 +17,7 @@ import { ActionItem, ComparisonActions } from "./comparisonActions";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
 import { ComparisonTables } from "./comparisonTables";
+import { selectedSource } from "./selectedSource";
 import { DrawnPair, TableLeveler } from "./tableLeveling";
 
 interface Side {
@@ -354,20 +356,22 @@ export class ComparisonController {
     const chosen = current ? this.selected(current) : [];
     const items: ActionItem[] = [];
     if (chosen.length > 0) {
-      const within = blocks.filter(({ from, to }) => chosen.some(edit => edit.from <= to + 1 && edit.to >= from - 1)).map(block => this.extentOf(block));
-      if (within.length > 0) {
-        const top = Math.min(...within.map(item => item.top)), bottom = Math.max(...within.map(item => item.top + item.height));
-        items.push({ id: "selection", top, height: bottom - top, label: "Revert Selection", always: true,
-          run: () => this.bringOver(current, chosen) });
+      // Blocks and edits are in order, so that the first and the last of them say how far it reaches.
+      const from = chosen[0].from - 1, to = chosen[chosen.length - 1].to + 1;
+      const first = countLeading(blocks, block => block.to < from), last = countLeading(blocks, block => block.from <= to) - 1;
+      if (first <= last) {
+        const { top } = this.extentOf(blocks[first]), end = this.extentOf(blocks[last]);
+        items.push({ id: "selection", top, height: end.top + end.height - top, label: "Revert Selection", always: true,
+          // What was selected when the press began.
+          run: () => this.bringOver(current, current ? this.selected(current) : []) });
       }
     } else {
-      blocks.forEach((block, index) => {
-        if (block.to < view.viewport.from || block.from > view.viewport.to) return;
-        const { top, height } = this.extentOf(block);
-        if (top + height < 0 || top > room) return;
+      for (let index = countLeading(blocks, block => block.to < view.viewport.from); index < blocks.length && blocks[index].from <= view.viewport.to; index++) {
+        const { top, height } = this.extentOf(blocks[index]);
+        if (top + height < 0 || top > room) continue;
         items.push({ id: `${index}`, top, height, label: "Revert Block", always: false,
           run: () => this.bringOver(current, current?.reverts.block(index) ?? []) });
-      });
+      }
     }
     this.actions.show(items, room);
   }
@@ -408,7 +412,10 @@ export class ComparisonController {
       const raw = view.state.doc.sliceString(cell.from, cell.to), text = raw.trim(), start = cell.from + raw.indexOf(text);
       return [{ from: start + cellSourceOffset(text, Math.min(offsets.anchor, offsets.head)), to: start + cellSourceOffset(text, Math.max(offsets.anchor, offsets.head)) }];
     }
-    return view.state.selection.ranges.filter(range => !range.empty).map(({ from, to }) => ({ from, to }));
+    const { ranges, main } = view.state.selection, tables = getParsedTables(view.state.doc), shown = getDocumentSelectionProjection(view.dom);
+    const regions = shown && shown.anchor === main.anchor && shown.head === main.head ? shown.tableRegions : null;
+    // Only the main range selects cells.
+    return ranges.filter(range => !range.empty).flatMap(range => selectedSource(range, tables, range === main ? regions : []));
   }
 
   private selected({ reverts }: Current): RevertEdit[] {
@@ -424,19 +431,14 @@ export class ComparisonController {
     const { view } = this.sides.modified;
     if (!current || this.current !== current || view.state.readOnly || this.isBusy()) return;
     const changes = edits.filter(({ from, to, insert }) => current.modified.slice(from, to) !== insert);
-    // Leaving a cell hands in what was typed there. If that was anything, the changes are no longer these.
+    // The cell shows its rendering again. What was typed in it is in the document already, or the comparison would be busy.
     focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell")?.blur();
     if (this.current !== current || changes.length === 0) return;
-    const tables = getParsedTables(view.state.doc), touched = new Set<number>();
-    const inside = changes.every(({ from, to }) => {
-      const table = tables.find(each => from >= each.from && to <= each.to);
-      if (table) touched.add(table.from);
-      return !!table;
-    });
-    view.dispatch({ changes, userEvent: "input.revert", annotations: [
+    const tables = getParsedTables(view.state.doc), touched = tables.filter(table => changes.some(({ from, to }) => from >= table.from && to <= table.to));
+    view.dispatch({ changes: changes.map(({ from, to, insert }) => ({ from, to, insert })), userEvent: "input.revert", annotations: [
       allowTableSourceChange.of(true),
       // Where only tables change, their guard holds the edit to them.
-      ...(inside ? [tableEditIntent.of({ kind: "tables", tableFroms: [...touched] })] : []),
+      ...(changes.every(({ inTable }) => inTable) ? [tableEditIntent.of({ kind: "tables", tableFroms: touched.map(({ from }) => from) })] : []),
     ] });
     view.focus();
   }
@@ -523,6 +525,8 @@ export class ComparisonController {
     this.leader = "modified";
     this.setScroll("modified", top);
     this.follow();
+    // The scroll this reports passes nothing on, and the editor measures only when it needs other lines.
+    this.showActions();
   }
 
   /** Both sides move in the same frame. Following scroll events alone, one would trail the other. */
@@ -611,6 +615,17 @@ export class ComparisonController {
 
 /** One list for each table as it stands, because the leveling remembers what it was given. */
 const rowsInOrder = new WeakMap<ParsedTable, DrawnPair["rows"]>();
+
+/** How many items at the start of a list pass. Those that do all come before those that do not. */
+function countLeading<T>(items: readonly T[], passes: (item: T) => boolean): number {
+  let low = 0, high = items.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (passes(items[middle])) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
 
 function sameRows(table: ParsedTable): DrawnPair["rows"] {
   let rows = rowsInOrder.get(table);

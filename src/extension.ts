@@ -169,7 +169,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       vscode.window.onDidChangeActiveColorTheme(invalidate),
       vscode.extensions.onDidChange(invalidate),
       vscode.workspace.onDidChangeConfiguration(invalidate),
-      vscode.window.tabGroups.onDidChangeTabs(({ closed }) => { for (const { input } of closed) void closeCompanion(input); }),
+      vscode.window.tabGroups.onDidChangeTabs(({ closed }) => { for (const { input } of closed) void closeCompanion(input, this); }),
     );
   }
 
@@ -1147,8 +1147,10 @@ function editorKey(viewType: string, uri: vscode.Uri): string {
 }
 
 /** A rendered diff beside another extension's comparison goes with it, unless there is something to save. */
-async function closeCompanion(closed: unknown): Promise<void> {
+async function closeCompanion(closed: unknown, provider: MarkdownLiveEditorProvider): Promise<void> {
   if (!(closed instanceof vscode.TabInputTextDiff) || comparisonPlacement(closed.original, closed.modified) !== "beside") return;
+  // The same file can be shown rendered beside another original. That one has nothing to do with this tab.
+  if (provider.comparisonFor(closed.modified)?.original !== closed.original.toString()) return;
   const modified = closed.modified.toString(), tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs);
   if (tabs.some(({ input }) => input instanceof vscode.TabInputTextDiff && input.modified.toString() === modified)) return;
   if (vscode.workspace.textDocuments.some(document => document.isDirty && document.uri.toString() === modified)) return;

@@ -399,11 +399,12 @@ queries.length = 0;
 // The rendered tab beside a comparison another extension waits on goes with that comparison.
 {
   const address = (scheme, name) => ({ scheme, path: `/${name}.md`, toString: () => `${scheme}:/${name}.md` });
-  const closesCompanion = ({ scheme = "proposal", viewType = "Markdown Diff Editor", shows = "note", remaining = [], isDirty = false } = {}) => {
+  const closesCompanion = ({ scheme = "proposal", viewType = "Markdown Diff Editor", shows = "note", remaining = [], isDirty = false, against = "before" } = {}) => {
     const modified = address(scheme, "note"), stock = new TabInputTextDiff(address(scheme, "before"), modified);
     const rendered = { input: new TabInputCustom(address(scheme, shows), viewType) };
     vscode.window.tabGroups.all = [{ tabs: [rendered, ...(remaining.includes("stock") ? [{ input: stock }] : [])] }];
     vscode.workspace.textDocuments = [{ uri: modified, isDirty }];
+    stored.set("comparisons", [{ original: `${scheme}:/${against}.md`, modified: `${scheme}:/note.md`, title: "note" }]);
     closedTabs.length = 0;
     tabChanges.fire({ opened: [], changed: [], closed: [{ input: stock }] });
     return closedTabs.length === 1 && closedTabs[0] === rendered;
@@ -412,6 +413,7 @@ queries.length = 0;
   assert.equal(closesCompanion({ isDirty: true }), false, "not with something to save");
   assert.equal(closesCompanion({ remaining: ["stock"] }), false, "not while the comparison is open elsewhere");
   assert.equal(closesCompanion({ shows: "other" }), false, "not for another document");
+  assert.equal(closesCompanion({ against: "committed" }), false, "not one that compares the same document with something else");
   assert.equal(closesCompanion({ viewType: "markdownLiveRenderTables.liveEditor" }), false, "not an ordinary live editor");
   assert.equal(closesCompanion({ scheme: "file" }), false, "not the one that took the place of a stock comparison");
   assert.equal(closesCompanion({ scheme: "git" }), false, "nor that of a committed version");

@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
   over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Host checks and `npm test` pass on 5a9153a plus the tests of closing the companion tab
-- Next step: the review's findings, the verification part of milestone 17 in PROGRESS, then the pull request, the merge and the install; then step 4 (checkpoint 17)
+- Next step: finish the review's findings (checkpoint 18), run all checks again, the verification part of
+  milestone 17 in PROGRESS, then the pull request, the merge and the install; then step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.258, with steps 1 and 2
@@ -57,22 +57,14 @@ Status: open · Updated: 2026-12-29
   a block that exists on one side only, where the whole line is colored.
 - Decided (agent): `diffEditor.ignoreTrimWhitespace` is followed, on by default as in stock.
 
-### 5. The page works; alignment redone
+### 5. and 6. The page works in the real window (7c24b6e, a4f06b9)
 
-- Done: 7c24b6e. Page in `src/editor/diff/`, fixture pair `comparison-original.md` and
-  `comparison-modified.md`, `scripts/edh-diff-check.mjs` with a driver extension that runs API calls.
 - The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
   breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
   "Reopen Editor With...".
 - Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
-  modified file or the document is open in another group (`doHandleCloseConfirmation`).
-
-### 6. Step 1 works in the real window
-
-- Done: a4f06b9. The way into the rendered diff with unsaved changes goes through the plain file and
-  "reopen with", which replaces a tab without asking. The way back leaves the rendered tab open.
-- Known limits to document: links open only from the modified side; the original offers no
-  wiki-link status.
+  modified file or the document is open in another group (`doHandleCloseConfirmation`). So the way in
+  with unsaved changes goes through the plain file, and the way back leaves the rendered tab open.
 
 ### 7. Tests and documents of step 1 (cb3f457, 58efebe)
 
@@ -197,3 +189,16 @@ Status: open · Updated: 2026-12-29
 - A collapsed region is a bar of 24 px in `diffEditor.unchangedRegionBackground` and `...Foreground`, 13 px text, with
   4 px handles above and below that turn `focusBorder` under the pointer and can be dragged.
 - In the inline view the arrows have the `discard` icon in place of the arrow.
+
+### 18. The review of step 3
+
+- Fixed, each with a test that failed first: arrows stayed behind after a short wheel scroll; a drag
+  between text and table counted cells not shown as selected (`selectedSource`); a row could lose its
+  columns when an empty first cell, deep padding or a backslash came over (every row written is read
+  back, `readsAs`); returning columns without dashes; compact empty cells; a companion tab of another
+  original closed. 60 seeds of 4,000 random tables show no text in a wrong column or row.
+- Left as in stock: an engine change that spans text and a new table comes over whole.
+- Found on the way, older and in the ordinary live editor too: after a drag from a cell into the text
+  below, the next mouse move collapses the selection to the start of the text. The drag ends with no
+  native selection in a focused editor, Chromium then puts a caret at its start, and CodeMirror reads
+  it. The arrow for such a selection needs this fixed (`tableRangeSelection.ts`).

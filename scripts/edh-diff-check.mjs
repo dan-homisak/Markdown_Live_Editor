@@ -761,6 +761,7 @@ try {
     assert.ok(stock.length > 2, `${stock.length} stock arrows`);
     // Below the first table the rendered lines stand elsewhere.
     const compared = stock.filter(({ top }) => top < 34 * 18);
+    assert.ok(compared.length > 1, `${compared.length} arrows to compare`);
     for (const [index, expected] of compared.entries()) {
       const seen = shown[index], what = `arrow ${index + 1}, stock ${JSON.stringify(expected)}, rendered ${JSON.stringify(seen)}`;
       for (const name of ["top", "height", "width", "left", "button"]) near(seen[name], expected[name], `${name} of ${what}`, 1);
@@ -771,6 +772,16 @@ try {
     await mouse(shown[0], false);
     await until(async () => (await arrows(page)).every(({ opacity }) => opacity === "1"), "all arrows under the pointer");
     await screenshot("rendered-arrows");
+    // A short way, for which the editor has all lines and measures nothing.
+    const scrollTop = () => page.run("return now.scrollDOM.scrollTop;"), place = { x: 1000, y: 500 };
+    for (const deltaY of [60, 45, -30]) {
+      const from = await scrollTop(), before = await arrows(page);
+      await workbench.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...place, deltaX: 0, deltaY });
+      await until(async () => await scrollTop() !== from, "the wheel scrolled");
+      const by = await scrollTop() - from, after = await arrows(page), kept = before.filter(({ top, height }) => top - by > 0 && top + height - by < 400);
+      assert.ok(kept.length > 1, "arrows stay in view");
+      for (const { top, height } of kept) assert.ok(after.some(seen => Math.abs(seen.top - (top - by)) < 0.5 && Math.abs(seen.height - height) < 0.5), `the arrow at ${top} goes along by ${by}: ${JSON.stringify(after.map(seen => seen.top))}`);
+    }
   });
 
   await section("bring: each arrow brings its change over, in one Undo step", async () => {
@@ -817,9 +828,13 @@ try {
     await page.run(`now.focus(); const from = now.state.doc.line(3).from + 4; now.dispatch({ selection: { anchor: from, head: from + 3 } }); return true;`);
     await chosen("one word");
     await press(0, "one selected word", set(2, "The old cat and the new dog."));
-    /** Drags from the middle of one cell to that of another. */
+    await page.run(`now.focus(); const { from } = now.state.doc.line(3); now.dispatch({ selection: { anchor: from + 5, head: now.state.doc.line(3).to - 6 } }); return true;`);
+    await chosen("two words");
+    await press(0, "two changes in one selection", set(2, "The old cat and the old dog."));
+    const textLine = text => `[...now.dom.querySelectorAll(".cm-line")].find(line => line.textContent === ${JSON.stringify(text)})`;
+    /** Drags from the middle of one cell, or of a line, to that of another. */
     const drag = async (from, to) => {
-      const places = await page.run(`return [${cell("now", from)}, ${cell("now", to)}].map(cell => { const box = cell.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; });`);
+      const places = await page.run(`return [${from.endsWith(".") ? textLine(from) : cell("now", from)}, ${to.endsWith(".") ? textLine(to) : cell("now", to)}].map(cell => { const box = cell.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; });`);
       const frame = await evaluate(workbench, `(() => { const box = [...document.querySelectorAll("iframe.webview")].find(frame => frame.offsetWidth > 0 && getComputedStyle(frame).visibility !== "hidden").getBoundingClientRect(); return { x: box.left, y: box.top }; })()`);
       const [a, b] = places.map(({ x, y }) => ({ x: x + frame.x, y: y + frame.y }));
       await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...a });
@@ -835,6 +850,17 @@ try {
     await drag("added", "5");
     await chosen("a selected row");
     await press(0, "a selected added row", list => list.filter(line => !line.includes("added")));
+    // Such a selection is one range from the table's start, or to the end of a cell. What counts is what is shown.
+    const shownCells = () => page.run(`return [...now.dom.querySelectorAll(".mlrt-document-range-selected")].map(cell => cell.textContent.trim());`);
+    await drag("row", "The end.");
+    assert.deepEqual(await shownCells(), ["added", "row", "5", "last", "same", "2"]);
+    await chosen("the last rows and text below them");
+    await screenshot("rendered-arrow-mixed-selection");
+    await press(0, "rows and the text below them", list => list.filter(line => !line.includes("added") && line !== "Added."));
+    await drag("Same.", "added");
+    assert.deepEqual(await shownCells(), ["Key", "first", "added"]);
+    await chosen("text and the first cells below it");
+    await press(0, "text and the first cells below it", list => [...list.slice(0, 5), "Gone.", ...list.slice(5)]);
     await page.run(`${cell("now", "11")}.focus(); win.getSelection().selectAllChildren(doc.activeElement); return true;`);
     await chosen("text in a cell");
     await press(0, "text in a cell", set(8, "| first | after | 1 |"));

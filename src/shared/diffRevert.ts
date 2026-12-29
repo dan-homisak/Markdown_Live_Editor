@@ -4,7 +4,11 @@ import { ParsedTable, parseMarkdownTables } from "./tableModel";
 import { isWholeTable, revertInTable, SelectedRanges, TableSource } from "./tableRevert";
 
 /** An edit of the modified text that brings a piece of the original back. */
-export interface RevertEdit extends TextRange { insert: string }
+export interface RevertEdit extends TextRange {
+  insert: string;
+  /** It changes one table and nothing beside it. */
+  inTable?: boolean;
+}
 
 /** A whole table reaches this far beyond itself, so that text which is gone from its very ends is in it, and no line beside it. */
 const EDGE = 0.5;
@@ -13,6 +17,9 @@ const EDGE = 0.5;
 export class Reverts {
   private readonly before: LineIndex;
   private readonly after: LineIndex;
+  /** What a selection is held against is worked out once: the parts of the blocks beside tables, and the tables a selection reached. */
+  private beside: DiffBlock[] | null = null;
+  private readonly compared = new Map<TableDiff, ComparedTable | null>();
 
   /** `tables` are those of the modified text, for a page that already knows them. */
   public constructor(private readonly original: string, private readonly modified: string, private readonly diff: DocumentDiff,
@@ -24,7 +31,10 @@ export class Reverts {
   /** The lines of one changed block. */
   public block(index: number): RevertEdit[] {
     const block = this.diff.blocks[index];
-    return block ? this.differing([this.replaceLines(block.modified, this.originalLines(block.original))]) : [];
+    if (!block) return [];
+    const { original, modified } = block, text = this.originalLines(original), tables = this.diff.tables ?? [];
+    const isRows = tables.some(table => original.start >= table.original.start && original.end <= table.original.end && modified.start > table.modified.start && modified.end <= table.modified.end);
+    return this.differing([isRows ? this.replaceRows(modified, text) : this.replaceLines(modified, text)]);
   }
 
   /**
@@ -39,11 +49,9 @@ export class Reverts {
     const tablesAbove = (line: number): void => {
       for (; next < tables.length && tables[next].modified.start < line; next++) edits.push(...this.inTable(tables[next], selection));
     };
-    for (const block of blocks) {
-      for (const piece of this.besideTables(block)) {
-        tablesAbove(piece.modified.start);
-        edits.push(...this.inText(piece, selection));
-      }
+    for (const piece of this.beside ??= this.besideTables()) {
+      tablesAbove(piece.modified.start);
+      edits.push(...this.inText(piece, selection));
     }
     tablesAbove(Infinity);
     return this.differing(edits);
@@ -93,21 +101,56 @@ export class Reverts {
 
   private inTable(diff: TableDiff, selection: SelectedRanges): RevertEdit[] {
     const from = this.after.start(diff.modified.start), to = this.after.end(diff.modified.end - 1);
-    if (!selection.meets({ from, to: to + 1 })) return [];
-    const old = tableAt(this.original, this.before, diff.original), now = tableAt(this.modified, this.after, diff.modified);
-    if (!old || !now) return [];
-    const by = this.before.start(diff.original.start), moved = (range: TextRange, offset: number): TextRange => ({ from: range.from - offset, to: range.to - offset });
-    const cells = diff.cells.map(({ original, modified, inner }): CellChange => ({ original: original && moved(original, by), modified: modified && moved(modified, from),
-      inner: inner.map(change => ({ original: moved(change.original, by), modified: moved(change.modified, from) })) }));
-    return revertInTable({ ...diff, cells }, old, now, selection.from(from)).map(edit => "lines" in edit
-      ? this.replaceLines({ start: edit.lines.start + diff.modified.start, end: edit.lines.end + diff.modified.start }, edit.text)
-      : { from: edit.from + from, to: edit.to + from, insert: edit.insert });
+    if (!selection.reaches({ from, to })) return [];
+    let table = this.compared.get(diff);
+    if (table === undefined) this.compared.set(diff, table = this.comparedTable(diff));
+    if (!table) return [];
+    return revertInTable(table.diff, table.old, table.now, selection.from(from)).flatMap((edit): RevertEdit[] => {
+      if ("lines" in edit) return [this.replaceRows({ start: edit.lines.start + diff.modified.start, end: edit.lines.end + diff.modified.start }, edit.text)];
+      const range = { from: edit.from + from, to: edit.to + from };
+      // Spaces at the end of a line can differ and yet be no change here.
+      const isNoChange = this.modified.slice(range.from, range.to).trim() === edit.insert.trim() && !this.isChanged(this.after.lineAt(range.from));
+      return isNoChange ? [] : [{ ...range, insert: edit.insert, inTable: true }];
+    });
   }
 
-  /** What a block has above, between and below the tables that are compared by cell. */
-  private besideTables(block: DiffBlock): DiffBlock[] {
+  private comparedTable(diff: TableDiff): ComparedTable | null {
+    const old = tableAt(this.original, this.before, diff.original), now = tableAt(this.modified, this.after, diff.modified);
+    if (!old || !now) return null;
+    const by = this.before.start(diff.original.start), from = this.after.start(diff.modified.start);
+    const moved = (range: TextRange, offset: number): TextRange => ({ from: range.from - offset, to: range.to - offset });
+    const cells = diff.cells.map(({ original, modified, inner }): CellChange => ({ original: original && moved(original, by), modified: modified && moved(modified, from),
+      inner: inner.map(change => ({ original: moved(change.original, by), modified: moved(change.modified, from) })) }));
+    return { diff: { ...diff, cells }, old, now };
+  }
+
+  /** Whether a line of the modified text is in one of the blocks. */
+  private isChanged(line: number): boolean {
+    const { blocks } = this.diff;
+    let low = 0, high = blocks.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (blocks[middle].modified.start <= line) low = middle + 1;
+      else high = middle;
+    }
+    return low > 0 && blocks[low - 1].modified.end > line;
+  }
+
+  /** What the blocks have above, between and below the tables that are compared by cell. */
+  private besideTables(): DiffBlock[] {
+    const { blocks, tables = [] } = this.diff;
+    let next = 0;
+    return blocks.flatMap(block => {
+      while (next < tables.length && tables[next].original.end <= block.original.start && tables[next].modified.end <= block.modified.start) next++;
+      let end = next;
+      while (end < tables.length && (tables[end].original.start < block.original.end || tables[end].modified.start < block.modified.end)) end++;
+      return this.piecesOf(block, tables.slice(next, end));
+    });
+  }
+
+  private piecesOf(block: DiffBlock, near: readonly TableDiff[]): DiffBlock[] {
     const overlaps = (a: LineRange, b: LineRange): boolean => a.start < b.end && a.end > b.start;
-    const inside = (this.diff.tables ?? []).filter(table => overlaps(table.original, block.original) || overlaps(table.modified, block.modified));
+    const inside = near.filter(table => overlaps(table.original, block.original) || overlaps(table.modified, block.modified));
     if (inside.length === 0) return [block];
     const pieces: DiffBlock[] = [];
     let original = block.original.start, modified = block.modified.start;
@@ -146,10 +189,20 @@ export class Reverts {
     return { from: after.start(start), to: after.start(start), insert: text === null ? "" : `${text}\n` };
   }
 
+  /** Lines of a table below its header, with the line break above them, so that the edit stays within the table. */
+  private replaceRows({ start, end }: LineRange, text: string | null): RevertEdit {
+    const { after } = this, above = after.end(start - 1);
+    if (start === end) return { from: above, to: above, insert: text === null ? "" : `\n${text}`, inTable: true };
+    return { from: text === null ? above : after.start(start), to: after.end(end - 1), insert: text ?? "", inTable: true };
+  }
+
   private differing(edits: readonly RevertEdit[]): RevertEdit[] {
     return edits.filter(({ from, to, insert }) => this.modified.slice(from, to) !== insert);
   }
 }
+
+/** A table of both sides, and what differs in it, with offsets that count from its first character. */
+interface ComparedTable { diff: TableDiff; old: TableSource; now: TableSource }
 
 /** The table on these lines, with offsets that count from its first character. */
 function tableAt(text: string, index: LineIndex, { start, end }: LineRange): TableSource | null {
