@@ -193,9 +193,11 @@ export class ComparisonController {
       selection: EditorSelection.cursor(block.from),
       effects: EditorView.scrollIntoView(EditorSelection.range(block.from, block.to), { y: "center" }),
     });
-    this.centerRows(block);
-    // A caret does not stay in a rendered table. The table's guard moves it in a microtask.
-    queueMicrotask(() => queueMicrotask(() => { this.visited = { index, head: view.state.selection.main.head }; }));
+    // A caret does not stay in a rendered table. The table's guard moves it in a microtask, and scrolls to it.
+    queueMicrotask(() => queueMicrotask(() => {
+      this.visited = { index, head: view.state.selection.main.head };
+      if (view.state.field(field).blocks[index] === block) this.centerRows(block);
+    }));
   }
 
   /** To the editor a table is one block. The change can be anywhere in it. */

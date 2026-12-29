@@ -175,7 +175,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 :where(.mlrt-diff) .mlrt-table th.mlrt-table-cell { background: transparent; }
 .mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-cell { background-image: linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)); }
 .mlrt-table-widget tr.mlrt-diff-whole > .mlrt-table-cell,
-.mlrt-table-widget tr > .mlrt-diff-cell {
+.mlrt-table-widget tr > .mlrt-table-cell.mlrt-diff-cell {
   background-image: linear-gradient(var(--mlrt-diff-text), var(--mlrt-diff-text)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
 }
 

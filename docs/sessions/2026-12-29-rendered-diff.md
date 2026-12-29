@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
   by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
-- Next step: first look at step 2 in a window (checkpoint 13), then its host check section, the
-  documents, the review and the pull request. Step 1 is merged (4d499c9)
+- Next step: run `node scripts/edh-diff-check.mjs` with the screen unlocked, for the Undo parts; then
+  documents, review and pull request of step 2. Step 1 is merged (4d499c9)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.257, with step 1
@@ -195,4 +195,11 @@ Status: open · Updated: 2026-12-29
 - A cell shows its source where rendering would hide a change (`data-shows-source`), by the rule the
   text uses. Rows for gaps have the class `mlrt-table-gap`; code that counts rows uses `tableBodyRows`.
 - Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
+### 14. Seen in the window: rows, gaps, cells
+
+- New sections `rows:`, `wrap:` and `tall:`; `--only` takes several names with commas. `rows:` and `tables:`
+  pass; the picture shows gaps, colors and numbers level on both sides.
+- Undo does nothing in a window without focus, on any build, also through `executeCommand("undo")`.
+  With the screen locked a test window never has it. The check says so now; it is no product failure.
+- The caret's guard scrolls as well, so a changed row is centered after the guard has run.
 

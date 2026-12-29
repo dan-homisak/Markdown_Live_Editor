@@ -203,7 +203,7 @@ const tabs = () => api(`return vscode.window.tabGroups.all.flatMap(group => grou
 
 const failures = [];
 async function section(name, run) {
-  if (only && !name.includes(only)) return;
+  if (only && !only.split(",").some(part => name.includes(part))) return;
   try { await run(); console.log(`ok   ${name}`); }
   catch (error) { failures.push(name); console.log(`FAIL ${name}\n     ${String(error.message ?? error).replace(/\n/g, "\n     ")}`); await screenshot(`failure-${failures.length}`).catch(() => {}); }
 }
@@ -213,6 +213,10 @@ try {
   await until(() => api("return true;").catch(() => false), "the driver extension", 30000);
   await evaluate(workbench, "document.querySelector('.monaco-dialog-box .monaco-button')?.click()");
   await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar"); await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");`);
+
+  // VS Code runs no Undo in a window without the focus, which it cannot get while the screen is locked.
+  const focused = await until(() => api("return vscode.window.state.focused;"), "the focus", 3000).catch(() => false);
+  if (!focused) console.log("NOTE The window has no focus. Undo and the sections that use it cannot pass: unlock the screen and run them again.");
 
   const stockChanges = () => until(() => evaluate(workbench, "document.querySelectorAll('.monaco-diff-editor .line-insert, .monaco-diff-editor .line-delete').length > 0"), "stock diff colors");
   const rendered = async () => {
@@ -567,6 +571,122 @@ try {
       assert.deepEqual(signs, [["3", false], ["5", true], ["12", true], ["14", false]], "signs beside the changed rows");
     }
     await screenshot("rendered-cells");
+  });
+
+  /** Every mounted table: its rows with their place, height and colors, the gaps, and the characters marked in its cells. */
+  const tablesOnPage = page => page.run(`const highlighted = [...(win.CSS.highlights.get("mlrt-diff-cell-text") ?? [])];
+    const side = view => [...view.dom.querySelectorAll(".mlrt-table")].map(table => ({ name: table.querySelector(".mlrt-table-cell").textContent.trim(),
+      rows: [...table.querySelectorAll("tr")].map(row => { const box = row.getBoundingClientRect(), cells = [...row.querySelectorAll(".mlrt-table-cell")]; return {
+        gap: row.classList.contains("mlrt-table-gap"), key: cells[0]?.textContent.trim() ?? "", top: box.top, height: box.height,
+        color: row.classList.contains("mlrt-diff-whole") ? "whole" : row.classList.contains("mlrt-diff-line") ? "line" : "",
+        cells: cells.filter(cell => cell.classList.contains("mlrt-diff-cell")).map(cell => cell.textContent.trim()),
+        marks: highlighted.filter(range => row.contains(range.startContainer)).map(range => range.toString()) }; }) }));
+    return { original: side(old), modified: side(now), bars: doc.querySelectorAll(".mlrt-diff-cell-missing").length };`);
+  /** The same rows, and gaps opposite the others, at the same height. */
+  const assertLevel = ({ original: olds, modified: nows }) => {
+    assert.equal(olds.length, nows.length, "the same tables on both sides");
+    olds.forEach(({ rows }, index) => {
+      const others = nows[index].rows, bottom = list => list.at(-1).top + list.at(-1).height;
+      near(rows[0].top, others[0].top, `top of table ${index}`);
+      near(bottom(rows), bottom(others), `bottom of table ${index}`);
+      for (const row of rows.filter(({ gap, key }) => !gap && key)) {
+        const other = others.find(({ key }) => key === row.key);
+        if (!other || row.color === "whole") continue;
+        near(row.top, other.top, `row ${row.key}`);
+        near(row.height, other.height, `height of row ${row.key}`);
+      }
+    });
+  };
+  const summary = tables => tables.map(({ rows }) => rows.map(({ gap, key, color, cells, marks }) => gap ? "gap" : [key, color, cells.join(), marks.join()].join("/").replace(/\/+$/, "")));
+
+  await section("rows: tables show their changes by row, column, cell and character", async () => {
+    await closeAll();
+    const page = await shown();
+    await page.run("doc.activeElement.blur(); now.dispatch({ effects: now.constructor.scrollIntoView(now.state.doc.toString().indexOf('## DF-T3'), { y: 'center' }) }); return true;");
+    await sleep(400);
+    const seen = await tablesOnPage(page);
+    assertLevel(seen);
+    const last = list => list.slice(-4);
+    assert.deepEqual(last(summary(seen.original)), [
+      ["Name", "Alpha", "Beta", "gap", "Gamma", "Delta/whole"],
+      ["Name/line", "North/line", "South/line"],
+      ["Name", "East/line", "West/line"],
+      ["Key", "one", "two/line/second value", "gap"]]);
+    assert.deepEqual(last(summary(seen.modified)), [
+      ["Name", "Alpha", "Beta", "Between/whole", "Gamma", "gap"],
+      ["Name/line/Unit", "North/line/kg", "South/line/kg"],
+      ["Name", "East/line", "West/line"],
+      ["Key", "one", "two/line/second, edited value/, edited", "three/whole"]]);
+    assert.equal(seen.bars, 1, "a bar where only the other side has characters");
+    await screenshot("rendered-table-rows");
+  });
+
+  const long = "a cell with so many words that they take several rows in a pane as narrow as this one is, however wide the window may be on a desktop, because it goes on and on";
+  const wrapping = version => ["# Title", "", "| Key | Text |", "| --- | --- |", `| wraps | ${version === "old" ? "short" : long} |`, `| link | see [the guide](${version}.md) for more |`, `| bold | a ${version === "old" ? "plain" : "**plain**"} word |`,
+    "| break | one<br>two |", "| last | same |", "", "Below the table.", "", "| Same | Table |", "| --- | --- |", `| both | ${long} |`, "", "The end.", ""].join("\n");
+  await section("wrap: rows stay level when cells wrap and while they are edited", async () => {
+    await closeAll();
+    await writeFile(small.original, wrapping("old")); await writeFile(small.modified, wrapping("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(small.original)}, ${uri(small.modified)}, "wrap", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    await page.run("doc.activeElement.blur(); return true;");
+    await sleep(300);
+    const level = async what => {
+      const seen = await tablesOnPage(page);
+      assertLevel(seen);
+      const below = await page.run(`const top = view => view.coordsAtPos(view.state.doc.toString().indexOf("Below the")).top; return [top(old), top(now)];`);
+      near(below[0], below[1], `the text below, ${what}`);
+      assert.equal(await page.run("return old.dom.querySelectorAll('.mlrt-diff-filler').length + now.dom.querySelectorAll('.mlrt-diff-filler').length;"), 0, `no room outside the table, ${what}`);
+      return seen;
+    };
+    const seen = await level("at first");
+    const find = (list, key) => list[0].rows.find(row => row.key === key);
+    assert.ok(find(seen.original, "wraps").height > 50, "the short cell's row is as high as the long one's");
+    assert.deepEqual(find(seen.modified, "link").cells, ["see [the guide](new.md) for more"], "a changed target shows its source");
+    assert.deepEqual(find(seen.original, "link").marks, ["old"]);
+    assert.deepEqual(find(seen.modified, "bold").cells, ["a **plain** word"], "so does new bold text");
+    await screenshot("rendered-table-wrap");
+    await page.run(`${cell("now", "same")}.focus(); win.getSelection().selectAllChildren(doc.activeElement); win.getSelection().collapseToEnd(); return true;`);
+    await type(` ${long}`);
+    await until(async () => (await documentText(small.modified)).includes(`| last | same ${long} |`), "the edit in the cell");
+    await sleep(400);
+    const edited = await level("after typing");
+    assert.ok(find(edited.original, "last").height > 50, "the other side made room");
+    const undo = { key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 };
+    // A long text is typed in several Undo steps.
+    for (let step = 0; step < 60 && (await documentText(small.modified)) !== wrapping("new"); step++) {
+      await workbench.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...undo }); await workbench.send("Input.dispatchKeyEvent", { type: "keyUp", ...undo });
+      await sleep(40);
+    }
+    assert.equal(await documentText(small.modified), wrapping("new"), "Undo");
+    await sleep(400);
+    const undone = await level("after Undo");
+    assert.ok(find(undone.original, "last").height < 50, "and gave it back");
+  });
+
+  await section("tall: next and previous go to rows of a table higher than the window", async () => {
+    const rows = version => ["# Title", "", "| Key | Value |", "| --- | --- |", ...Array.from({ length: 160 }, (_, row) => `| row ${row} | ${row % 50 === 30 && version === "new" ? "edited" : `value ${row}`} |`), "", "End.", ""].join("\n");
+    await closeAll();
+    await writeFile(small.original, rows("old")); await writeFile(small.modified, rows("new").replace("| row 95 | value 95 |\n", ""));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(small.original)}, ${uri(small.modified)}, "tall", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    const place = () => page.run(`const pane = now.scrollDOM.getBoundingClientRect(); return [...now.dom.querySelectorAll("tr.mlrt-diff-line, tr.mlrt-table-gap")].filter(row => { const box = row.getBoundingClientRect(); return box.bottom > pane.top + pane.height / 4 && box.top < pane.bottom - pane.height / 4; }).map(row => row.querySelector(".mlrt-table-cell")?.textContent.trim() ?? "gap");`);
+    await until(async () => (await place()).length > 0, "the first change");
+    const visited = [await place()];
+    for (const command of ["nextChange", "nextChange", "nextChange", "nextChange", "previousChange"]) {
+      await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.${command}");`);
+      await sleep(250);
+      visited.push(await place());
+    }
+    assert.deepEqual(visited, [["row 30"], ["row 80"], ["gap"], ["row 130"], ["row 30"], ["row 130"]]);
+    assertLevel(await tablesOnPage(page));
+    const marks = await page.run(`const ruler = doc.querySelector(".mlrt-diff-overview").getBoundingClientRect(); return [...doc.querySelectorAll(".mlrt-diff-marks-modified > div")].map(mark => (mark.getBoundingClientRect().top - ruler.top) / ruler.height);`);
+    assert.equal(marks.length, 3, "a mark for every edited row");
+    [30, 80, 130].forEach((row, index) => near(marks[index], (row + 4) / 168, `mark of row ${row}`, 0.03));
   });
 
   await section("settings: a changed setting keeps the colors of the original's code", async () => {
