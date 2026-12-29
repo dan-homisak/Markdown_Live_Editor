@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-11-16. A map for finding code and for knowing which side owns what. When it
+Updated: 2026-12-02. A map for finding code and for knowing which side owns what. When it
 disagrees with the code, the code is right and this file needs fixing. Behavior is described in
 the [README](../README.md) and the [design spec](DESIGN_SPEC.md).
 
@@ -42,7 +42,7 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | Path | Role |
 | --- | --- |
 | `src/extension.ts` | The host side: activation, commands, the editor provider, the edit queue, link opening, settings, and the HTML shell with its Content Security Policy |
-| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`) |
+| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), and whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`) |
 | `src/webview/liveEditor.ts` | Webview entry: creates the editor, talks to the host, tracks pending edits and acknowledgements |
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
@@ -50,7 +50,7 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, and what cell highlights share (`src/editor/cellHighlight.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
 | `src/editor/multiCursor.ts` | Multiple cursors: turning them on, the keys that act while several exist, the occurrence commands, mouse cursors and column selection |
-| `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), and how several selections are copied and pasted (`src/shared/multiCursorModel.ts`) |
+| `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), and how several selections are copied and pasted (`src/shared/multiCursorModel.ts`) |
 | `src/highlighting/` | Host-side grammar and theme collection for code blocks |
 | `src/test/` | Node tests, one file per area, run with plain `node` after compilation |
 | `media/` | Stylesheets and the bundled webview script. `media/liveEditor.js` is generated and tracked |
@@ -65,7 +65,8 @@ string on both sides before changing it.
 | Host to webview | Purpose |
 | --- | --- |
 | `setDocument` | Authoritative text with a revision number, editor options, and a `source` of `host`, `webviewAck` or `webviewReject` (with the change it answers). A `host` snapshot answers `ready` and follows a content change that did not come from a webview edit; a save that leaves the text as it is sends none |
-| `setEditorOptions` | Settings, read-only state and metrics changed |
+| `setEditorOptions` | Settings or read-only state changed |
+| `editorMetrics` | Line height, letter spacing, padding, caret width, ligatures or font variations changed: the CSS variables to set |
 | `captureViewState` | Ask for scroll and caret state before the editor is swapped |
 | `historyCommand` | Undo or redo from the title-bar buttons |
 | `markdownTaskCommand`, `markdownLinkCommand` | Command Palette actions aimed at the caret |
@@ -73,6 +74,7 @@ string on both sides before changing it.
 | `markdownLinkResult` | Outcome of a link request |
 | `revealSourcePosition` | Put the caret at a line and column and bring it to the top: a link into this document was followed, here or in another editor |
 | `wikiLinkStatus`, `wikiLinksChanged` | Which of the asked wikilink targets exist; and that files were created or deleted, so earlier answers are stale |
+| `suggestions` | Notes or tags for a `requestSuggestions`, at most fifty, each with the text to write |
 | `codeHighlightingConfiguration`, `codeHighlighting`, `refreshCodeHighlighting` | Grammar and theme data, tokens, and invalidation |
 
 | Webview to host | Purpose |
@@ -83,6 +85,7 @@ string on both sides before changing it.
 | `viewState` | Reply to `captureViewState`, sent after pending edits are flushed |
 | `openMarkdownLink` | Request to open a link; the host derives the target from source again |
 | `resolveWikiLinks` | Ask which wikilink targets in view name an existing file. It changes nothing and does not wait behind edits |
+| `requestSuggestions` | Ask for notes matching what is typed after `[[`, or for tags matching a tag being typed, with the tags the note already lists. It carries no file name, changes nothing and does not wait behind edits |
 | `requestCodeHighlightingConfiguration`, `requestCodeHighlighting` | Ask for grammar data or tokens |
 | `openClipboardSettings`, `debug` | Open the settings page; diagnostics for the output channel |
 
@@ -244,6 +247,19 @@ to 2,000, by a small class that needs no editor (`WikiLinkAnswers` in
 `src/shared/wikiLinkStatus.ts`). When the host reports that a folder's names changed, which it does only to the editors
 that asked about that folder, the answers are asked for again and the old ones stay painted
 until they are replaced. It adds a mark, which changes no layout.
+
+Suggestions are one CodeMirror completion with three sources
+(`src/editor/markdown/markdownSuggestions.ts`): property names, tags and notes. The same file
+holds the input handler that adds `]]`, the Backspace and `]` handling, and the keys held while
+an answer is on its way. Notes and tags come from a provider the webview supplies, which posts
+`requestSuggestions` and resolves on the matching `suggestions` or after five seconds; without a
+provider (a document in no folder, rendering off) only property names are offered. The host
+answers from the listing and from `WorkspaceNoteMetadata`, which reads the folder's notes when
+suggestions are first asked for there, eight at a time, from the open editor's text where there
+is one, reads a note again after its watcher reports a save, and is dropped with the listing's
+users. For a tag request the note being edited counts by its current text instead, without its
+properties. A chosen entry is written by one ordinary transaction, so it reaches the host as an edit
+claim like any typing.
 
 ## Paste
 

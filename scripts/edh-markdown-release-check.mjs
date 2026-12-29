@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
 
+// The stock editor's default for a 14 px font, rounded to whole pixels as it does.
+const stockLineHeight = Math.round(14 * (process.platform === "darwin" ? 1.5 : 1.35));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const qa = path.join(repo, "qa");
 const codeOnly = process.argv.includes("--code-only");
@@ -292,7 +294,7 @@ try {
     assert.notEqual(samples.deployment.color, samples.settings.color);
     assert.match(samples.span.classes, /role-tag/); assert.match(samples["title="].classes, /role-variable/);
     assert.equal(samples.prose.fontWeight, "700"); assert.match(samples["source comment"].classes, /role-comment/);
-    for (const value of Object.values(samples)) { assert.equal(value.fontSize, "14px"); assert.equal(value.lineHeight, "18.9px"); }
+    for (const value of Object.values(samples)) { assert.equal(value.fontSize, "14px"); assert.equal(value.lineHeight, `${stockLineHeight}px`); }
     assert.match(samples["  exact  "].line, /  exact  /); assert.match(samples.Important.line, /^## Important/);
     assert.equal(await liveEval("return view.state.doc.toString();"),text);
     return samples;

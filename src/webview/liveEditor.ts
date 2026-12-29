@@ -18,7 +18,7 @@ import {
   lineWrappingCompartment,
 } from "../editor/liveEditorExtensions";
 import { openFind } from "../editor/find/find";
-import { FIND_WIDGET_CLASS } from "../editor/find/findWidget";
+import { isFindWidgetEvent } from "../editor/find/findWidget";
 import { createOccurrenceHighlight, occurrenceHighlightCompartment } from "../editor/occurrenceHighlight";
 import { roundedSelectionCompartment, roundedSelectionFacet, selectionWhitespaceCompartment, selectionWhitespaceFacet } from "../editor/documentSelectionDecorations";
 import {
@@ -41,12 +41,14 @@ import {
 import {
   applyWikiLinkStatus, createWikiLinkStatusExtension, invalidateWikiLinkStatus,
 } from "../editor/markdown/markdownWikiLinkStatus";
+import { markdownSuggestionProvider } from "../editor/markdown/markdownSuggestions";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
 import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighlighting";
 import { InitialCodeHighlighting } from "../shared/codeHighlighting";
 import { MarkdownOpenLinkRequest } from "../shared/markdownLinkValidation";
 import { isRevealSourcePositionMessage, isWikiLinkStatusResult, WikiLinkStatusRequest } from "../shared/wikiLinkStatus";
+import { isSuggestionResult, Suggestion, SuggestionKind, SuggestionRequest } from "../shared/noteSuggestions";
 import {
   tableNavigationModifierCompartment,
   tableNavigationModifierFacet,
@@ -67,6 +69,8 @@ import {
 import { TABLE_CELL_COMMIT_EVENT, TABLE_INTEGRITY_EVENT } from "../editor/table/tableSourceWrite";
 import { allowTableSourceChange } from "../shared/tableSourceProtection";
 import { normalizeDocumentText } from "../shared/documentChangeMapping";
+import { textFingerprint } from "../shared/historyAvailability";
+import { hostDocumentUpdate } from "../editor/readOnlyDocument";
 import {
   ClipboardCopyMode,
   ClipboardPasteMode,
@@ -156,7 +160,8 @@ interface DebugEvent {
 type TableCellCommitDetail = TableCellCommitRestore;
 
 interface PendingHostUndoFocus {
-  beforeText: string;
+  /** `textFingerprint` of the document this undo step returns to; not the text itself. */
+  before: string;
   restore: HostUndoRestoreTarget;
 }
 
@@ -201,6 +206,7 @@ interface EditorOptions {
     showHeadingMarkers: boolean;
     screenReaderOptimized: boolean;
     readOnly: boolean;
+    refusesEdits?: boolean;
   };
 }
 
@@ -222,6 +228,11 @@ let nextMarkdownLinkRequestId = 1;
 let nextWikiLinkStatusRequestId = 1;
 // Answers to requests older than this describe the folder before its files changed.
 let firstCurrentWikiLinkStatusRequestId = 1;
+let nextSuggestionRequestId = 1;
+/** Requests for suggestions that the host has yet to answer, by request ID. */
+const pendingSuggestions = new Map<number, (items: readonly Suggestion[] | null) => void>();
+/** Longer than the host waits for a listing and for the notes to be read. */
+const SUGGESTION_TIMEOUT_MS = 5000;
 let hostDocumentApplyToken = 0;
 // Raised to drop the table cell focus requests that are waiting for a render.
 let tableCellFocusGeneration = 0;
@@ -260,7 +271,12 @@ window.__MLRT_TEST_SET_HOST_ISOLATION__ = (isolated: boolean): void => {
 async function initializeEditor(app: HTMLElement): Promise<void> {
 try {
   performance.mark("mlrt:initialize");
-  await codeHighlighting.initialize(window.__MLRT_CODE_HIGHLIGHTING__ ?? undefined);
+  try {
+    await codeHighlighting.initialize(window.__MLRT_CODE_HIGHLIGHTING__ ?? undefined);
+  } catch (error) {
+    // Colors are not worth the editor: it opens with its own highlighter.
+    recordDebug("code-highlighting-unavailable", { error: String(error) });
+  }
   performance.mark("mlrt:highlighting-ready");
   // The find widget lives beside the editor's root, not inside it: the
   // pointer and clipboard handlers bound to that root never see it.
@@ -401,6 +417,7 @@ try {
   installCursorDebugListeners(app);
   installViewStateBridge();
   installVisibilityRecovery();
+  installKeyboardFocus();
   // VS Code injects and maintains this documented accessibility signal on
   // the webview body, including changes while the retained view is hidden.
   const accessibilityObserver = new MutationObserver(() => {
@@ -521,6 +538,46 @@ function installVisibilityRecovery(): void {
   });
 }
 
+/**
+ * VS Code gives the keyboard to the page when it opens or returns to this
+ * editor; nothing in the page has it then. Hand it to the text, so that typing
+ * and the editing keys work without a click. An editor shown without focus,
+ * a preview for example, is not given it and does not take it.
+ */
+function installKeyboardFocus(): void {
+  let pressed = false, waiting = false;
+  const focusText = (): void => {
+    // The press that brought the focus may be on a table handle. Focus reveals
+    // syntax at the caret, which could move the handle before the release.
+    waiting = pressed;
+    if (pressed) return;
+    const active = document.activeElement;
+    if (document.hasFocus() && (!active || active === document.body)) view.focus();
+  };
+  const release = (): void => {
+    pressed = false;
+    if (waiting) window.setTimeout(focusText, 0);
+  };
+  window.addEventListener("pointerdown", () => { pressed = true; }, true);
+  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointercancel", release, true);
+  window.addEventListener("blur", () => { pressed = false; waiting = false; });
+  window.addEventListener("focus", () => window.setTimeout(focusText, 0));
+  focusText();
+}
+
+/** Line height, spacing, padding and ligatures follow the settings while the editor is open. */
+function applyEditorMetrics(metrics: Record<string, string>): void {
+  for (const [name, value] of Object.entries(metrics)) document.documentElement.style.setProperty(name, value);
+  view.requestMeasure();
+}
+
+function isEditorMetricsMessage(value: unknown): value is { type: "editorMetrics"; metrics: Record<string, string> } {
+  if (!value || typeof value !== "object" || !("type" in value) || value.type !== "editorMetrics" ||
+      !("metrics" in value) || !value.metrics || typeof value.metrics !== "object") return false;
+  return Object.entries(value.metrics).every(([name, metric]) => /^--mlrt-(?:editor|live)-[a-z-]+$/u.test(name) && typeof metric === "string");
+}
+
 function installViewStateBridge(): void {
   let scheduled = false;
   const publish = (): void => {
@@ -597,6 +654,10 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     if (message.requestId >= firstCurrentWikiLinkStatusRequestId) applyWikiLinkStatus(view, message.targets, message.statuses);
     return;
   }
+  if (isSuggestionResult(message)) {
+    pendingSuggestions.get(message.requestId)?.(message.items);
+    return;
+  }
   if (message && typeof message === "object" && "type" in message && message.type === "wikiLinksChanged") {
     // Answers still on their way describe the files as they were.
     firstCurrentWikiLinkStatusRequestId = nextWikiLinkStatusRequestId;
@@ -605,6 +666,10 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
   }
   if (isRevealSourcePositionMessage(message)) {
     revealSourcePosition(message.position);
+    return;
+  }
+  if (isEditorMetricsMessage(message)) {
+    applyEditorMetrics(message.metrics);
     return;
   }
   if (isHostSetEditorOptionsMessage(message)) {
@@ -731,7 +796,10 @@ function setEditorDocument(
             1,
           )
         : undefined,
+    // As in the stock editor, an undone or redone change is brought into view.
+    scrollIntoView: returnFocusToEditor,
     annotations: [
+      hostDocumentUpdate.of(true),
       allowTableSourceChange.of(true),
       // Host-applied changes (external edits and the host-owned table cell
       // undo path) must not enter the source editor's CodeMirror history, or
@@ -886,10 +954,6 @@ function dispatchUndoRedo(command: EditorCommandMessage["command"]): void {
   postEditorCommand(command);
 }
 
-function isFindWidgetEvent(event: Event): boolean {
-  return event.target instanceof Element && event.target.closest(`.${FIND_WIDGET_CLASS}`) !== null;
-}
-
 function getUndoRedoCommand(
   event: KeyboardEvent,
 ): EditorCommandMessage["command"] | null {
@@ -917,7 +981,7 @@ function pushTableCellCommitUndoFocus(
   let currentText = beforeText;
   for (const step of commitSequence.steps) {
     pushPendingHostUndoFocus({
-      beforeText: currentText,
+      before: textFingerprint(currentText),
       restore: {
         kind: "tableCell",
         detail: step.restore,
@@ -952,17 +1016,34 @@ function postEditorCommand(command: EditorCommandMessage["command"]): void {
   } satisfies EditorCommandMessage);
 }
 
-/** Opening links, and dimming the wikilinks whose note does not exist. */
+/** Opening links, dimming the wikilinks whose note does not exist, and suggesting notes and tags. */
 function markdownLinkExtensions(): Extension {
   const enabled = editorOptions.markdownRendering.enabled;
+  // An unsaved document is in no folder, so nothing can be asked about it.
+  const inFolder = enabled && editorOptions.markdownLinks.documentUri !== null;
   return [
     createMarkdownLinkExtensions({ ...editorOptions.markdownLinks, enabled }, postMarkdownLinkIntent),
-    // An unsaved document is in no folder, so nothing can be asked about it.
-    createWikiLinkStatusExtension({
-      enabled: enabled && editorOptions.markdownLinks.documentUri !== null,
-      request: requestWikiLinkStatus,
-    }),
+    createWikiLinkStatusExtension({ enabled: inFolder, request: requestWikiLinkStatus }),
+    markdownSuggestionProvider(inFolder ? requestSuggestions : null),
   ];
+}
+
+/** Asks the host for notes or tags; null when it has not answered in time. */
+function requestSuggestions(kind: SuggestionKind, query: string, exclude: readonly string[]): Promise<readonly Suggestion[] | null> {
+  const requestId = nextSuggestionRequestId++;
+  return new Promise(resolve => {
+    const timer = window.setTimeout(() => settle(null), SUGGESTION_TIMEOUT_MS);
+    function settle(items: readonly Suggestion[] | null): void {
+      window.clearTimeout(timer);
+      pendingSuggestions.delete(requestId);
+      resolve(items);
+    }
+    pendingSuggestions.set(requestId, settle);
+    vscode.postMessage({
+      type: "requestSuggestions", sessionToken: editorOptions.clipboardDocumentToken,
+      requestId, kind, query, exclude: [...exclude],
+    } satisfies SuggestionRequest);
+  });
 }
 
 function requestWikiLinkStatus(targets: readonly string[]): void {
@@ -1205,10 +1286,11 @@ function popPendingHostUndoFocus(text: string): PendingHostUndoFocus | null {
     column: Number(cell.dataset.column), from: Number(cell.dataset.sourceFrom), to: Number(cell.dataset.sourceTo),
     restoreCaretOffset: getCellCaretOffset(cell),
   } } : { kind: "editor", anchor: view.state.selection.main.head };
-  const inverse = { beforeText: view.state.doc.toString(), restore };
+  const wanted = textFingerprint(text);
+  const inverse = { before: textFingerprint(view.state.doc.toString()), restore };
   for (let index = pendingHostUndoFocusStack.length - 1; index >= 0; index--) {
     const pendingFocus = pendingHostUndoFocusStack[index];
-    if (pendingFocus.beforeText === text) {
+    if (pendingFocus.before === wanted) {
       pendingHostUndoFocusStack.splice(index);
       pendingHostRedoFocusStack.push(inverse);
       return pendingFocus;
@@ -1216,7 +1298,7 @@ function popPendingHostUndoFocus(text: string): PendingHostUndoFocus | null {
   }
   for (let index = pendingHostRedoFocusStack.length - 1; index >= 0; index--) {
     const pendingFocus = pendingHostRedoFocusStack[index];
-    if (pendingFocus.beforeText === text) {
+    if (pendingFocus.before === wanted) {
       pendingHostRedoFocusStack.splice(index);
       pendingHostUndoFocusStack.push(inverse);
       return pendingFocus;
@@ -1401,6 +1483,7 @@ function normalizeEditorOptions(
         typeof markdownRendering.readOnly === "boolean"
           ? markdownRendering.readOnly
           : fallback.markdownRendering.readOnly,
+      refusesEdits: markdownRendering.refusesEdits === true,
     },
   };
 }
@@ -1477,7 +1560,8 @@ function updateEditorOptions(value: unknown): void {
     markdownOptions.showHeadingMarkers !== appliedMarkdownRenderingOptions.showHeadingMarkers ||
     markdownOptions.screenReaderOptimized !==
       appliedMarkdownRenderingOptions.screenReaderOptimized ||
-    markdownOptions.readOnly !== appliedMarkdownRenderingOptions.readOnly
+    markdownOptions.readOnly !== appliedMarkdownRenderingOptions.readOnly ||
+    Boolean(markdownOptions.refusesEdits) !== Boolean(appliedMarkdownRenderingOptions.refusesEdits)
   ) {
     appliedMarkdownRenderingOptions = markdownOptions;
     effects.push(
@@ -1523,6 +1607,9 @@ function installEditorCompositionBatching(editorView: EditorView): void {
     !findCell(event.target) &&
     editorView.contentDOM.contains(event.target);
 
+  editorView.dom.addEventListener("beforeinput", () => {
+    if (editorView.state.readOnly) announceEditorStatus(document, "This document is read-only.");
+  }, true);
   editorView.contentDOM.addEventListener(
     "compositionstart",
     (event) => {
@@ -1599,7 +1686,7 @@ function publishEditorDocumentUpdate(update: ViewUpdate): void {
   } else {
     const structuralFocus = update.transactions.map(transaction => transaction.annotation(tableStructureUndoFocusAnnotation)).find(Boolean);
     pushPendingHostUndoFocus({
-      beforeText: update.startState.doc.toString(),
+      before: textFingerprint(update.startState.doc.toString()),
       restore: structuralFocus || lastTableCellCommit
         ? { kind: "tableCell", detail: (structuralFocus ?? lastTableCellCommit)! }
         : {
@@ -1675,7 +1762,7 @@ function flushEditorComposition(): void {
     return;
   }
   pushPendingHostUndoFocus({
-    beforeText: composition.beforeText,
+    before: textFingerprint(composition.beforeText),
     restore: {
       kind: "editor",
       anchor: composition.beforeAnchor,
@@ -1788,7 +1875,7 @@ function reconcileEditorCompositionWithHostDocument(
     cancelEditorCompositionFlush();
     pendingEditorComposition = null;
     pushPendingHostUndoFocus({
-      beforeText: composition.beforeText,
+      before: textFingerprint(composition.beforeText),
       restore: {
         kind: "editor",
         anchor: composition.beforeAnchor,
@@ -1945,11 +2032,16 @@ function installCursorDebugListeners(root: HTMLElement): void {
   });
 }
 
-function focusTableCellAfterRender(detail: TableCellCommitDetail): void {
+function focusTableCellAfterRender(detail: TableCellCommitDetail, mayScroll = true): void {
   const generation = tableCellFocusGeneration;
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       if (generation !== tableCellFocusGeneration) {
+        return;
+      }
+      // The find box, or text being composed, took the keyboard meanwhile.
+      const active = document.activeElement;
+      if (editorCompositionActive || view.composing || (active && active !== document.body && !view.dom.contains(active))) {
         return;
       }
       // Only the same table's cell is a valid target. Falling back to "any
@@ -1963,10 +2055,17 @@ function focusTableCellAfterRender(detail: TableCellCommitDetail): void {
       ].join("");
       const cell = document.querySelector<HTMLElement>(selector);
       if (!cell) {
+        // Far from the viewport the table is not drawn. Bring it in and look
+        // once more; the caret returns to the cell that was undone.
+        if (mayScroll && detail.from <= view.state.doc.length) {
+          view.dispatch({ effects: EditorView.scrollIntoView(detail.from, { y: "center" }) });
+          focusTableCellAfterRender(detail, false);
+        }
         return;
       }
 
       cell.focus({ preventScroll: true });
+      cell.scrollIntoView({ block: "nearest", inline: "nearest" });
       setCellCaretOffset(cell, detail.restoreCaretOffset);
     });
   });
@@ -2148,7 +2247,8 @@ function isMarkdownRenderingOptions(
     typeof record.enabled === "boolean" &&
     (record.showHeadingMarkers === undefined || typeof record.showHeadingMarkers === "boolean") &&
     typeof record.screenReaderOptimized === "boolean" &&
-    typeof record.readOnly === "boolean"
+    typeof record.readOnly === "boolean" &&
+    (record.refusesEdits === undefined || typeof record.refusesEdits === "boolean")
   );
 }
 

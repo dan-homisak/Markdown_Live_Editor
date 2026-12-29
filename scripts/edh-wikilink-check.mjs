@@ -34,6 +34,7 @@ const home = [
   "Standard: [standard link](notes/Deep%20Note.md).", "",
   "Duplicate: [[Beta]].", "",
   "Text file: [data file](data.txt).", "",
+  "Draft: [[Draft]].", "",
   filler("Home", 60), "",
   "## Far heading", "", "After the far heading.", "", filler("Tail", 40), "",
 ].join("\n");
@@ -41,15 +42,19 @@ const plan = [
   "# Plan", "", "Root wins: [[Alpha]].", "", filler("Plan", 60), "",
   "## Milestones", "", "Milestone text.", "", filler("More", 40), "",
 ].join("\n");
+const draft = ["---", "title: Draft", "---", "# Draft", "", "Write here:"].join("\n");
 const files = {
   "Home.md": home,
   "Alpha.md": "# Alpha at the root\n",
   "projects/Alpha.md": "# Alpha in projects\n",
   "projects/Plan.md": plan,
-  "projects/Beta.md": "# Beta in projects\n",
+  "projects/Beta.md": "# Beta in projects\n\nTagged #project #reading\n",
   "archive/Beta.md": "# Beta in archive\n",
   "notes/Deep Note.md": "# Deep note\n",
   "data.txt": "plain data\n",
+  // Suggestions are typed into the draft, which is never saved.
+  "Draft.md": draft,
+  "Tagged.md": "---\naliases: [Roadmap]\ntags: [project, reading]\n---\nInline #work/draft\n",
 };
 const settings = { ...edhSettings,
   "workbench.startupEditor": "none", "window.restoreWindows": "none", "security.workspace.trust.enabled": false,
@@ -189,6 +194,37 @@ async function follow(source, needle) {
 /** The text of the line under the caret and of the line at the top of the view. */
 const where = () => liveEval(`const top=view.scrollDOM.getBoundingClientRect().top;const block=view.lineBlockAtHeight(Math.max(0,top-view.documentTop)+2);return {caret:view.state.doc.lineAt(view.state.selection.main.head).text,top:view.state.doc.lineAt(block.from).text,scrollTop:Math.round(view.scrollDOM.scrollTop)};`);
 const dimmed = () => liveEval("return Array.from(root.querySelectorAll('.mlrt-markdown-link-unresolved')).map(element=>element.textContent).join('|');");
+/** A key pressed in the live editor itself. */
+async function liveKey(key, code, vk) {
+  await live.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode: vk });
+  await live.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
+  await sleep(120);
+}
+/** Text typed into the live editor, one piece at a time. */
+async function typeText(...pieces) {
+  for (const text of pieces) { await live.send("Input.insertText", { text }); await sleep(120); }
+}
+/** The document with `‸` at the caret. */
+const marked = () => liveEval("const text=view.state.doc.toString(),head=view.state.selection.main.head;return text.slice(0,head)+'‸'+text.slice(head);");
+/** The open suggestion list: its style, its rows and which row is chosen. */
+const suggestions = () => liveEval(`const tip=root.querySelector('.cm-tooltip-autocomplete');if(!tip)return null;
+  const rows=Array.from(tip.querySelectorAll('li'));
+  return {widget:tip.classList.contains('mlrt-suggest-widget')?'suggest':tip.classList.contains('mlrt-property-suggestions')?'properties':'other',
+    disabled:tip.classList.contains('cm-tooltip-autocomplete-disabled'),
+    labels:rows.map(row=>row.querySelector('.cm-completionLabel')?.textContent??''),
+    details:rows.map(row=>row.querySelector('.cm-completionDetail')?.textContent??''),
+    matched:rows.map(row=>Array.from(row.querySelectorAll('.cm-completionMatchedText')).map(each=>each.textContent).join('')),
+    selected:rows.findIndex(row=>row.hasAttribute('aria-selected'))};`);
+/** Waits for a list whose state passes `test`. */
+const listShowing = (test, label) => waitFor(async () => { const list = await suggestions(); return list && !list.disabled && test(list) ? list : null; }, label);
+/** The draft, freshly opened from Home, with the caret at its end. */
+async function openDraft() {
+  await goHome();
+  await follow(home, "[[Draft]]");
+  await liveShowing("---\ntitle: Draft", "Draft.md");
+  await liveEval("view.dispatch({selection:{anchor:view.state.doc.length},scrollIntoView:true});view.focus();return true;");
+  await sleep(250);
+}
 // `--case=<part of a name>[,<another>]` runs the sections whose name contains one of the parts.
 const caseFilter = process.argv.find(argument => argument.startsWith("--case="))?.slice(7).split(",");
 async function check(name, action) {
@@ -354,6 +390,179 @@ try {
     assert.equal(existsSync(path.join(vault, "Ghost.md")), false, "the note was not created");
     await key("Escape", "Escape", 27);
     return { message };
+  });
+
+  // Measured from the stock suggest widget in this window, and compared with the live editor's below.
+  let stockSuggest = null;
+  await check("the stock suggest widget, measured for comparison", async () => {
+    await goHome();
+    await click(home.indexOf("data file") + 2);
+    await waitFor(async () => (await activeTab()).includes("data.txt"), "the text file's tab");
+    await sleep(400);
+    // Click at the end of the first line: the stock editor takes focus as a user gives it.
+    const end = await workbench("(()=>{const line=document.querySelector('.editor-instance .view-lines .view-line');if(!line)return null;const box=line.querySelector('span').getBoundingClientRect();return {x:box.right+30,y:box.top+box.height/2};})()");
+    assert(end, "the stock editor's first line");
+    await wb.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...end });
+    await wb.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...end });
+    await sleep(250);
+    await key("End", "End", 35, 0);
+    await wb.send("Input.insertText", { text: " pl" }); await sleep(200);
+    await key(" ", "Space", 32, 2);
+    stockSuggest = await waitFor(() => workbench(`(()=>{const widget=document.querySelector('.editor-instance .suggest-widget.visible');const row=widget?.querySelector('.monaco-list-row.focused');if(!row)return null;
+      const style=element=>getComputedStyle(element);const label=row.querySelector('.label-name')??row.querySelector('.monaco-icon-label');const icon=row.querySelector('.suggest-icon');
+      // Monaco writes spaces as no-break spaces. The typed word is the last text of the first line.
+      const line=document.querySelector('.editor-instance .view-lines .view-line');const walker=line&&document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
+      let node=null;for(let each=walker?.nextNode();each;each=walker.nextNode())if(each.textContent.replace(/\s+$/u,''))node=each;
+      let word=null;if(node){const text=node.textContent.replace(/\s+$/u,''),range=document.createRange();range.setStart(node,text.length-2);range.setEnd(node,text.length-1);word=range.getBoundingClientRect().left;}
+      const cursor=document.querySelector('.editor-instance .cursors-layer .cursor')?.getBoundingClientRect().left??null;
+      const box=widget.getBoundingClientRect(),rowBox=row.getBoundingClientRect(),labelBox=label.getBoundingClientRect();
+      return {background:style(widget).backgroundColor,border:style(widget).borderTopColor,radius:style(widget).borderTopLeftRadius,
+        selected:style(row).backgroundColor,outline:style(row).outlineStyle+' '+style(row).outlineColor,rowHeight:rowBox.height,
+        font:style(label).fontFamily,fontSize:style(label).fontSize,iconWidth:icon?.getBoundingClientRect().width??null,
+        labelFromWidget:Math.round((labelBox.left-box.left)*10)/10,labelFromWord:word===null?null:Math.round((labelBox.left-word)*10)/10,
+        widgetFromCaret:cursor===null?null:Math.round((box.left-cursor)*10)/10,widgetFromWord:word===null?null:Math.round((box.left-word)*10)/10,
+        rowRadius:style(row).borderTopLeftRadius,rowInset:Math.round((rowBox.left-box.left)*10)/10,rowWidthGap:Math.round((box.width-rowBox.width)*10)/10,
+        padding:style(widget).paddingTop+' '+style(widget.querySelector('.monaco-list')??widget).paddingTop,width:box.width};})()`), "the stock suggest widget");
+    await screenshot("suggest-stock");
+    await key("Escape", "Escape", 27);
+    // The text file is left as it was found.
+    await palette("File: Revert File");
+    await waitFor(async () => !(await workbench("document.querySelector('.tabs-container .tab.active')?.classList.contains('dirty')")), "data.txt reverted");
+    return stockSuggest;
+  });
+
+  await check("typing [[ adds ]] and lists the folder's notes in the stock suggest widget", async () => {
+    await openDraft();
+    const before = (await marked()).replace("‸", "");
+    await typeText(" See ", "[", "[");
+    assert.equal(await marked(), `${before} See [[‸]]`, "the closing brackets arrive with the second [");
+    const list = await listShowing(value => value.labels.length > 5, "the note list");
+    assert.equal(list.widget, "suggest");
+    assert.equal(list.selected, 0, "the first note is chosen");
+    for (const name of ["Alpha", "Plan", "Deep Note", "Tagged"]) assert(list.labels.includes(name), `${name} is offered: ${list.labels}`);
+    assert(!list.labels.includes("data.txt"), "a text file is not a note");
+    // The widget takes the stock suggest widget's colors and the editor's font.
+    const style = await liveEval(`const tip=root.querySelector('.cm-tooltip-autocomplete'),row=tip.querySelector('li[aria-selected]');
+      const resolve=(name,property)=>{const probe=root.createElement('div');probe.style[property]='var('+name+')';root.body.append(probe);const value=win.getComputedStyle(probe)[property];probe.remove();return value;};
+      const line=view.contentDOM.querySelector('.cm-line');
+      return {background:win.getComputedStyle(tip).backgroundColor,expectedBackground:resolve('--vscode-editorSuggestWidget-background','backgroundColor'),
+        border:win.getComputedStyle(tip).borderTopColor,expectedBorder:resolve('--vscode-editorSuggestWidget-border','borderTopColor'),
+        selected:win.getComputedStyle(row).backgroundColor,expectedSelected:resolve('--vscode-editorSuggestWidget-selectedBackground','backgroundColor'),
+        font:win.getComputedStyle(row).fontFamily,editorFont:win.getComputedStyle(line).fontFamily,
+        fontSize:win.getComputedStyle(row).fontSize,editorFontSize:win.getComputedStyle(line).fontSize,
+        rowHeight:row.getBoundingClientRect().height,lineHeight:parseFloat(win.getComputedStyle(line).lineHeight),
+        radius:win.getComputedStyle(tip).borderTopLeftRadius,outline:win.getComputedStyle(row).outlineStyle+' '+win.getComputedStyle(row).outlineColor,
+        iconWidth:row.querySelector('.mlrt-suggest-icon').getBoundingClientRect().width,width:tip.getBoundingClientRect().width,
+        rowRadius:win.getComputedStyle(row).borderTopLeftRadius,
+        widgetFromCaret:Math.round((tip.getBoundingClientRect().left-view.coordsAtPos(view.state.selection.main.head).left)*10)/10,
+        labelFromWidget:Math.round((row.querySelector('.cm-completionLabel').getBoundingClientRect().left-tip.getBoundingClientRect().left)*10)/10,
+        labelFromWord:Math.round((row.querySelector('.cm-completionLabel').getBoundingClientRect().left-view.coordsAtPos(view.state.selection.main.head).left)*10)/10};`);
+    assert.equal(style.background, style.expectedBackground);
+    assert.equal(style.border, style.expectedBorder);
+    assert.equal(style.selected, style.expectedSelected);
+    assert.equal(style.font, style.editorFont);
+    assert.equal(style.fontSize, style.editorFontSize);
+    assert(Math.abs(style.rowHeight - style.lineHeight) < 0.5, `a row is one editor line high: ${style.rowHeight} vs ${style.lineHeight}`);
+    await screenshot("suggest-notes");
+    if (!stockSuggest) style.parity = "not measured: the stock section did not run";
+    else {
+      // The same window's stock widget: where its label starts against the typed word, and its row.
+      assert(Math.abs(style.labelFromWidget - stockSuggest.labelFromWidget) <= 0.5, `the label's place in the row: ${style.labelFromWidget} vs ${stockSuggest.labelFromWidget}`);
+      assert(Math.abs(style.widgetFromCaret - stockSuggest.widgetFromCaret) <= 1, `the widget opens at the caret: ${style.widgetFromCaret} vs ${stockSuggest.widgetFromCaret}`);
+      assert.equal(style.radius, stockSuggest.radius);
+      assert.equal(style.rowRadius, stockSuggest.rowRadius);
+      assert.equal(style.outline, stockSuggest.outline);
+      assert(Math.abs(style.rowHeight - stockSuggest.rowHeight) <= 0.5, `row height ${style.rowHeight} vs ${stockSuggest.rowHeight}`);
+      assert.equal(style.selected, stockSuggest.selected);
+      assert.equal(style.background, stockSuggest.background);
+    }
+    return { offered: list.labels.length, first: list.labels.slice(0, 4), ...style, stock: stockSuggest };
+  });
+
+  await check("typing narrows the list, the arrows move, and Enter writes the note with the caret after ]]", async () => {
+    await openDraft();
+    const before = (await marked()).replace("‸", "");
+    await typeText(" ", "[", "[", "p", "l");
+    let list = await listShowing(value => value.labels[0] === "Plan", "Plan first");
+    assert.equal(list.details[0], "projects", "the folder is the detail");
+    assert.equal(list.matched[0], "Pl", "the typed letters are marked");
+    await liveKey("ArrowDown", "ArrowDown", 40);
+    list = await listShowing(value => value.selected === 1, "the second row chosen");
+    await liveKey("ArrowUp", "ArrowUp", 38);
+    await listShowing(value => value.selected === 0, "the first row chosen again");
+    await screenshot("suggest-narrowed");
+    await liveKey("Enter", "Enter", 13);
+    assert.equal(await marked(), `${before} [[Plan]]‸`);
+    assert.equal(await suggestions(), null, "the list closed");
+    return { labels: list.labels.slice(0, 5) };
+  });
+
+  await check("a click chooses a note, and an alias writes [[Note|Alias]]", async () => {
+    await openDraft();
+    await typeText(" ", "[", "[", "dee");
+    await listShowing(value => value.labels[0] === "Deep Note", "Deep Note first");
+    const point = await liveEval(`const row=Array.from(root.querySelectorAll('.cm-tooltip-autocomplete li')).find(each=>each.textContent.includes('Deep Note'));const box=row.getBoundingClientRect();return {x:box.left+box.width/3,y:box.top+box.height/2};`);
+    await live.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...point });
+    await live.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...point });
+    await waitFor(async () => (await marked()).endsWith(" [[Deep Note]]‸"), "Deep Note written by a click");
+    await typeText(" ", "[", "[", "road");
+    const list = await listShowing(value => value.labels[0] === "Roadmap", "the alias first");
+    assert.equal(list.details[0], "Tagged");
+    await liveKey("Enter", "Enter", 13);
+    assert(( await marked()).endsWith(" [[Tagged|Roadmap]]‸"), await marked());
+    return { alias: list.labels[0] };
+  });
+
+  await check("] steps over the closing brackets, and Backspace in an empty link takes them back", async () => {
+    await openDraft();
+    const before = (await marked()).replace("‸", "");
+    await typeText(" ", "[", "[");
+    assert.equal(await marked(), `${before} [[‸]]`);
+    await liveKey("Backspace", "Backspace", 8);
+    assert.equal(await marked(), `${before} [‸`);
+    await typeText("[", "Alpha");
+    await listShowing(value => value.labels[0] === "Alpha", "Alpha offered");
+    await liveKey("Escape", "Escape", 27);
+    assert.equal(await suggestions(), null);
+    await typeText("]", "]");
+    assert.equal(await marked(), `${before} [[Alpha]]‸`);
+    return { text: (await marked()).slice(before.length) };
+  });
+
+  await check("a tags property lists the folder's tags; nothing is chosen until an arrow key", async () => {
+    await openDraft();
+    await liveEval(`const line=view.state.doc.line(2);view.dispatch({selection:{anchor:line.to}});view.focus();return true;`);
+    await sleep(250);
+    await liveKey("Enter", "Enter", 13);
+    const keys = await listShowing(value => value.labels.includes("tags"), "the property names");
+    assert.equal(keys.widget, "properties", "property names keep their menu");
+    assert.equal(keys.labels[keys.selected], "tags");
+    await liveKey("Enter", "Enter", 13);
+    let list = await listShowing(value => value.widget === "suggest" && value.labels.length > 0, "the tag list");
+    assert.deepEqual(list.labels, ["project", "reading", "work/draft"], "most used first");
+    assert.equal(list.selected, -1, "Enter would still end the list");
+    assert.equal((await marked()).split("\n").slice(0, 4).join("\n"), "---\ntitle: Draft\ntags:\n  - ‸");
+    await screenshot("suggest-tags");
+    await liveKey("ArrowDown", "ArrowDown", 40);
+    await listShowing(value => value.selected === 0, "the first tag chosen");
+    await liveKey("Enter", "Enter", 13);
+    await liveKey("Enter", "Enter", 13);
+    list = await listShowing(value => value.widget === "suggest" && value.labels.length > 0, "the tag list for the next item");
+    assert.deepEqual(list.labels, ["reading", "work/draft"], "a listed tag is not offered again");
+    await typeText("dr");
+    list = await listShowing(value => value.labels.length === 1 && value.selected === 0, "work/draft alone");
+    assert.equal(list.labels[0], "work/draft");
+    await liveKey("Enter", "Enter", 13);
+    assert.equal((await marked()).split("\n").slice(0, 6).join("\n"), "---\ntitle: Draft\ntags:\n  - project\n  - work/draft‸\n---");
+    // A tag typed out in full: one Enter goes on to the next item.
+    await liveKey("Enter", "Enter", 13);
+    await typeText("reading");
+    await listShowing(value => value.labels[0] === "reading" && value.selected === 0, "reading chosen");
+    await liveKey("Enter", "Enter", 13);
+    const head = (await marked()).split("\n").slice(0, 8).join("\n");
+    assert.equal(head, "---\ntitle: Draft\ntags:\n  - project\n  - work/draft\n  - reading\n  - ‸\n---");
+    await liveKey("Escape", "Escape", 27);
+    return { head };
   });
 
   await check("the folder holds exactly the files it started with, unchanged", async () => {

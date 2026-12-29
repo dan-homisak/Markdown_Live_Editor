@@ -50,7 +50,7 @@ export interface NoteVault {
 }
 
 /** The path of `uri` inside `folder`, or null when it is not inside. */
-function pathInFolder(folder: vscode.WorkspaceFolder, uri: vscode.Uri): string | null {
+export function pathInFolder(folder: vscode.WorkspaceFolder, uri: vscode.Uri): string | null {
   const base = folder.uri.path.endsWith("/") ? folder.uri.path : `${folder.uri.path}/`;
   // Drive letters differ in case between sources; the rest came from one listing.
   return uri.path.length > base.length && uri.path.slice(0, base.length).toLowerCase() === base.toLowerCase()

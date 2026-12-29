@@ -29,7 +29,9 @@ unchanged tree before you call it pre-existing.
 | `.claude/hooks`, `.claude/settings.json`, the checkers | `npm run test:agent`, then run the changed hook by hand with sample JSON on stdin |
 | Before a commit | `npm run test:all` |
 
-There is no lint command and no CI. Say so; do not improvise a substitute and call it equivalent.
+There is no lint command. Say so; do not improvise a substitute and call it equivalent. GitHub runs
+the checks that need no VS Code window on every push (A34), after the fact and without any host
+check, so it replaces nothing in this table.
 
 ## 2. Host pass for anything visible
 

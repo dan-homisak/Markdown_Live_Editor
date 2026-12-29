@@ -254,6 +254,117 @@
   .cm-editor .mlrt-property-suggestions li[aria-selected] .cm-completionLabel,
   .cm-editor .mlrt-property-suggestions li[aria-selected] .cm-completionDetail { color: HighlightText; }
 }
+
+/* Notes after `[[` and tags in properties use the stock editor's suggest
+   widget: its colors, the editor's font and line height, twelve rows, a kind
+   icon, matched characters in bold, and the detail quiet on the right. */
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.mlrt-suggest-widget {
+  --mlrt-suggest-background: var(--vscode-editorSuggestWidget-background, var(--vscode-editorWidget-background, #252526));
+  --mlrt-suggest-foreground: var(--vscode-editorSuggestWidget-foreground, var(--vscode-editor-foreground, #cccccc));
+  --mlrt-suggest-border: var(--vscode-editorSuggestWidget-border, var(--vscode-editorWidget-border, #454545));
+  --mlrt-suggest-selected-background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground, #04395e));
+  --mlrt-suggest-selected-foreground: var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground, var(--mlrt-suggest-foreground)));
+  --mlrt-suggest-selected-icon: var(--vscode-editorSuggestWidget-selectedIconForeground, var(--mlrt-suggest-selected-foreground));
+  --mlrt-suggest-highlight: var(--vscode-editorSuggestWidget-highlightForeground, #2aaaff);
+  --mlrt-suggest-focus-highlight: var(--vscode-editorSuggestWidget-focusHighlightForeground, var(--mlrt-suggest-highlight));
+  --mlrt-suggest-hover: var(--vscode-list-hoverBackground, rgb(90 93 94 / 31%));
+  --mlrt-suggest-focus-outline: var(--vscode-list-focusOutline, transparent);
+  --mlrt-suggest-shadow: var(--vscode-widget-shadow, rgb(0 0 0 / 36%));
+  --mlrt-suggest-file-icon: var(--vscode-symbolIcon-fileForeground, currentColor);
+  --mlrt-suggest-tag-icon: var(--vscode-symbolIcon-keywordForeground, currentColor);
+  --mlrt-suggest-row-height: var(--mlrt-editor-line-height, 22px);
+  /* The stock suggest widget and its chosen row are rounded alike, by the
+     workbench's large corner radius; versions without one used 3px. */
+  --mlrt-suggest-radius: var(--vscode-cornerRadius-large, 3px);
+  background: var(--mlrt-suggest-background);
+  color: var(--mlrt-suggest-foreground);
+  border: 1px solid var(--mlrt-suggest-border);
+  border-radius: var(--mlrt-suggest-radius);
+  box-shadow: 0 0 8px 2px var(--mlrt-suggest-shadow);
+  font-family: var(--mlrt-editor-font-family, var(--vscode-editor-font-family, monospace));
+  font-size: var(--mlrt-editor-font-size, var(--vscode-editor-font-size, 13px));
+  font-weight: normal;
+  overflow: hidden;
+  user-select: none;
+}
+.cm-editor .cm-tooltip.mlrt-suggest-widget > ul {
+  box-sizing: border-box;
+  width: min(430px, calc(100vw - 24px));
+  min-width: 0;
+  max-width: none;
+  max-height: calc(var(--mlrt-suggest-row-height) * 12);
+  padding: 0;
+  font: inherit;
+}
+.cm-editor .cm-tooltip.mlrt-suggest-widget > ul > li.mlrt-suggest-option {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--mlrt-suggest-row-height);
+  padding: 0 10px 0 2px;
+  border-radius: var(--mlrt-suggest-radius);
+  line-height: var(--mlrt-suggest-row-height);
+  white-space: pre;
+  color: inherit;
+  cursor: pointer;
+}
+.cm-editor .mlrt-suggest-widget .mlrt-suggest-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 4px 0 0;
+  color: var(--mlrt-suggest-file-icon);
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.cm-editor .mlrt-suggest-widget .mlrt-suggest-icon.mlrt-suggest-tag { color: var(--mlrt-suggest-tag-icon); }
+.cm-editor .mlrt-suggest-widget .cm-completionLabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cm-editor .mlrt-suggest-widget .cm-completionDetail {
+  flex: 0 4 auto;
+  min-width: 0;
+  max-width: 70%;
+  margin-left: auto;
+  padding-left: 1.1em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-style: normal;
+  color: inherit;
+  opacity: 0.7;
+}
+.cm-editor .mlrt-suggest-widget .cm-completionMatchedText {
+  text-decoration: none;
+  font-weight: bold;
+  color: var(--mlrt-suggest-highlight);
+}
+.cm-editor .mlrt-suggest-widget > ul > li.mlrt-suggest-option:not([aria-selected]):hover {
+  background: var(--mlrt-suggest-hover);
+}
+/* While the next answer is on its way the list looks the same. */
+.cm-editor .mlrt-suggest-widget > ul > li.mlrt-suggest-option[aria-selected],
+.cm-editor .mlrt-suggest-widget.cm-tooltip-autocomplete-disabled > ul > li.mlrt-suggest-option[aria-selected] {
+  background: var(--mlrt-suggest-selected-background);
+  color: var(--mlrt-suggest-selected-foreground);
+  outline: 1px solid var(--mlrt-suggest-focus-outline);
+  outline-offset: -1px;
+}
+.cm-editor .mlrt-suggest-widget li[aria-selected] .cm-completionMatchedText { color: var(--mlrt-suggest-focus-highlight); }
+.cm-editor .mlrt-suggest-widget li[aria-selected] .mlrt-suggest-icon { color: var(--mlrt-suggest-selected-icon); }
+@media (forced-colors: active) {
+  .cm-editor .cm-tooltip.mlrt-suggest-widget { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .cm-editor .mlrt-suggest-widget > ul > li.mlrt-suggest-option[aria-selected] { background: Highlight; color: HighlightText; }
+  .cm-editor .mlrt-suggest-widget .cm-completionMatchedText,
+  .cm-editor .mlrt-suggest-widget .mlrt-suggest-icon { color: inherit; }
+}
 .cm-diagnostic { font-family: var(--vscode-font-family, sans-serif); }
 /* Native underlines work under the webview CSP (the lint package's default
    squiggles use SVG data images, which this editor intentionally disallows). */

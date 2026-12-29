@@ -137,6 +137,11 @@ export function bindTableEditing(
       event.preventDefault();
       return;
     }
+    if (view.state.readOnly) {
+      // The caret stays in the cell, for reading and copying.
+      event.preventDefault();
+      return;
+    }
 
     const cellSelection = getCellSelectionOffsets(cell);
     if (event.inputType === "insertText" && !event.isComposing && event.data !== null &&

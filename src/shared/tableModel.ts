@@ -182,10 +182,10 @@ export function parseMarkdownTables(source: string): ParsedTable[] {
       bodyIndex++;
     }
 
-    const columnCount = Math.max(
-      header.cells.length,
-      delimiter.cells.length,
-      ...body.map((row) => row.cells.length),
+    // Not `Math.max(...rows)`: a very long table has more rows than a call takes arguments.
+    const columnCount = body.reduce(
+      (width, row) => Math.max(width, row.cells.length),
+      Math.max(header.cells.length, delimiter.cells.length),
     );
     const endRow = body.length > 0 ? body[body.length - 1] : delimiter;
 

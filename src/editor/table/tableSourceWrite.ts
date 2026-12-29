@@ -72,6 +72,8 @@ export function sourceRowForAddress(
   return address.rowKind === "header" ? table.header : table.body[address.rowIndex];
 }
 
+const READ_ONLY_REASON = "this document is read-only";
+
 /**
  * Writes a rendered cell's current text to the Markdown source.
  *
@@ -125,6 +127,11 @@ export function writeCellValue(
   );
   if (view.state.doc.sliceString(edit.from, edit.to) === edit.insert) {
     return "unchanged";
+  }
+
+  if (view.state.readOnly) {
+    refuseTableEdit(view, READ_ONLY_REASON);
+    return "refused";
   }
 
   const caretOffset = getCellCaretOffset(cell);
@@ -209,6 +216,10 @@ export function dispatchTableSourceEdit(
   view: EditorView,
   options: TableSourceEditOptions,
 ): boolean {
+  if (view.state.readOnly) {
+    refuseTableEdit(view, READ_ONLY_REASON);
+    return false;
+  }
   if (options.tables.length === 0 || !options.tables.every((table) => isCurrentTable(view, table))) {
     refuseTableEdit(view, "the table changed before the edit could be applied");
     return false;

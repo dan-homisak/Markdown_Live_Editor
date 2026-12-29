@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { HtmlClipboardStructure, plainTextPasteReason } from "../shared/clipboardPasteSource";
+import { HtmlClipboardStructure, insertConvertedTables, plainTextPasteReason } from "../shared/clipboardPasteSource";
 
 function structure(text: string, counts: Partial<HtmlClipboardStructure> = {}): HtmlClipboardStructure {
   return {
@@ -115,5 +115,20 @@ assert.equal(plainTextPasteReason(tasks + " and more", structure(coloured, { pre
   "source text must be the same text");
 assert.equal(plainTextPasteReason("a\nb", structure("a\nb", { preformatted: "block", listItems: 1 })), null,
   "block structure beside preformatted text is not a code editor's copy");
+
+// --- Converted tables put back into the converted text --------------------------
+
+{
+  const tables = new Map([["T0X", "| US$'000 | $& | $$ | $` |\n| --- | --- | --- | --- |"], ["T1X", "| b |\n| --- |"]]);
+  assert.equal(insertConvertedTables("Before\n\nT0X\n\nBetween\n\nT1X\n\nAfter", tables),
+    "Before\n\n| US$'000 | $& | $$ | $` |\n| --- | --- | --- | --- |\n\nBetween\n\n| b |\n| --- |\n\nAfter",
+    "a dollar sign in a cell is text");
+  assert.equal(insertConvertedTables("aT1Xb", tables), "a\n\n| b |\n| --- |\n\nb", "a table stands apart from the text around it");
+  assert.equal(insertConvertedTables("a\n\n\n\nb\n", new Map()), "a\n\nb", "extra blank lines between blocks go");
+  const code = "```js\none();\n\n\n\ntwo();\n```";
+  assert.equal(insertConvertedTables(`a\n\n\n${code}\n\n\nb`, new Map()), `a\n\n${code}\n\nb`, "blank lines inside code stay");
+  const listed = "-   item\n    \n    ~~~~\n    one\n\n\n    ```\n\n\n    ~~~~";
+  assert.equal(insertConvertedTables(listed, new Map()), listed, "also in a list, up to the fence that closes it");
+}
 
 console.log("Clipboard paste source tests passed");

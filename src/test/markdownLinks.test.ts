@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { markdownRenderingParser } from "../editor/markdown/markdownSyntax";
 import { isMarkdownLinkModifier } from "../editor/markdown/markdownLinks";
-import { collectMarkdownLinks, findMarkdownLinkAt, isMarkdownOpenLinkRequest, resolveMarkdownLinkDestination, resolveMarkdownSourceLink, markdownFragmentOffset } from "../shared/markdownLinkValidation";
+import { collectMarkdownLinks, findMarkdownLinkAt, isMarkdownOpenLinkRequest, resolveMarkdownLinkDestination, resolveMarkdownSourceLink, markdownFragmentOffset, type MarkdownSourceLink } from "../shared/markdownLinkValidation";
 import { parseMarkdownTables } from "../shared/tableModel";
 
 function link(source: string, position = 2) {
@@ -79,6 +79,28 @@ const headings = '# Top\n\n## A **Heading**\n\nText ^block-id\n';
 assert.equal(markdownFragmentOffset(headings, markdownRenderingParser.parse(headings), 'a-heading'), headings.indexOf('##'));
 assert.equal(markdownFragmentOffset(headings, markdownRenderingParser.parse(headings), '^block-id'), headings.indexOf('Text'));
 assert.equal(markdownFragmentOffset(headings, markdownRenderingParser.parse(headings), 'missing'), null);
+{
+  // `[[Note#A#C]]` names a heading under another; the levels between them may be skipped.
+  const skipped = "# A\n\n### C\n\n# B\n\n### C\n\n#### D\n", tree = markdownRenderingParser.parse(skipped);
+  assert.equal(markdownFragmentOffset(skipped, tree, "A#C"), skipped.indexOf("### C"), "a skipped level");
+  assert.equal(markdownFragmentOffset(skipped, tree, "B#C"), skipped.lastIndexOf("### C"), "under the heading that is named");
+  assert.equal(markdownFragmentOffset(skipped, tree, "C#D"), skipped.indexOf("#### D"));
+  assert.equal(markdownFragmentOffset(skipped, tree, "A#D"), null);
+}
+{
+  // Outside a folder a wikilink is a path beside the document; a dot in a note's name is no extension.
+  const target = (destination: string) => {
+    const result = resolveMarkdownSourceLink({ kind: "wiki", destination } as MarkdownSourceLink, "file:///notes/index.md");
+    return result.ok ? decodeURIComponent(result.uri.split("/").at(-1)!) : result.reason;
+  };
+  assert.equal(target("v1.2 notes"), "v1.2 notes.md");
+  assert.equal(target("Release 1.2"), "Release 1.2.md");
+  assert.equal(target("Mr. Smith"), "Mr. Smith.md");
+  assert.equal(target("Note"), "Note.md");
+  assert.equal(target("Note.md"), "Note.md");
+  assert.equal(target("figure.png"), "figure.png");
+  assert.equal(target("song.mp3"), "song.mp3");
+}
 
 const modifier = { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
 assert.equal(isMarkdownLinkModifier({ ...modifier, ctrlKey: true }, { isMac: false, multiCursorModifier: "alt" }), true);
@@ -171,8 +193,12 @@ function hub() {
 }
 const flush = async () => { for (let count = 0; count < 40; count++) await Promise.resolve(); };
 
-/** `files`: the workspace folder `test:///work` exists and lists these paths. */
-async function host(initialText = "[site](https://example.test)", files?: string[]) {
+/**
+ * `files`: the workspace folder `test:///work` exists and lists these paths.
+ * `contents`: the text of some of them, by path; `sizes` overrides a file's size.
+ */
+async function host(initialText = "[site](https://example.test)", files?: string[],
+    contents: Record<string, string> = {}, sizes: Record<string, number> = {}) {
   let text = initialText;
   let renderingEnabled = true;
   let provider: any;
@@ -183,7 +209,9 @@ async function host(initialText = "[site](https://example.test)", files?: string
   const errors: string[] = [];
   const executed: any[][] = [];
   let listings = 0, watchers = 0, failingListings = 0, hangingListings = false;
-  const created = hub(), deleted = hub();
+  const created = hub(), deleted = hub(), changedOnDisk = hub();
+  const reads: string[] = [];
+  const workPath = (target: any): string => decodeURIComponent(String(target.path ?? "")).replace(/^\/work\//, "");
   // The host's timers run only when a check advances them.
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
@@ -228,7 +256,15 @@ async function host(initialText = "[site](https://example.test)", files?: string
       executeCommand: async (...args: any[]) => { executed.push(args); } },
     extensions: { onDidChange: () => new Disposable() },
     workspace: {
-      fs: { isWritableFileSystem: () => true, stat: async () => ({ permissions: 0 }) },
+      fs: { isWritableFileSystem: () => true,
+        stat: async (target: any) => ({ permissions: 0, size: sizes[workPath(target)] ?? (contents[workPath(target)] ?? "").length }),
+        readFile: async (target: any) => {
+          const name = workPath(target);
+          reads.push(name);
+          if (!(name in contents)) throw new Error(`no file ${name}`);
+          return new TextEncoder().encode(contents[name]);
+        } },
+      get textDocuments() { return [document]; },
       getConfiguration: () => ({ get: (key: string, fallback: unknown) => key === "markdownRendering.enabled" ? renderingEnabled : fallback }),
       onDidChangeTextDocument: changes.event, onDidChangeConfiguration: hub().event,
       workspaceFolders: files ? [workFolder] : undefined, onDidChangeWorkspaceFolders: hub().event,
@@ -240,7 +276,8 @@ async function host(initialText = "[site](https://example.test)", files?: string
         return (files ?? []).map(file => { const value = `test:///work/${file.split("/").map(encodeURIComponent).join("/")}`;
           return { path: `/work/${file}`, toString: () => value }; });
       },
-      createFileSystemWatcher: () => { watchers++; return { onDidCreate: created.event, onDidDelete: deleted.event, dispose: () => { watchers--; } }; },
+      createFileSystemWatcher: () => { watchers++; return { onDidCreate: created.event, onDidDelete: deleted.event,
+        onDidChange: changedOnDisk.event, dispose: () => { watchers--; } }; },
       openTextDocument: (target: any) => { openedDocuments.push(target.toString()); return readTarget(); },
       applyEdit: async (edit: WorkspaceEdit) => {
         const offset = (point: any) => text.split("\n").slice(0, point.line).reduce((sum, line) => sum + line.length + 1, 0) + point.character;
@@ -293,7 +330,21 @@ async function host(initialText = "[site](https://example.test)", files?: string
     return { document: secondDocument, messages: secondMessages, revealed, html, send: secondReceived.fire,
       close: () => secondClosed.fire(undefined), token: /"clipboardDocumentToken":"([^"]+)"/.exec(html)?.[1] };
   };
-  return { panel, messages, external, openedDocuments, shownDocuments, errors, document, commands, liveOpened, status, openSecond,
+  /** Asks for suggestions as the webview does; undefined when no answer came. */
+  const suggest = async (kind: string, query: string, exclude: string[] = [], overrides: Record<string, unknown> = {}): Promise<any[] | undefined> => {
+    const requestId = 500 + messages.length;
+    received.fire({ type: "requestSuggestions", sessionToken: initial.editorOptions.clipboardDocumentToken, requestId, kind, query, exclude, ...overrides });
+    for (let round = 0; round < 10; round++) await flush();
+    const answer = messages.find(message => message.type === "suggestions" && message.requestId === requestId);
+    return answer && JSON.parse(JSON.stringify(answer.items));
+  };
+  /** A note was saved: its new text, and the watcher's event for it. */
+  const saveFile = (file: string, value: string) => {
+    contents[file] = value;
+    changedOnDisk.fire({ path: `/work/${file}`, toString: () => `test:///work/${file.split("/").map(encodeURIComponent).join("/")}` });
+  };
+  return { panel, messages, external, openedDocuments, shownDocuments, errors, document, commands, liveOpened, status, openSecond, suggest, saveFile,
+    reads: () => reads,
     listings: () => listings, watchers: () => watchers, fileCreated: () => created.fire(undefined), fileDeleted: () => deleted.fire(undefined),
     addFile: (file: string) => { files?.push(file); }, failListings: (count: number) => { failingListings = count; },
     hangListings: (value: boolean) => { hangingListings = value; },
@@ -381,7 +432,8 @@ async function hostChecks() {
     if (change !== "dispose") value.close();
   }
   await wikiVaultChecks();
-  console.log("Markdown link checks passed: parser/reference resolution, URI allowlist, modifiers, originating session, queued edits, async focus ownership, and wikilinks in a workspace folder.");
+  await suggestionChecks();
+  console.log("Markdown link checks passed: parser/reference resolution, URI allowlist, modifiers, originating session, queued edits, async focus ownership, wikilinks in a workspace folder, and note and tag suggestions.");
 }
 /** Wikilinks in a workspace folder: the folder's listing decides the file. */
 async function wikiVaultChecks() {
@@ -595,6 +647,57 @@ async function wikiVaultChecks() {
     const value = await host("[[other]]");
     assert.deepEqual(Array.from(await value.status(["other", "Nope"])), [null, null]);
     assert.equal(value.listings(), 0); assert.equal(value.watchers(), 0); value.close();
+  }
+}
+
+/** Notes and tags offered while typing, from the folder's listing and the notes' text. */
+async function suggestionChecks() {
+  const files = ["readme.md", "Alpha.md", "sub/Alpha.md", "sub/Deep Note.md", "sub/Plan.md", "pic.png", "big.md", "notes.txt"];
+  const contents = () => ({
+    "Alpha.md": "---\ntags: [project, reading]\n---\n# Alpha\n",
+    "sub/Alpha.md": "Text #project and #Work/Draft\n",
+    "sub/Deep Note.md": "---\naliases: [Abyss]\ntags: project\n---\n",
+    "sub/Plan.md": "```\n#notatag\n```\n",
+    "big.md": "#toolarge\n",
+    "notes.txt": "#notanote\n",
+  });
+  const labels = (items: any[] | undefined) => items?.map(item => `${item.label}>${item.insert}`);
+  {
+    const value = await host("Open #fromeditor text", files, contents(), { "big.md": 3 * 1024 * 1024 });
+    assert.deepEqual(labels(await value.suggest("note", "al")), ["Alpha>Alpha", "Alpha>sub/Alpha"],
+      "the root note takes the bare name, the other its path");
+    assert.deepEqual(labels(await value.suggest("note", "aby")), ["Abyss>Deep Note|Abyss"], "an alias from a note's properties");
+    const tags = await value.suggest("tag", "", ["reading"]);
+    assert.deepEqual(tags?.map(item => item.label), ["project", "fromeditor", "Work/Draft"],
+      "every note's tags, most used first; an open note as it is in the editor; listed tags, code, large notes and other files left out");
+    assert.deepEqual(labels(await value.suggest("tag", "dra")), ["Work/Draft>Work/Draft"]);
+    value.setText("---\ntags: [pa]\n---\nOpen #fromeditor and #typednow\n");
+    const own = (await value.suggest("tag", ""))?.map(item => item.label) ?? [];
+    assert.ok(own.includes("typednow"), "the note being edited counts by its text now, unsaved");
+    assert.equal(own.includes("pa"), false, "a tag half typed in its own properties is not offered");
+    assert.equal(own.filter(label => label === "fromeditor").length, 1);
+    assert.equal(value.reads().includes("big.md"), false, "a note over the size limit is not read");
+    assert.equal(value.reads().includes("notes.txt"), false, "only notes are read");
+    assert.equal(value.reads().includes("readme.md"), false, "an open note is taken from its editor");
+    const readsBefore = value.reads().length;
+    await value.suggest("tag", "p");
+    assert.equal(value.reads().length, readsBefore, "notes are read once, not for every question");
+    value.saveFile("sub/Plan.md", "Now #planned\n");
+    await value.runTimers();
+    for (let round = 0; round < 5; round++) await flush();
+    assert.ok((await value.suggest("tag", "plan"))?.some(item => item.label === "planned"), "a saved note is read again");
+    assert.equal(await value.suggest("note", "al", [], { sessionToken: "foreign" }), undefined, "another editor's token is not answered");
+    assert.equal(await value.suggest("note", "al", [], { kind: "heading" }), undefined, "an unknown kind is not answered");
+    const watchers = value.watchers();
+    value.close();
+    assert.equal(watchers - value.watchers(), watchers, "closing the editor stops watching the folder");
+  }
+  {
+    // Outside a workspace folder there is nothing to suggest, and nothing is read.
+    const value = await host("[[x]]", undefined, contents());
+    assert.deepEqual(await value.suggest("note", ""), []);
+    assert.deepEqual(await value.suggest("tag", ""), []);
+    assert.deepEqual(value.reads(), []); value.close();
   }
 }
 

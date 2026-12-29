@@ -7,6 +7,8 @@ export interface WikiNoteIndex {
   /** False when the listing was cut off: a name that is missing may still exist. */
   readonly complete: boolean;
   readonly size: number;
+  /** Every path in the listing, in the order given. */
+  readonly paths: readonly string[];
   /** Every path whose file name is `name`, compared without regard to case. */
   named(name: string): readonly string[];
 }
@@ -16,16 +18,15 @@ const fold = (value: string): string => value.normalize("NFC").toLowerCase();
 const none: readonly string[] = [];
 
 export function createWikiNoteIndex(paths: Iterable<string>, complete = true): WikiNoteIndex {
-  const byName = new Map<string, string[]>();
-  let size = 0;
+  const byName = new Map<string, string[]>(), listed: string[] = [];
   for (const path of paths) {
     const name = fold(path.slice(path.lastIndexOf("/") + 1));
     if (!name) continue;
     const list = byName.get(name);
     if (list) list.push(path); else byName.set(name, [path]);
-    size++;
+    listed.push(path);
   }
-  return { complete, size, named: name => byName.get(fold(name)) ?? none };
+  return { complete, size: listed.length, paths: listed, named: name => byName.get(fold(name)) ?? none };
 }
 
 /** `Note#Heading#Sub` is the note `Note` and the fragment `Heading#Sub`. */

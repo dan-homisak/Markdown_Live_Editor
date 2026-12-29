@@ -17,6 +17,34 @@
  * the caller summarizes the sanitized HTML into `HtmlClipboardStructure`.
  */
 
+/**
+ * Puts converted tables back in place of their tokens, apart from the text
+ * around them, and reduces runs of blank lines between blocks to one. The
+ * lines of a fenced code block are kept as they are.
+ */
+export function insertConvertedTables(markdown: string, tables: ReadonlyMap<string, string>): string {
+  let text = markdown;
+  // A function: in a replacement string `$'` and `$&` stand for other text.
+  tables.forEach((table, token) => { text = text.replace(token, () => `\n\n${table}\n\n`); });
+  const lines: string[] = [];
+  let fence: string | null = null, blank = false;
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const marker = /^[\s>]*(?:(?:[-+*]|\d+[.)])\s+)*(`{3,}|~{3,})(.*)$/u.exec(line);
+    if (fence !== null) {
+      lines.push(line);
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+      blank = false;
+      continue;
+    }
+    if (marker) fence = marker[1];
+    // At the very start two stay, so that a table still begins apart from the text before the caret.
+    if (line === "" && blank && lines.length > 1) continue;
+    blank = line === "";
+    lines.push(line);
+  }
+  return lines.join("\n").trimEnd();
+}
+
 export interface HtmlClipboardStructure {
   /** The HTML's text content in document order. */
   text: string;

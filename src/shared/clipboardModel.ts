@@ -241,7 +241,7 @@ export function parseDelimitedGrid(
   ) {
     rows.pop();
   }
-  const width = Math.max(...rows.map((candidate) => candidate.length));
+  const width = rows.reduce((widest, candidate) => Math.max(widest, candidate.length), 0);
   return rows.map((candidate) => [
     ...candidate,
     ...Array.from({ length: width - candidate.length }, () => ""),

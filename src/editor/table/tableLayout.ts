@@ -33,6 +33,10 @@ const chWidthCache = new WeakMap<HTMLElement, { key: string; width: number }>();
  */
 const cssLengthCache = new WeakMap<HTMLElement, Map<string, number>>();
 
+/** The width of that many characters as `measureChWidth` counts them: `ch` alone leaves the letter spacing out. */
+const characterWidth = (count: number): string =>
+  `calc(${count.toFixed(4)} * (1ch + var(--mlrt-editor-letter-spacing, 0px)))`;
+
 /**
  * Builds the `<colgroup>` that pins the line-number column to the gutter
  * width and gives each data column its measured `ch` width. Combined with
@@ -53,7 +57,7 @@ export function appendColumnSizing(
   for (let column = 0; column < table.columnCount; column++) {
     const col = document.createElement("col");
     col.className = "mlrt-table-sized-col";
-    col.style.width = `${columnSizing.columns[column].widthCh.toFixed(4)}ch`;
+    col.style.width = characterWidth(columnSizing.columns[column].widthCh);
     colgroup.append(col);
   }
 
@@ -67,14 +71,12 @@ export function applyColumnSizing(
 ): void {
   wrapper.style.setProperty(
     "--mlrt-table-data-width",
-    `${columnSizing.dataWidthCh.toFixed(4)}ch`,
+    characterWidth(columnSizing.dataWidthCh),
   );
   wrapper
     .querySelectorAll<HTMLTableColElement>(".mlrt-table-sized-col")
     .forEach((col, column) => {
-      col.style.width = `${(columnSizing.columns[column]?.widthCh ?? 1).toFixed(
-        4,
-      )}ch`;
+      col.style.width = characterWidth(columnSizing.columns[column]?.widthCh ?? 1);
     });
 }
 

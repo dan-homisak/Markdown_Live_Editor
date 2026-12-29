@@ -98,7 +98,8 @@ async function screenshot(name) {
 }
 const stylesCode = `const styles=element=>{const css=getComputedStyle(element);const decoration=new Set();for(let parent=element;parent;parent=parent.parentElement){for(const value of getComputedStyle(parent).textDecorationLine.split(' '))if(value!=='none')decoration.add(value);if(parent.matches('.cm-line,.view-line'))break;}return {color:css.color,fontStyle:css.fontStyle,fontWeight:css.fontWeight,textDecoration:[...decoration].sort().join(' ')||'none'};};`;
 async function stockBlock(block) {
-  await key(wb, "g", "KeyG", 71, process.platform === "darwin" ? 4 : 2);
+  // Go to Line is Ctrl+G on every platform; Cmd+G on macOS is Find Next.
+  await key(wb, "g", "KeyG", 71, 2);
   await wb.send("Input.insertText", { text: String(block.line) });
   await key(wb, "Enter", "Enter", 13);
   await sleep(350);

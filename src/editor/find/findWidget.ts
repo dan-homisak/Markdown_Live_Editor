@@ -40,6 +40,11 @@ export interface FindWidgetView {
 
 export const FIND_WIDGET_CLASS = "mlrt-find-widget";
 
+/** The widget's boxes are ordinary inputs: keys and clipboard events there are not the document's. */
+export function isFindWidgetEvent(event: Event): boolean {
+  return event.target instanceof Element && event.target.closest(`.${FIND_WIDGET_CLASS}`) !== null;
+}
+
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const ICONS = {
   chevronRight: ["M6 3.5 10.5 8 6 12.5"],

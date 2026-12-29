@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
 
+// The stock editor's default for a 14 px font, rounded to whole pixels as it does.
+const stockLineHeight = Math.round(14 * (process.platform === "darwin" ? 1.5 : 1.35));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const geometryOnly = process.argv.includes("--geometry-only");
 const mixedOnly = process.argv.includes("--mixed-only");
@@ -258,7 +260,7 @@ try {
   await check("requested initial metrics are applied inside the real webview",async()=>{
     const actual=report.environment.live;
     assert.equal(parseFloat(actual.fontSize),largeMetrics?20:14);
-    assert(Math.abs(parseFloat(actual.lineHeight)-(largeMetrics?30:18.9))<=0.5);
+    assert(Math.abs(parseFloat(actual.lineHeight)-(largeMetrics?30:stockLineHeight))<=0.5);
     assert.equal(actual.letterSpacing==="normal"?0:parseFloat(actual.letterSpacing),largeMetrics?1:0);
     return actual;
   });
