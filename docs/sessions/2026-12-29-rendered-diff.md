@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
   over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
-- Next step: the last two points of checkpoint 18, write the verification part of
-  milestone 17 in PROGRESS, then the pull request, the merge and the install; then step 4 (checkpoint 17)
+- Next step: merge pull request 9 when GitHub's checks pass on its last commit, install from `main`, then
+  step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.258, with steps 1 and 2
@@ -197,5 +197,4 @@ Status: open · Updated: 2026-12-29
   high contrast; GitHub's three pass on pull request 9. `--measure` then showed 1,006 ms a key in a table of
   2,000 rows: arrows were measured for every changed row of a drawn table. Now only those in view
   (268 ms, 267 in step 2). After that change `npm test`, the full `edh-diff-check.mjs` and GitHub run again.
-- To find out: in high contrast, text selected by a drag from a table into text is unreadable (white on
-  white, black on navy). Is that so in the ordinary live editor and before this branch?
+- In high contrast, selected cells are unreadable in the ordinary live editor too. Older; a known gap.

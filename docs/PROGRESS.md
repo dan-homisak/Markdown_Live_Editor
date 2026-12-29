@@ -1148,7 +1148,35 @@ text back: for a change, or for what is selected of it. The behavior is in secti
   closes with the proposal. A save counts as an answer only while the extension's own tab is in
   front, so saving in the rendered tab does not accept.
 
+### Verification
+
+macOS, VS Code 1.150, Node.js 24. The test windows had no focus; the checks emulated it. The last commit
+that changes code decides which arrows are measured. What ran on it, and what on the commit before:
+
+- On it: `npm test` parts, 163 of 163 unit tests and both bundle checks; all 23 sections of
+  `node scripts/edh-diff-check.mjs` in the default theme; `--measure`.
+- On the commit before: the visual, structure-control, toggle, save-and-typing, editing-surface,
+  editor-state, find, wikilink, table-deletion, rendering (25 of 25) and release (17 of 17) host checks,
+  all exit 0; the sections `swap`, `tables`, `rows`, `wrap`, `arrows` and `bring` in
+  `Default Light Modern` and `Default High Contrast`; `npm run test:agent`, 50 of 50.
+- Screenshots of the arrows opened in all three themes, and `qa/edh-stock.png` and `qa/edh-live.png`.
+- Taking out one fix at a time, the checks for arrows after scrolling, for the shown selection and for the
+  selection that stays each fail.
+- `--measure`: a table of 2,000 rows with 1,000 changed is shown after 2.5 s and takes 268 ms a key in a
+  cell, against 198 ms in the live editor alone. Measuring the arrow of every changed row had made that
+  1,006 ms. The long documents of milestone 15 measure as they did.
+- Once, `edh-diff-check.mjs` timed out waiting for the stock diff's colors, before anything of the
+  extension was open. It did not happen again in twelve runs.
+
+Not exercised: Windows and Linux windows; a window with the real focus; GitLens itself; a screen reader;
+input methods.
+
 ## Known gaps and findings
+
+- **Selected table cells cannot be read in the dark high contrast theme.** Their text takes the theme's
+  black `editor.selectionForeground` on a fill of 13% blue over black (`media/liveEditor.css`). After a
+  drag from a table into text, the selected text is white on white as well. Seen in the ordinary live
+  editor; older than the comparisons.
 
 - **Typing is slow in a long document full of lists.** 254 ms a key at 18,338 lines with 1,667
   short lists and tables, measured on 2026-12-29 in the ordinary live editor; a comparison adds
