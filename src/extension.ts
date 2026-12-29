@@ -1264,7 +1264,9 @@ async function openRenderedComparison(
     await provider.rememberComparison(comparison);
     await vscode.window.showTextDocument(input.modified, { viewColumn, preview: false, preserveFocus });
     await closeReplacedTab(viewColumn, isStockTab, true);
-    await reopenActiveEditorWith(LIVE_DIFF_VIEW_TYPE);
+    // Turning the plain tab into the comparison takes the focus, and works on whatever editor is active.
+    if (preserveFocus) await provider.openComparison(comparison, { viewColumn, preserveFocus, preview: false });
+    else await reopenActiveEditorWith(LIVE_DIFF_VIEW_TYPE);
     return;
   }
   await provider.openComparison(comparison,

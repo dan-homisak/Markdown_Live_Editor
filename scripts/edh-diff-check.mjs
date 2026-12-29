@@ -1565,6 +1565,7 @@ try {
       await becomes([`${live}*`, "stock"], "rendered once it is in front");
 
       // From the list of Source Control: one click leaves the keyboard there, two go into the comparison.
+      git("reset", "-q");
       const repository = `(async () => { const git = vscode.extensions.getExtension("vscode.git"), api = (await git.activate()).getAPI(1);
         return api.repositories.find(({ rootUri }) => rootUri.path.endsWith("/repository")) ?? await api.openRepository(${uri(path.dirname(tracked))}); })()`;
       await until(() => api(`const repository = await ${repository}; if (!repository) return false; await repository.status(); return repository.state.workingTreeChanges.length > 0;`), "the change in the repository");
@@ -1579,7 +1580,32 @@ try {
         assert.equal(await keyboard(), clicks === 1 ? "list" : "page", `the keyboard after ${clicks} click(s)`);
         if (clicks === 1) await screenshot("rendered-from-source-control");
       }
+      // With unsaved changes in the live editor: the list keeps the keyboard, and nothing is asked, saved or lost.
+      await closeAll();
+      const unsaved = async file => {
+        await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(file)}, "markdownLiveRenderTables.liveEditor", { viewColumn: 1, preview: false });
+          const edit = new vscode.WorkspaceEdit(); edit.insert(${uri(file)}, new vscode.Position(0, 0), "Unsaved. "); await vscode.workspace.applyEdit(edit);`);
+        return async what => {
+          await until(async () => { const all = await tabs(); return all.some(tab => tab.kind === live && tab.active) && !all.some(tab => tab.kind === "stock"); }, what, 6000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await tabs())}`); });
+          await sleep(500);
+          assert.equal(await evaluate(workbench, `document.querySelectorAll(".monaco-dialog-box").length`), 0, "nothing is asked");
+          assert.ok((await documentText(file)).startsWith("Unsaved. ")); assert.ok(!(await readFile(file, "utf8")).startsWith("Unsaved. "));
+        };
+      };
+      const kept = await unsaved(tracked);
+      const row = await until(() => evaluate(workbench, `(() => { const row = [...document.querySelectorAll(".scm-view .monaco-list-row")].find(row => /tracked/.test(row.textContent)), box = row?.getBoundingClientRect(); return box && { x: box.left + 60, y: box.top + box.height / 2 }; })()`), "the file in the list");
+      for (const type of ["mousePressed", "mouseReleased"]) await workbench.send("Input.dispatchMouseEvent", { type, ...row, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 });
+      await kept("an unsaved file from the list");
+      assert.equal(await keyboard(), "list", "the keyboard with an unsaved file");
       await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar");`);
+
+      // In a group that is not the active one, the other group keeps its editor.
+      await closeAll();
+      const beside = await unsaved(far.modified);
+      await api(`await vscode.window.showTextDocument(${uri(files.modified)}, { viewColumn: 2, preview: false });`);
+      await open(far, "elsewhere", "viewColumn: 1, preserveFocus: true, preview: true");
+      await beside("an unsaved file in the other group");
+      assert.deepEqual(await api(`return vscode.window.tabGroups.all[1].tabs.map(tab => tab.input instanceof vscode.TabInputText);`), [true], "the active group keeps its text editor");
     } finally {
       await automatically(false);
     }

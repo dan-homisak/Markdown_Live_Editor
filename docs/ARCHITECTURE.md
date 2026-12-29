@@ -279,7 +279,8 @@ open in both.
   group and closes the stock tab. `vscode.openWith` replaces a preview tab by itself. VS Code asks
   about unsaved changes before it closes a diff tab, except when the group also shows the plain
   file; with unsaved changes the toggle therefore opens the plain file, closes the diff, and turns
-  the plain tab into the comparison.
+  the plain tab into the comparison. That last step takes the focus and works on the active editor, so
+  where the focus has to stay elsewhere the comparison opens beside the plain tab instead.
 - **Opening by itself.** `onDidChangeTabs` reports stock diffs that open or come to the front, and
   `AutomaticComparisons` (`src/host/automaticComparisons.ts`) says which of them to replace. A tab is
   marked while it is replaced, so that events of its own swap start nothing, and when it is switched to
