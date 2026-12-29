@@ -6,9 +6,9 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: `inlineLayout.ts` and its tests are done (pieces, segments, view mode). Next `wovenTables.ts` (old rows
-  for the modified table), then `comparisonField.ts`, `comparisonTables.ts`, the controller, panes, CSS, settings
-  and commands; then collapsed regions
+- Next step: `inlineLayout.ts` and `wovenTables.ts` have their tests; one of the latter fails (a table where only the
+  dashes changed gives no old header). Next: field, `comparisonTables.ts` (old header in a `tfoot` before `thead`,
+  old rows as gaps), controller, panes, CSS, settings, commands; then collapsed regions
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.259, with steps 1 to 3

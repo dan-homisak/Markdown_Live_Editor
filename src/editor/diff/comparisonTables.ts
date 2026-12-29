@@ -1,14 +1,15 @@
 import type { StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { TextRange } from "../../shared/diffModel";
-import { cellDisplayOffset, ParsedCell, ParsedTable } from "../../shared/tableModel";
+import type { ParsedTable } from "../../shared/tableModel";
 import { affectsCellHighlights, CellRing, cellRingsVisible, collectCellRings, setCellHighlight, syncCellRings } from "../cellHighlight";
 import { cellRangeForOffsets } from "../table/cellSelection";
 import { cellHidesChange } from "../table/markdownCellPresentation";
 import { presentTableCell, tableCellPreviewEnabled } from "../table/tableCellPresentation";
 import { synchronizeTableLayoutNow } from "../table/tableLayout";
 import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_WIDGET_SELECTOR, tableBodyRows } from "../table/tableWidgetState";
-import { blockAt, changeWithin, ComparisonValue, RowRoom, SideTable } from "./comparisonField";
+import { blockAt, changeWithin, ComparisonValue, RowRoom } from "./comparisonField";
+import { changedCell, displayRanges } from "./wovenTables";
 
 const HIGHLIGHT = "mlrt-diff-cell-text";
 const LAYER = "mlrt-diff-cell-marks";
@@ -150,25 +151,6 @@ export class ComparisonTables {
     }
     return [];
   }
-}
-
-function changedCell(table: SideTable, { start, end }: ParsedCell): SideTable["cells"][number] | undefined {
-  const { cells } = table;
-  let low = 0, high = cells.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (cells[middle].to < start) low = middle + 1;
-    else high = middle;
-  }
-  return low < cells.length && cells[low].from >= start && cells[low].from <= end ? cells[low] : undefined;
-}
-
-function displayRanges(own: ParsedCell, change: SideTable["cells"][number]): TextRange[] {
-  const text = own.raw.trim(), start = text ? own.start + own.raw.indexOf(text) : change.from;
-  return change.inner.map(({ from, to }) => {
-    const at = cellDisplayOffset(text, Math.max(0, from - start));
-    return { from: at, to: from === to ? at : cellDisplayOffset(text, Math.max(0, to - start), true) };
-  });
 }
 
 function gapBelow(wrapper: HTMLElement): Element | null {
