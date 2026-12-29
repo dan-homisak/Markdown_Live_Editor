@@ -13,8 +13,9 @@ export function tableCellPreviewEnabled(view: EditorView): boolean {
   return tableCellPreviewEnabledForState(view.state);
 }
 
+/** `data-shows-source` keeps the source of a cell on show: a comparison sets it where rendering would hide a change. */
 export function presentTableCell(cell: HTMLElement, value: string, enabled: boolean): void {
-  if (!enabled) { setCellPlainText(cell, value); return; }
+  if (!enabled || cell.dataset.showsSource === "true") { setCellPlainText(cell, value); return; }
   if (cell.dataset.markdownPreview === "true" && cell.dataset.previewValue === value) return;
   const runs = markdownCellPresentation(value);
   if (runs.every(run => !run.className) && runs.map(run => run.text).join("") === value) {

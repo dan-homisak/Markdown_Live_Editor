@@ -6,7 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
   by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
-- Next step: step 2 by the design of checkpoint 12. Step 1 is merged (4d499c9)
+- Next step: first look at step 2 in a window (checkpoint 13), then its host check section, the
+  documents, the review and the pull request. Step 1 is merged (4d499c9)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.257, with step 1
@@ -114,7 +115,6 @@ Status: open · Updated: 2026-12-29
   make it unreadable until the window reloads.
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
   line's background with `!important`. Anything that colors such a line has to paint there.
-- Bundle sizes since the record before the dependency: webview +46,924 bytes, host +97,033 bytes.
 
 ### 8. Older checks, measurement, review
 
@@ -147,8 +147,6 @@ Status: open · Updated: 2026-12-29
 - Left for step 2: characters inside a cell need a third, darker layer; the header cell of the column
   whose alignment changed.
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
-- The stock diff says so when it stopped early at `diffEditor.maxComputationTime`; the rendered one
-  does not yet.
 
 ### 11. Step 1 is ready to merge
 
@@ -185,3 +183,16 @@ Status: open · Updated: 2026-12-29
   rows. CodeMirror cannot put room inside a table, which is one replaced widget. Only
   `src/editor/table/TableWidget.ts` (twice) and `src/editor/table/tableStructureControls.ts` (once) count
   `tbody tr` by position; they have to skip such rows.
+
+### 13. Step 2 is written, not yet seen in a window
+
+- Host: `src/shared/tableDiff.ts` replaces the engine's blocks around paired tables. 6,000 random pairs
+  of documents: 5,147 used it, none fell back. 10,000 rows with 200 edits take 46 ms in all.
+- `matchTables` divides a long stretch by equal rows, then by single columns whose values name a row.
+- Page: `src/editor/diff/comparisonTables.ts` draws colors, changed characters, gaps and heights into the
+  mounted tables; `src/editor/diff/tableLeveling.ts` finds the heights. A natural height cannot be read
+  while a least height is set, so only the lower row of a pair ever gets one, and it settles in steps.
+- A cell shows its source where rendering would hide a change (`data-shows-source`), by the rule the
+  text uses. Rows for gaps have the class `mlrt-table-gap`; code that counts rows uses `tableBodyRows`.
+- Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
+

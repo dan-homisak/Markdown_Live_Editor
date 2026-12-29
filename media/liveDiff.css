@@ -162,21 +162,53 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 }
 
 /* Where the other side has more lines */
-.mlrt-diff-filler {
+.mlrt-diff-filler, .mlrt-diff-gap {
   background-image: linear-gradient(-45deg, var(--vscode-diffEditor-diagonalFill, transparent) 12.5%, #0000 12.5% 50%,
     var(--vscode-diffEditor-diagonalFill, transparent) 50% 62.5%, #0000 62.5%);
   background-size: 8px 8px;
-  width: calc(100% + var(--mlrt-editor-right-padding));
   user-select: none;
 }
+.mlrt-diff-filler { width: calc(100% + var(--mlrt-editor-right-padding)); }
 
-/* Rendered tables: the row, and stronger the cells that differ. The header has no shading of its own
+/* Rendered tables: the row, stronger the cells that differ, and in them the characters. The header has no shading of its own
  * here. Beside it, or on it, a change would be paler than the same change in the text. */
 :where(.mlrt-diff) .mlrt-table th.mlrt-table-cell { background: transparent; }
 .mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-cell { background-image: linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)); }
 .mlrt-table-widget tr.mlrt-diff-whole > .mlrt-table-cell,
-.mlrt-table-widget tr.mlrt-diff-line > .mlrt-diff-cell {
+.mlrt-table-widget tr > .mlrt-diff-cell {
   background-image: linear-gradient(var(--mlrt-diff-text), var(--mlrt-diff-text)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
+}
+
+/* The cell has the color of changed words already. A second coat has to stand out from that as much
+ * as a changed word does from its line. */
+.mlrt-table-cell::highlight(mlrt-diff-cell-text) { background-color: rgb(from var(--mlrt-diff-text) r g b / calc(alpha * 1.8)); }
+
+.mlrt-diff-cell-marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* Above ordinary cells, below the line numbers. */
+  z-index: 2;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.mlrt-diff-cell-marks > div { position: absolute; }
+.mlrt-diff-cell-missing { background: rgb(from var(--mlrt-diff-text) r g b / calc(alpha * 1.8)); }
+.mlrt-diff-cell-frame { outline: 1px dashed var(--mlrt-diff-border); outline-offset: -1px; }
+
+/* Rows that only the other side has */
+.mlrt-table-gap > td { box-sizing: border-box; padding: 0; line-height: 0; }
+.mlrt-table-gap-number {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--vscode-editorGutter-background, var(--vscode-editor-background));
+}
+.mlrt-diff-gap {
+  border: 0 solid var(--vscode-editorWidget-border, #6a6a6a);
+  border-width: 0 1px 1px;
 }
 
 /* The whole document at a glance */
