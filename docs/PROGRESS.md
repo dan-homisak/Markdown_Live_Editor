@@ -1166,7 +1166,7 @@ that changes code decides which arrows are measured. What ran on it, and what on
   cell, against 198 ms in the live editor alone. Measuring the arrow of every changed row had made that
   1,006 ms. The long documents of milestone 15 measure as they did.
 - Once, `edh-diff-check.mjs` timed out waiting for the stock diff's colors, before anything of the
-  extension was open. It did not happen again in twelve runs.
+  extension was open. It did not happen again in the runs after it.
 
 Not exercised: Windows and Linux windows; a window with the real focus; GitLens itself; a screen reader;
 input methods.
