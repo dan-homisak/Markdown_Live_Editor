@@ -1,4 +1,5 @@
 import { EditorSelection, Extension } from "@codemirror/state";
+import { focusedElementIn } from "./editorScope";
 import { EditorView, keymap } from "@codemirror/view";
 import {
   getParsedTables,
@@ -163,5 +164,5 @@ function focusRenderedTableCell(
 }
 
 function isRenderedTableCellFocused(view: EditorView): boolean {
-  return Boolean(findCell(view.dom.ownerDocument.activeElement));
+  return Boolean(findCell(focusedElementIn(view)));
 }

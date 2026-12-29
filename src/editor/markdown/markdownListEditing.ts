@@ -1,4 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
+import { focusedElementIn } from "../editorScope";
 import { deleteCharForward } from "@codemirror/commands";
 import { EditorSelection, EditorState, Extension, Prec, Text, TransactionSpec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -154,9 +155,9 @@ export function planMarkdownListEdit(state: EditorState, action: "enter" | "inde
 }
 
 function ownsSource(view: EditorView): boolean {
-  const projection = getDocumentSelectionProjection(view.dom.ownerDocument, view.state.selection.main);
+  const projection = getDocumentSelectionProjection(view.dom, view.state.selection.main);
   return view.hasFocus && !view.compositionStarted && !view.composing &&
-    !view.dom.ownerDocument.activeElement?.closest(".mlrt-table-widget") &&
+    !focusedElementIn(view)?.closest(".mlrt-table-widget") &&
     (!projection || projection.tableRegions.length === 0);
 }
 function edit(action: Parameters<typeof planMarkdownListEdit>[1]): (view: EditorView) => boolean {

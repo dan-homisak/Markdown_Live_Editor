@@ -3,6 +3,7 @@
 - Status: Obsidian-style Live Preview is the required editing model. It replaced an earlier readable-source design.
 - Product direction: most of an Obsidian-style editor, with this project's existing VS Code and table behavior.
 - Scope: contextual syntax concealment, YAML properties, callouts, code blocks, Obsidian-style tasks, smart list editing, and actionable Markdown links and wikilinks.
+- Revised 2026-12-29 for rendered comparisons (section 13).
 - Revised 2026-12-02 for suggestions while typing a wikilink or a tag (sections 5 and 6).
 - Revised 2026-11-16 for wikilink lookup in a workspace folder, dimmed links to missing notes, and links that open in the live editor (section 6).
 - Revised 2026-11-15 for find and replace (section 11) and multiple cursors (section 12).
@@ -205,3 +206,25 @@ The stock editor's multiple cursors work in prose, with its keys (decision A29):
 **Reveal.** The rules of section 3 already consider every range: each caret and each selection reveals the syntax around it.
 
 Not provided: undoing the last cursor, and cursors inside table cells.
+
+## 13. Comparisons
+
+A comparison of two versions of a Markdown file can be shown rendered, in the tab of the stock diff and with its look and shortcuts (decisions A39 to A42). It is built in the steps of [the plan](plans/2026-12-29-rendered-diff.md); this section describes what ships.
+
+**Two editors, one document.** The page holds the live editor on the modified file and a second, read-only one on the original. The modified side is the document: its edits use the same claims, queue, validation, Undo and Save as section 3 describes. Nothing is ever written to the original.
+
+**What counts as a change.** The host compares the two texts, with LF line breaks, by the algorithm of the stock diff. The result is checked before it is used: applying it to the original has to give the modified text. If it does not, the whole document is shown as one change. Line endings alone are no change. The stock settings for word wrap, signs, whitespace at the ends of lines and computation time apply. While the changes of a long text are looked for, both sides already show and the modified one takes edits.
+
+**Nothing that changed is hidden.** Where a change touches concealed syntax, that construct shows its source on the side that has it, whether or not the caret is there: the markers of `**` that became `__`, a link whose address changed, a task whose box changed. A change that covers a whole construct colors its visible text and reveals nothing. A callout that starts folded is open when a change is in it, unless it is folded by hand. A changed line has the line color, and the changed characters a stronger one. A line that only one side has is colored throughout. In a line of code or a quote, the change is painted over the fill of the block and below the selection.
+
+**Tables.** A row whose source line changed has the line color and the sign beside its number. A cell that differs has the color of changed characters, over the whole cell; a row only one side has is colored so throughout. A change of the row of dashes, which is not drawn, shows on the header. In a comparison the header has no shading of its own, only its bold text and borders, because beside a shaded header the same change looks paler. So a changed cell stands out from an unchanged one as clearly as a changed word from its text, in every theme. Characters inside a cell are not told apart yet.
+
+**Alignment.** Lines that belong together stand at the same height, whatever their neighbors render to. Hatched room below the shorter side makes up the difference. It is computed from lines measured on both sides: the height of a line that was never drawn is a guess that changes with every gap, so guesses decide only the length of the scrollbar. One side leads, the one with the pointer, the keys or the focus, and the other follows the line at its top in the same frame.
+
+**Geometry.** Line numbers, signs, text, the 35 px strip between the sides, the divider and the 30 px strip of marks stand where the stock diff has them, within 0.5 px, and use the theme's `diffEditor` colors. In high contrast, changes have the dashed frames of the stock diff in place of fills. An ordinary live editor loads none of this.
+
+**Going from change to change.** Next goes to the first change that starts below the caret and starts over after the last one; previous mirrors it. The caret goes to the start of the changed line, in the middle of the view, and the focus goes with it. From a table cell, the way starts at that cell. Opening goes to the first change.
+
+**Tabs.** The rendered comparison takes the place, the title and the preview state of the stock tab. A comparison is replaced only when both sides are `file`, `vscode-remote`, `untitled`, `git` or `gitlens` documents; for any other the rendered one opens beside it, because closing that tab can answer a question another extension asked. A file has one rendered comparison: asking for another original changes what the open one compares with. A comparison comes back after a window reload. When its original can no longer be read, a message says so and the original is empty.
+
+Not provided: bringing a change over, an inline view, collapsing unchanged lines, staging, comparisons of several files at once, and three-way merges.

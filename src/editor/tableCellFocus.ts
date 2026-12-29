@@ -7,6 +7,7 @@ import {
   ViewUpdate,
 } from "@codemirror/view";
 import { findCell } from "./table/cellSelection";
+import { editorScope, focusedElementIn } from "./editorScope";
 import {
   getTableRangeSelection,
   TABLE_SELECTION_CHANGE_EVENT,
@@ -116,7 +117,7 @@ export function createTableCellFocusClassSync(): Extension {
         queueMicrotask(() => {
           const ownerDocument = this.view.dom.ownerDocument;
           const hasTableCellFocus = Boolean(
-            findCell(ownerDocument.activeElement),
+            findCell(focusedElementIn(this.view)),
           );
           if (
             !hasTableCellFocus &&
@@ -137,7 +138,7 @@ export function createTableCellFocusClassSync(): Extension {
           this.view.dom.classList.toggle(
             SELECTION_ACTIVE_CLASS,
             !this.view.state.selection.main.empty ||
-              Boolean(getTableRangeSelection(ownerDocument)),
+              Boolean(getTableRangeSelection(editorScope(this.view))),
           );
           const mainSelection = this.view.state.selection.main;
           const proseCursorFocused =

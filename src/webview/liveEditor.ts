@@ -46,6 +46,13 @@ import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
 import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighlighting";
 import { InitialCodeHighlighting } from "../shared/codeHighlighting";
+import { computeMinimalTextChange } from "../shared/textChange";
+import { ComparisonCommandMessage, ComparisonMessage, ComparisonState } from "../shared/comparison";
+import { focusedElementIn } from "../editor/editorScope";
+import { comparisonMeasuring, ComparisonController } from "../editor/diff/comparisonController";
+import { createComparisonField } from "../editor/diff/comparisonField";
+import { mountComparisonPanes } from "../editor/diff/comparisonPanes";
+import { OriginalEditor } from "../editor/diff/originalEditor";
 import { MarkdownOpenLinkRequest } from "../shared/markdownLinkValidation";
 import { isRevealSourcePositionMessage, isWikiLinkStatusResult, WikiLinkStatusRequest } from "../shared/wikiLinkStatus";
 import { isSuggestionResult, Suggestion, SuggestionKind, SuggestionRequest } from "../shared/noteSuggestions";
@@ -105,6 +112,8 @@ declare global {
     __MLRT_INITIAL_VIEW_STATE__?: unknown;
     __MLRT_CODE_HIGHLIGHTING__?: InitialCodeHighlighting;
     __MLRT_EDITOR_OPTIONS__?: unknown;
+    __MLRT_COMPARISON__?: unknown;
+    __MLRT_ORIGINAL_VIEW__?: EditorView;
     __MLRT_DEBUG__?: unknown;
     __MLRT_DEBUG_EVENTS__?: DebugEvent[];
     __MLRT_EDITOR_VIEW__?: EditorView;
@@ -222,6 +231,8 @@ let applyingFromHost = false;
 let debugEnabled = window.__MLRT_DEBUG__ === true;
 let hostRevision = 0;
 let view: EditorView;
+/** Set on a page that compares: the editor for the original, and what keeps the two together. */
+let comparison: { original: OriginalEditor; controller: ComparisonController } | null = null;
 let lastTableCellCommit: TableCellCommitDetail | null = null;
 let nextWebviewChangeId = 1;
 let nextMarkdownLinkRequestId = 1;
@@ -280,21 +291,19 @@ try {
   performance.mark("mlrt:highlighting-ready");
   // The find widget lives beside the editor's root, not inside it: the
   // pointer and clipboard handlers bound to that root never see it.
+  const comparisonState = isComparisonState(window.__MLRT_COMPARISON__) ? window.__MLRT_COMPARISON__ : undefined;
+  const panes = comparisonState && mountComparisonPanes(app);
+  const shell = panes?.modified ?? app;
   const overlayHost = document.createElement("div");
   overlayHost.className = "mlrt-overlay-host";
-  document.body.append(overlayHost);
+  (panes ? panes.modified.parentElement! : document.body).append(overlayHost);
   const editorExtensions = createLiveEditorExtensions({
     ...editorOptions,
     markdownRendering: appliedMarkdownRenderingOptions,
     find: {
       mount: overlayHost,
       isReadOnly: () => appliedMarkdownRenderingOptions.readOnly,
-      // The same condition the task actions wait for: no composition under
-      // way, and none still waiting to be sent to the host.
-      isInputSettled: () =>
-        !editorCompositionActive && pendingEditorComposition === null &&
-        deferredHostDocumentDuringEditorComposition === null &&
-        pendingEditorCommandsAfterComposition.length === 0,
+      isInputSettled,
       announce: message => announceEditorStatus(document, message),
     },
     multiCursor: {
@@ -312,11 +321,12 @@ try {
     const line = doc.line(Math.min(doc.lines, position.line + 1));
     return line.from + Math.min(line.length, position.character);
   };
-  app.replaceChildren();
-  app.className = "mlrt-editor-shell";
+  shell.replaceChildren();
+  shell.className = "mlrt-editor-shell";
+  const modifiedSide = panes && createComparisonField("modified");
   const editorMount = document.createElement("div");
   editorMount.className = "mlrt-editor-mount";
-  app.append(editorMount);
+  shell.append(editorMount);
   view = new EditorView({
     parent: editorMount,
     scrollTo: restoreViewport ? EditorView.scrollIntoView(offset(initialViewState.top), { y: "start", yMargin: 0 }) : undefined,
@@ -327,13 +337,15 @@ try {
         ...editorExtensions,
         codeHighlighting.extension,
         markdownLinksCompartment.of(markdownLinkExtensions()),
+        modifiedSide ? [modifiedSide.extension, comparisonMeasuring(measured => comparison?.controller.measured(measured))] : [],
         EditorView.updateListener.of((update) => {
+          comparison?.controller.update("modified", update);
           if (
             update.docChanged &&
-            getPendingClipboardCut(update.view.dom.ownerDocument)
+            getPendingClipboardCut(update.view.dom)
           ) {
-            clearPendingClipboardCut(update.view.dom.ownerDocument);
-            setPendingCutToken(update.view.dom.ownerDocument, undefined);
+            clearPendingClipboardCut(update.view.dom);
+            setPendingCutToken(update.view.dom, undefined);
             update.view.dom.classList.remove("mlrt-document-cut-pending");
           }
           const projectionAuthoredSelection = update.transactions.some(
@@ -350,7 +362,7 @@ try {
             (update.docChanged && !taskPreservesProjection) ||
             (update.selectionSet && !projectionAuthoredSelection)
           ) {
-            clearDocumentSelectionProjection(update.view.dom.ownerDocument);
+            clearDocumentSelectionProjection(update.view.dom);
           }
           if (
             update.selectionSet ||
@@ -411,10 +423,23 @@ try {
   installEditorCompositionBatching(view);
   applyDocumentEditorOptions(editorOptions);
   updateStatus(initialDocument, "embedded");
-  installEditorCommandBridge(app);
-  installDocumentClipboard(app, view, event => markdownTaskContextActions(view, event));
+  installEditorCommandBridge(shell);
+  installDocumentClipboard(shell, view, event => markdownTaskContextActions(view, event));
   syncDocumentRangeSelection(view);
-  installCursorDebugListeners(app);
+  installCursorDebugListeners(shell);
+  if (panes && modifiedSide) {
+    const originalSide = createComparisonField("original");
+    const original = await OriginalEditor.create(panes.original, comparisonState.originalText ?? "", originalEditorOptions(),
+      [originalSide.extension, comparisonMeasuring(measured => comparison?.controller.measured(measured)),
+        EditorView.updateListener.of(update => comparison?.controller.update("original", update))],
+      window.__MLRT_CODE_HIGHLIGHTING__ ?? undefined);
+    window.__MLRT_ORIGINAL_VIEW__ = original.view;
+    const controller = new ComparisonController(panes, { view: original.view, field: originalSide.field },
+      { view, field: modifiedSide.field }, text => original.setText(text), isInputSettled);
+    comparison = { original, controller };
+    controller.apply(comparisonState);
+    if (!initialViewState) controller.revealFirstChange();
+  }
   installViewStateBridge();
   installVisibilityRecovery();
   installKeyboardFocus();
@@ -527,6 +552,7 @@ function installVisibilityRecovery(): void {
     const hiddenMs = hiddenAt === null ? 0 : Math.round(shownAt - hiddenAt);
     hiddenAt = null;
     view.requestMeasure();
+    comparison?.original.view.requestMeasure();
     let framed = false;
     window.requestAnimationFrame(() => {
       framed = true;
@@ -570,6 +596,7 @@ function installKeyboardFocus(): void {
 function applyEditorMetrics(metrics: Record<string, string>): void {
   for (const [name, value] of Object.entries(metrics)) document.documentElement.style.setProperty(name, value);
   view.requestMeasure();
+  comparison?.original.view.requestMeasure();
 }
 
 function isEditorMetricsMessage(value: unknown): value is { type: "editorMetrics"; metrics: Record<string, string> } {
@@ -619,9 +646,21 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     reply();
     return;
   }
-  if (codeHighlighting.accept(view, message)) return;
+  if (isComparisonMessage(message)) {
+    comparison?.controller.apply(message);
+    return;
+  }
+  if (isComparisonCommandMessage(message)) {
+    comparison?.controller.run(message.command);
+    return;
+  }
+  if (codeHighlighting.accept(view, message)) {
+    comparison?.original.acceptHighlighting(message);
+    return;
+  }
   if (message && typeof message === "object" && "type" in message &&
       message.type === "markdownLinkCommand" && "action" in message && message.action === "open") {
+    if (refusedInOriginal()) return;
     if (editorCompositionActive || view.compositionStarted || pendingEditorComposition ||
         deferredHostDocumentDuringEditorComposition || !openMarkdownLinkAtCaret(view)) {
       announceEditorStatus(document, "Place a single caret in a Markdown link to open it after editing finishes.");
@@ -630,10 +669,12 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
   }
   if (message && typeof message === "object" && "type" in message && message.type === "findCommand" &&
       "action" in message && (message.action === "find" || message.action === "replace")) {
-    openFind(view, { replace: message.action === "replace" });
+    if (comparison && originalHasFocus()) openFind(comparison.original.view);
+    else openFind(view, { replace: message.action === "replace" });
     return;
   }
   if (isHostMarkdownTaskCommandMessage(message)) {
+    if (refusedInOriginal()) return;
     // The palette can own focus while this editor retains its intentional
     // source selection. Composition commands are rejected rather than queued.
     if (
@@ -881,7 +922,7 @@ function installEditorCommandBridge(root: HTMLElement): void {
 
       event.preventDefault();
       event.stopImmediatePropagation();
-      dispatchUndoRedo(command);
+      if (!originalHasFocus()) dispatchUndoRedo(command);
     },
     true,
   );
@@ -914,7 +955,7 @@ function installEditorCommandBridge(root: HTMLElement): void {
 
       event.preventDefault();
       event.stopImmediatePropagation();
-      dispatchUndoRedo(command);
+      if (!originalHasFocus()) dispatchUndoRedo(command);
     },
     true,
   );
@@ -1106,37 +1147,6 @@ function postMutationToHost(message: unknown): void {
   vscode.postMessage(message);
 }
 
-function computeMinimalTextChange(
-  currentText: string,
-  nextText: string,
-): { from: number; to: number; insert: string } {
-  let from = 0;
-  while (
-    from < currentText.length &&
-    from < nextText.length &&
-    currentText[from] === nextText[from]
-  ) {
-    from++;
-  }
-
-  let currentTo = currentText.length;
-  let nextTo = nextText.length;
-  while (
-    currentTo > from &&
-    nextTo > from &&
-    currentText[currentTo - 1] === nextText[nextTo - 1]
-  ) {
-    currentTo--;
-    nextTo--;
-  }
-
-  return {
-    from,
-    to: currentTo,
-    insert: nextText.slice(from, nextTo),
-  };
-}
-
 /**
  * - `acknowledged`: the host applied an edit this webview is still waiting on,
  *   and its document is the text that edit claimed.
@@ -1264,7 +1274,7 @@ function restoreEditorAfterAcknowledgement(
  * was rebuilt, or that the user left, is handled after the next render.
  */
 function placeCaretInFocusedTableCell(detail: TableCellCommitDetail): boolean {
-  const cell = findCell(document.activeElement);
+  const cell = findCell(focusedElementIn(view));
   if (
     !cell ||
     cell.dataset.composing === "true" ||
@@ -1280,7 +1290,7 @@ function placeCaretInFocusedTableCell(detail: TableCellCommitDetail): boolean {
 }
 
 function popPendingHostUndoFocus(text: string): PendingHostUndoFocus | null {
-  const cell = findCell(document.activeElement);
+  const cell = findCell(focusedElementIn(view));
   const restore: HostUndoRestoreTarget = cell ? { kind: "tableCell", detail: {
     tableFrom: Number(cell.dataset.tableFrom), rowKind: cell.dataset.rowKind ?? "body", rowIndex: Number(cell.dataset.rowIndex),
     column: Number(cell.dataset.column), from: Number(cell.dataset.sourceFrom), to: Number(cell.dataset.sourceTo),
@@ -1588,6 +1598,47 @@ function updateEditorOptions(value: unknown): void {
   if (effects.length > 0) {
     view.dispatch({ effects });
   }
+  if (comparison?.original.setOptions(originalEditorOptions())) comparison.controller.reapply();
+}
+
+/**
+ * The condition the task actions wait for: no composition under way, and none still waiting to be
+ * sent to the host.
+ */
+function isInputSettled(): boolean {
+  return !editorCompositionActive && pendingEditorComposition === null &&
+    deferredHostDocumentDuringEditorComposition === null &&
+    pendingEditorCommandsAfterComposition.length === 0;
+}
+
+function originalEditorOptions(): Parameters<OriginalEditor["setOptions"]>[0] {
+  return { ...editorOptions, markdownRendering: effectiveMarkdownRenderingOptions(editorOptions) };
+}
+
+function originalHasFocus(): boolean {
+  // The pane and not the editor in it: the find box stands beside the editor.
+  return !!comparison && !!document.activeElement?.closest(".mlrt-diff-pane-original");
+}
+
+/** Commands aimed at the caret must not act on the other side's, which may be out of sight. */
+function refusedInOriginal(): boolean {
+  if (!originalHasFocus()) return false;
+  announceEditorStatus(document, "The original side of a comparison cannot be changed. Use the modified side.");
+  return true;
+}
+
+function isComparisonState(value: unknown): value is ComparisonState {
+  return !!value && typeof value === "object" && "diff" in value && !!value.diff && typeof value.diff === "object" &&
+    "modifiedText" in value && typeof value.modifiedText === "string" && "options" in value && !!value.options;
+}
+
+function isComparisonMessage(value: unknown): value is ComparisonMessage {
+  return isComparisonState(value) && "type" in value && value.type === "comparison";
+}
+
+function isComparisonCommandMessage(value: unknown): value is ComparisonCommandMessage {
+  return !!value && typeof value === "object" && "type" in value && value.type === "comparisonCommand" &&
+    "command" in value && (value.command === "nextChange" || value.command === "previousChange");
 }
 
 function createClipboardDocumentToken(): string {
@@ -2053,7 +2104,7 @@ function focusTableCellAfterRender(detail: TableCellCommitDetail, mayScroll = tr
         `[data-row-index="${detail.rowIndex}"]`,
         `[data-column="${detail.column}"]`,
       ].join("");
-      const cell = document.querySelector<HTMLElement>(selector);
+      const cell = view.dom.querySelector<HTMLElement>(selector);
       if (!cell) {
         // Far from the viewport the table is not drawn. Bring it in and look
         // once more; the caret returns to the cell that was undone.

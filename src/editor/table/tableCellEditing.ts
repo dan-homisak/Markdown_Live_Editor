@@ -44,6 +44,7 @@ import {
   tableShortcutsFacet,
 } from "../tableNavigation";
 import { holdTableColumnSizingWhileTyping } from "./tableLayout";
+import { tableEditorScope } from "../editorScope";
 import { TABLE_CELL_COMMIT_EVENT, writeCellValue } from "./tableSourceWrite";
 
 export { TABLE_CELL_COMMIT_EVENT };
@@ -237,7 +238,7 @@ export function bindTableEditing(
     if (
       directCellDirection &&
       isTableNavigationModifierHeld(
-        wrapper.ownerDocument,
+        tableEditorScope(wrapper),
         tableNavigationModifier,
         event,
       )

@@ -1,4 +1,5 @@
 import { bindingModifiersMatch, parseKeyboardBinding, DEFAULT_TABLE_SHORTCUTS, TableShortcuts } from "../shared/keyboardBinding";
+import { EditorScope, editorScope } from "./editorScope";
 import { Compartment, Extension, Facet } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import {
@@ -17,17 +18,17 @@ export const tableNavigationModifierFacet = Facet.define<
 
 export const tableShortcutsFacet = Facet.define<TableShortcuts, TableShortcuts>({ combine: values => values[0] ?? DEFAULT_TABLE_SHORTCUTS });
 
-const keyStates = new WeakMap<Document, TableNavigationKeyState>();
+const keyStates = new WeakMap<EditorScope, TableNavigationKeyState>();
 
 /** Whether the configured key and modifier combination is held in this webview. */
 export function isTableNavigationModifierHeld(
-  doc: Document,
+  scope: EditorScope,
   key: TableNavigationModifierKey,
   event: KeyboardEvent,
 ): boolean {
   const binding = parseKeyboardBinding(key);
   return !!binding && bindingModifiersMatch(binding, event) &&
-    (!binding.key || (keyStates.get(doc)?.isHeld(binding.key) ?? false));
+    (!binding.key || (keyStates.get(scope)?.isHeld(binding.key) ?? false));
 }
 
 /**
@@ -39,6 +40,7 @@ export function createTableNavigationKeyTracker(): Extension {
     class {
       private readonly state = new TableNavigationKeyState();
       private readonly doc: Document;
+      private readonly scope: EditorScope;
       private readonly ownerWindow: Window | null;
 
       private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -74,8 +76,9 @@ export function createTableNavigationKeyTracker(): Extension {
 
       public constructor(view: EditorView) {
         this.doc = view.dom.ownerDocument;
+        this.scope = editorScope(view);
         this.ownerWindow = this.doc.defaultView;
-        keyStates.set(this.doc, this.state);
+        keyStates.set(this.scope, this.state);
         this.doc.addEventListener("keydown", this.onKeyDown, true);
         this.doc.addEventListener("keyup", this.onKeyUp, true);
         this.doc.addEventListener(
@@ -102,7 +105,7 @@ export function createTableNavigationKeyTracker(): Extension {
         );
         this.ownerWindow?.removeEventListener("pagehide", this.clear, true);
         this.clear();
-        keyStates.delete(this.doc);
+        keyStates.delete(this.scope);
       }
     },
   );

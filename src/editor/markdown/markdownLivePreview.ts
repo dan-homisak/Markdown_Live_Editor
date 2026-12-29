@@ -1,4 +1,6 @@
 import { markdownChangedWindows, markdownRenderTree as syntaxTree } from "./markdownRenderTree";
+import { focusedElementIn } from "../editorScope";
+import { changedSource, foldHidesChange, revealedSource, sourceRevealed } from "./sourceReveal";
 import { ChangeDesc, EditorSelection, EditorState, Extension, Facet, Range, StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, keymap, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import { SyntaxNode, Tree } from "@lezer/common";
@@ -356,11 +358,17 @@ function decorations(state: EditorState, value: Omit<PreviewState, "decorations"
   // Parts are source ordered. A single endpoint handles nested replacements
   // without rescanning every earlier block on each selection/scroll update.
   let coveredTo = -1;
+  // Every part of a construct opens together, whichever of them a change touches.
+  const changes = state.facet(revealedSource), revealed = new Set<string>();
+  const ownerKey = (part: PreviewPart): string => `${part.owner.from}:${part.owner.to}`;
+  if (changes.length) for (const part of value.parts) {
+    if (sourceRevealed(changes, part, part.owner)) revealed.add(ownerKey(part));
+  }
   for (const part of value.parts) {
     if (markdownListRangeHidden(state, part)) continue;
-    const active = part.orderedNumber
+    const active = revealed.has(ownerKey(part)) || (part.orderedNumber
       ? value.focused && state.selection.ranges.some(range => range.from < part.to && range.to >= part.from)
-      : previewOwnerActive(part.owner, state.selection, value.focused, value.projected);
+      : previewOwnerActive(part.owner, state.selection, value.focused, value.projected));
     // Fence rows belong to the document and gutter in both modes. Concealing
     // their glyphs keeps wrapping, line height, and the closing padding row fixed.
     if (part.fence) {
@@ -378,7 +386,8 @@ function decorations(state: EditorState, value: Omit<PreviewState, "decorations"
       continue;
     }
     if (active || part.from < coveredTo) continue;
-    const collapsed = value.folds.get(part.from) ?? part.collapsed ?? false;
+    const collapsed = value.folds.get(part.from) ??
+      (!!part.collapsed && !(part.foldTo && foldHidesChange(state.facet(changedSource), state.doc.lineAt(part.to).to, part.foldTo)));
     ranges.push(Decoration.replace({ block: part.block, inclusive: part.block === true,
       ...(part.kind !== "hide" ? { widget: new PreviewWidget(part, state.doc.sliceString(part.from, part.to), collapsed, value.estimates) } : {}) }).range(part.from, part.to));
     coveredTo = Math.max(coveredTo, part.to);
@@ -417,6 +426,8 @@ export const markdownPreviewField = StateField.define<PreviewState>({
     const changed = syntaxChanged || windows !== value.windows || transaction.state.facet(headingMarkersFacet) !== transaction.startState.facet(headingMarkersFacet);
     if (!changed && !transaction.selection && focused === value.focused && composing === value.composing &&
         projected === value.projected && folds === value.folds &&
+        transaction.state.facet(revealedSource) === transaction.startState.facet(revealedSource) &&
+        transaction.state.facet(changedSource) === transaction.startState.facet(changedSource) &&
         transaction.state.field(markdownListField, false) === transaction.startState.field(markdownListField, false)) return value;
     let parts = value.parts;
     if (transaction.docChanged && !value.composing) {
@@ -461,9 +472,9 @@ export function markdownFenceEntry(state: EditorState, forward: boolean, nextHea
 
 function enterMarkdownFence(view: EditorView, forward: boolean): boolean {
   const selection = view.state.selection;
-  const projection = getDocumentSelectionProjection(view.dom.ownerDocument, selection.main);
+  const projection = getDocumentSelectionProjection(view.dom, selection.main);
   if (!view.hasFocus || view.compositionStarted || view.composing || selection.ranges.length !== 1 ||
-      !selection.main.empty || view.dom.ownerDocument.activeElement?.closest(".mlrt-table-widget") ||
+      !selection.main.empty || focusedElementIn(view)?.closest(".mlrt-table-widget") ||
       (projection && projection.tableRegions.length > 0)) return false;
   const next = view.moveVertically(selection.main, forward);
   const head = markdownFenceEntry(view.state, forward, next.head);
@@ -499,7 +510,7 @@ export function createMarkdownLivePreviewExtensions(screenReaderOptimized: boole
       this.frame = this.view.dom.ownerDocument.defaultView!.requestAnimationFrame(() => {
         this.frame = null;
         this.queued = false;
-        if (this.destroyed || this.view.dom.ownerDocument.hidden || isTablePointerSelectionActive(this.view.dom.ownerDocument)) return;
+        if (this.destroyed || this.view.dom.ownerDocument.hidden || isTablePointerSelectionActive(this.view.dom)) return;
         const view = this.view, field = view.state.field(markdownPreviewField);
         if (field.estimates.width !== view.contentDOM.clientWidth || field.estimates.lineHeight !== view.defaultLineHeight) {
           field.estimates.heights.clear();
@@ -507,7 +518,7 @@ export function createMarkdownLivePreviewExtensions(screenReaderOptimized: boole
           field.estimates.lineHeight = view.defaultLineHeight;
         }
         const effects = [];
-        const focused = view.hasFocus || !!view.dom.ownerDocument.activeElement?.closest(".mlrt-preview-code-header");
+        const focused = view.hasFocus || !!focusedElementIn(view)?.closest(".mlrt-preview-code-header");
         // Mixed table/prose selections already publish their exact linear
         // envelope in state.selection. Do not mirror that range with a later
         // presentation transaction: it would recreate a native browser range

@@ -1,0 +1,214 @@
+import { ChangeDesc, EditorState, Extension, Range, RangeSet, StateEffect, StateField, Text } from "@codemirror/state";
+import { Decoration, DecorationSet, EditorView, GutterMarker, gutterLineClass, WidgetType } from "@codemirror/view";
+import { DocumentDiff, TextRange } from "../../shared/diffModel";
+import { getParsedTables } from "../../shared/tableModel";
+import { changedSource, revealedSource } from "../markdown/sourceReveal";
+
+export type ComparisonSide = "original" | "modified";
+
+/** One changed block as one editor sees it, in offsets, so that it follows edits until the next diff. */
+export interface SideBlock {
+  /** From the start of the first line to the end of the last. Where the other side's lines would go when `empty`. */
+  from: number;
+  to: number;
+  /** This side has no lines in the block. */
+  empty: boolean;
+  /** The other side has none, so the lines are new or gone as a whole. */
+  whole: boolean;
+  inner: readonly TextRange[];
+}
+
+/** Space that keeps the two sides level: before the line at `at`, or below the last line. */
+export interface Filler { at: number; below: boolean; height: number }
+
+export interface ComparisonValue {
+  blocks: readonly SideBlock[];
+  fillers: readonly Filler[];
+  revealed: readonly TextRange[];
+  /** Whether changed lines carry a + or a -. */
+  indicators: boolean;
+  decorations: DecorationSet;
+  gutter: RangeSet<GutterMarker>;
+}
+
+export const setComparisonDiff = StateEffect.define<{ diff: DocumentDiff; indicators: boolean }>();
+export const setComparisonFillers = StateEffect.define<readonly Filler[]>();
+
+export function sideBlocks(doc: Text, diff: DocumentDiff, side: ComparisonSide): SideBlock[] {
+  const other = side === "original" ? "modified" : "original";
+  return diff.blocks.map(block => {
+    const lines = block[side], empty = lines.start === lines.end;
+    const from = lines.start > doc.lines ? doc.length : doc.line(lines.start).from;
+    return {
+      from,
+      to: empty ? from : doc.line(Math.min(doc.lines, lines.end - 1)).to,
+      empty,
+      whole: block[other].start === block[other].end,
+      inner: block.inner.map(change => change[side]),
+    };
+  });
+}
+
+function mapBlock(block: SideBlock, changes: ChangeDesc): SideBlock {
+  const from = changes.mapPos(block.from, -1);
+  return { ...block, from, to: Math.max(from, changes.mapPos(block.to, 1)),
+    inner: block.inner.map(range => {
+      const start = changes.mapPos(range.from, 1);
+      return { from: start, to: Math.max(start, changes.mapPos(range.to, -1)) };
+    }) };
+}
+
+/** Changes that can touch hidden syntax in a line both sides have; whole lines are colored throughout. */
+export function revealedRanges(blocks: readonly SideBlock[]): TextRange[] {
+  return blocks.flatMap(block => block.whole || block.empty ? [] : [...block.inner]);
+}
+
+/** The changed block with lines in this stretch, if there is one. */
+export function blockAt(blocks: readonly SideBlock[], from: number, to: number): SideBlock | undefined {
+  let low = 0, high = blocks.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (blocks[middle].to < from) low = middle + 1;
+    else high = middle;
+  }
+  for (; low < blocks.length && blocks[low].from <= to; low++) if (!blocks[low].empty) return blocks[low];
+  return undefined;
+}
+
+/** Whether a change touches this piece of a changed block. One that ends where the piece starts does not. */
+export function changeWithin(block: SideBlock, from: number, to: number): boolean {
+  let low = 0, high = block.inner.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (block.inner[middle].to < from) low = middle + 1;
+    else high = middle;
+  }
+  for (; low < block.inner.length && block.inner[low].from <= to; low++) {
+    const change = block.inner[low];
+    // An empty one marks text that only the other side has, here or at either end.
+    if (change.from === change.to || (change.from < to && change.to > from)) return true;
+  }
+  return false;
+}
+
+class FillerWidget extends WidgetType {
+  public constructor(private readonly height: number) { super(); }
+  public override eq(other: FillerWidget): boolean { return other.height === this.height; }
+  public override get estimatedHeight(): number { return this.height; }
+  public override toDOM(view: EditorView): HTMLElement {
+    const element = view.dom.ownerDocument.createElement("div");
+    element.className = "mlrt-diff-filler";
+    element.setAttribute("aria-hidden", "true");
+    element.style.height = `${this.height}px`;
+    return element;
+  }
+  public override updateDOM(element: HTMLElement): boolean {
+    element.style.height = `${this.height}px`;
+    return true;
+  }
+  public override ignoreEvent(): boolean { return true; }
+}
+
+/** Where the other side has characters that this side lacks: a bar that takes no room. */
+class PlaceWidget extends WidgetType {
+  public constructor(private readonly className: string) { super(); }
+  public override eq(other: PlaceWidget): boolean { return other.className === this.className; }
+  public override toDOM(view: EditorView): HTMLElement {
+    const element = view.dom.ownerDocument.createElement("span");
+    element.className = this.className;
+    element.setAttribute("aria-hidden", "true");
+    return element;
+  }
+}
+
+class ChangedLineMarker extends GutterMarker {
+  public constructor(public override readonly elementClass: string) { super(); }
+  public override eq(other: ChangedLineMarker): boolean { return other.elementClass === this.elementClass; }
+}
+
+const changedText = Decoration.mark({ class: "mlrt-diff-text" });
+const missingText = Decoration.widget({ widget: new PlaceWidget("mlrt-diff-missing"), side: -1 });
+const lineBreak = Decoration.widget({ widget: new PlaceWidget("mlrt-diff-line-break"), side: 1 });
+const changedLine = Decoration.line({ class: "mlrt-diff-line" });
+const wholeLine = Decoration.line({ class: "mlrt-diff-line mlrt-diff-whole" });
+const plainNumber = new ChangedLineMarker("mlrt-diff-number");
+const signedNumber = new ChangedLineMarker("mlrt-diff-number mlrt-diff-signed");
+
+function build(state: EditorState, blocks: readonly SideBlock[], fillers: readonly Filler[], indicators: boolean): Pick<ComparisonValue, "decorations" | "gutter"> {
+  const decorations: Range<Decoration>[] = [], gutter: Range<GutterMarker>[] = [];
+  const { doc } = state, tables = getParsedTables(doc);
+  // A rendered table owns its source. Its rows are colored in the table itself.
+  let nextTable = 0;
+  const inTable = (position: number): boolean => {
+    while (nextTable < tables.length && tables[nextTable].to < position) nextTable++;
+    return nextTable < tables.length && tables[nextTable].from <= position;
+  };
+  for (const block of blocks) {
+    if (block.empty) continue;
+    // Lines and changes are both in order, so each line goes on where the last one stopped.
+    let first = 0;
+    for (let line = doc.lineAt(block.from); ; line = doc.line(line.number + 1)) {
+      if (!inTable(line.from)) {
+        decorations.push((block.whole ? wholeLine : changedLine).range(line.from));
+        gutter.push((indicators ? signedNumber : plainNumber).range(line.from));
+        if (!block.whole) {
+          while (first < block.inner.length && block.inner[first].to < line.from) first++;
+          for (let index = first; index < block.inner.length && block.inner[index].from <= line.to; index++) {
+            const range = block.inner[index];
+            if (range.from === range.to) decorations.push(missingText.range(range.from));
+            else {
+              const from = Math.max(range.from, line.from), to = Math.min(range.to, line.to);
+              if (from < to) decorations.push(changedText.range(from, to));
+              if (range.to > line.to) decorations.push(lineBreak.range(line.to));
+            }
+          }
+        }
+      }
+      if (line.to >= block.to || line.number === doc.lines) break;
+    }
+  }
+  for (const filler of fillers) {
+    decorations.push(Decoration.widget({ widget: new FillerWidget(filler.height), block: true, side: filler.below ? 1 : -1 })
+      .range(filler.at));
+  }
+  return { decorations: Decoration.set(decorations, true), gutter: RangeSet.of(gutter, true) };
+}
+
+/** Everything one side of a comparison shows on top of the ordinary editor. */
+export function createComparisonField(side: ComparisonSide): { field: StateField<ComparisonValue>; extension: Extension } {
+  const field = StateField.define<ComparisonValue>({
+    create: () => ({ blocks: [], fillers: [], revealed: [], indicators: true, decorations: Decoration.none, gutter: RangeSet.empty }),
+    update(value, transaction) {
+      let { blocks, fillers, revealed, indicators } = value, rebuild = false;
+      if (transaction.docChanged) {
+        blocks = blocks.map(block => mapBlock(block, transaction.changes));
+        fillers = fillers.map(filler => ({ ...filler, at: transaction.changes.mapPos(filler.at, filler.below ? 1 : -1) }));
+        revealed = revealedRanges(blocks);
+        rebuild = true;
+      }
+      for (const effect of transaction.effects) {
+        if (effect.is(setComparisonDiff)) {
+          blocks = sideBlocks(transaction.state.doc, effect.value.diff, side);
+          indicators = effect.value.indicators;
+          revealed = revealedRanges(blocks);
+          rebuild = true;
+        } else if (effect.is(setComparisonFillers)) {
+          fillers = effect.value;
+          rebuild = true;
+        }
+      }
+      if (!rebuild) return value;
+      // A mapped filler can end up inside a line; it returns to a line's edge until it is measured again.
+      const { doc } = transaction.state;
+      const settled = fillers.map(filler => ({ ...filler, at: filler.below ? doc.length : doc.lineAt(filler.at).from }));
+      return { blocks, fillers: settled, revealed, indicators, ...build(transaction.state, blocks, settled, indicators) };
+    },
+    provide: self => [
+      EditorView.decorations.from(self, value => value.decorations),
+      gutterLineClass.from(self, value => value.gutter),
+      revealedSource.from(self, value => value.revealed),
+      changedSource.from(self, value => value.blocks),
+    ],
+  });
+  return { field, extension: [field, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
+}

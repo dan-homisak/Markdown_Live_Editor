@@ -127,7 +127,8 @@ assert.equal(isMarkdownLinkModifier({ ...modifier, ctrlKey: true, getModifierSta
   const ownerDocument = { activeElement: new Surface("table"),
     addEventListener: (_name: string, listener: (event: unknown) => void) => { focusListener = listener; },
     removeEventListener: () => { focusListener = null; } };
-  const view = { dom: { ownerDocument }, contentDOM: { contains: (target: unknown) => target === source } };
+  const otherEditorsTable = new Surface("table");
+  const view = { dom: { ownerDocument, contains: (target: unknown) => target !== otherEditorsTable }, contentDOM: { contains: (target: unknown) => target === source } };
   const instanceModule = { exports: {} };
   vm.runInNewContext(fs.readFileSync(entry, "utf8"), { module: instanceModule, exports: instanceModule.exports,
     Element: Surface, require: (name: string) => name === "@codemirror/view"
@@ -138,7 +139,9 @@ assert.equal(isMarkdownLinkModifier({ ...modifier, ctrlKey: true, getModifierSta
   const reconfigured = new Client(view);
   assert.equal(reconfigured.sourceOwnsContext, false, "palette focus must not reset retained table ownership on reconfigure");
   (focusListener as unknown as (event: unknown) => void)({ target: source });
-  assert.equal(reconfigured.sourceOwnsContext, true); reconfigured.destroy();
+  assert.equal(reconfigured.sourceOwnsContext, true);
+  (focusListener as unknown as (event: unknown) => void)({ target: otherEditorsTable });
+  assert.equal(reconfigured.sourceOwnsContext, true, "a table focused in the other side of a comparison"); reconfigured.destroy();
   const sourceReconfigured = new Client(view); assert.equal(sourceReconfigured.sourceOwnsContext, true); sourceReconfigured.destroy();
 
   const clientExports = instanceModule.exports as typeof import("../editor/markdown/markdownLinks");
@@ -246,11 +249,11 @@ async function host(initialText = "[site](https://example.test)", files?: string
     window: {
       onDidChangeActiveColorTheme: () => new Disposable(),
       createOutputChannel: () => ({ dispose() {}, appendLine() {}, show() {} }),
-      registerCustomEditorProvider: (_id: string, value: any) => { provider = value; return new Disposable(); },
+      registerCustomEditorProvider: (id: string, value: any) => { if (id === "markdownLiveRenderTables.liveEditor") provider = value; return new Disposable(); },
       showWarningMessage: (message: string) => errors.push(message), showErrorMessage: (message: string) => errors.push(message),
       showInformationMessage: (message: string) => errors.push(message),
       showTextDocument: async (target: any) => { shownDocuments.push(target); },
-      tabGroups: { activeTabGroup: { activeTab: { input: new TabInputCustom(document.uri, "markdownLiveRenderTables.liveEditor") } } },
+      tabGroups: { all: [], activeTabGroup: { activeTab: { input: new TabInputCustom(document.uri, "markdownLiveRenderTables.liveEditor") } } },
     },
     commands: { registerCommand: (name: string, callback: () => Promise<void>) => { commands.set(name, callback); return new Disposable(); },
       executeCommand: async (...args: any[]) => { executed.push(args); } },
@@ -293,7 +296,8 @@ async function host(initialText = "[site](https://example.test)", files?: string
     console, process, Buffer, URL, TextEncoder, TextDecoder,
     setTimeout: (callback: () => void) => { timers.set(nextTimer, callback); return nextTimer++; },
     clearTimeout: (id: number) => { timers.delete(id); } }, { filename: entry });
-  hostModule.exports.activate({ extensionUri: { fsPath: process.cwd() }, subscriptions: [] });
+  hostModule.exports.activate({ extensionUri: { fsPath: process.cwd() }, subscriptions: [], asAbsolutePath: (name: string) => path.join(process.cwd(), name),
+    workspaceState: { get: () => undefined, update: () => Promise.resolve() } });
   await provider.resolveCustomTextEditor(document, panel);
   received.fire({ type: "ready" }); await flush();
   const initial = messages.find(message => message.type === "setDocument");

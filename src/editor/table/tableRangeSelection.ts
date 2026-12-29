@@ -1,6 +1,7 @@
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { editorDragPosition } from "../dragPosition";
+import { bindTableToEditor, EditorScope, tableEditorScope } from "../editorScope";
 import { isMarkdownTaskPointerActivation } from "../markdown/markdownPointer";
 import {
   clearDocumentSelectionProjection,
@@ -79,11 +80,11 @@ interface SelectionDocumentState {
   view: EditorView | null;
 }
 
-const states = new WeakMap<Document, SelectionDocumentState>();
+const states = new WeakMap<EditorScope, SelectionDocumentState>();
 
 /** Presentation effects must not restore native ranges during a table drag. */
-export function isTablePointerSelectionActive(doc: Document): boolean {
-  const state = states.get(doc);
+export function isTablePointerSelectionActive(scope: EditorScope): boolean {
+  const state = states.get(scope);
   return !!state?.pointerAnchor && state.pointerCrossedCells;
 }
 
@@ -108,7 +109,8 @@ export function bindTableRangeSelection(
   // and clear resolve the authoritative table themselves before editing.
   const currentTable = (): ParsedTable =>
     getTableWidgetTable(wrapper) ?? getRenderedTableModel(wrapper)!;
-  stateFor(wrapper.ownerDocument).view = view;
+  bindTableToEditor(wrapper, view);
+  stateFor(tableEditorScope(wrapper)).view = view;
 
   const onPointerDown = (event: PointerEvent): void => {
     const start = tableSelectionStart(wrapper, event);
@@ -132,7 +134,7 @@ export function bindTableRangeSelection(
     if (!address) {
       return;
     }
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     // A missing release (for example, an iframe blur) must not leave an old
     // table widget's document listeners attached. A new gesture owns the
     // shared table-selection state only after the previous owner has safely
@@ -143,7 +145,7 @@ export function bindTableRangeSelection(
         selection: EditorSelection.cursor(positionBeforeTable(currentTable()), 1),
       });
     }
-    clearDocumentSelectionProjection(wrapper.ownerDocument);
+    clearDocumentSelectionProjection(tableEditorScope(wrapper));
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
       event.stopPropagation();
@@ -151,7 +153,7 @@ export function bindTableRangeSelection(
       return;
     }
     if (event.shiftKey) {
-      const current = getTableRangeSelection(wrapper.ownerDocument);
+      const current = getTableRangeSelection(tableEditorScope(wrapper));
       const focusedCell = findCell(wrapper.ownerDocument.activeElement);
       const focusedAddress =
         focusedCell && wrapper.contains(focusedCell)
@@ -192,7 +194,7 @@ export function bindTableRangeSelection(
     wrapper.ownerDocument.addEventListener("click", onClickAfterDrag, true);
     state.pointerCleanup = removeDocumentPointerListeners;
     if (state.selection?.wrapper === wrapper) {
-      clearTableRangeSelection(wrapper.ownerDocument);
+      clearTableRangeSelection(tableEditorScope(wrapper));
     }
     if (start.mode === "row") {
       // The rendered source-line gutter is table-owned DOM, not CodeMirror's
@@ -218,7 +220,7 @@ export function bindTableRangeSelection(
     if (!("pointerId" in event)) {
       return;
     }
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (
       state.pointerCleanup !== removeDocumentPointerListeners ||
       state.pointerId !== event.pointerId ||
@@ -245,7 +247,7 @@ export function bindTableRangeSelection(
   };
 
   const updateDragSelection = (event: PointerEvent | MouseEvent): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (
       ("pointerId" in event &&
         state.pointerId !== -1 &&
@@ -285,7 +287,7 @@ export function bindTableRangeSelection(
       event.preventDefault();
       event.stopPropagation();
       const currentSelection = getTableRangeSelection(
-        wrapper.ownerDocument,
+        tableEditorScope(wrapper),
       );
       const selectionUnchanged = Boolean(
         currentSelection?.wrapper === wrapper &&
@@ -296,7 +298,7 @@ export function bindTableRangeSelection(
       lastDocumentDragRange = null;
       lastDocumentDragProjection = null;
       lastDocumentDragDocument = null;
-      clearDocumentSelectionProjection(wrapper.ownerDocument);
+      clearDocumentSelectionProjection(tableEditorScope(wrapper));
       if (!selectionUnchanged) {
         setTableRangeSelection(
           wrapper,
@@ -338,7 +340,7 @@ export function bindTableRangeSelection(
         event.preventDefault();
         event.stopPropagation();
         const currentSelection = getTableRangeSelection(
-          wrapper.ownerDocument,
+          tableEditorScope(wrapper),
         );
         const selectionUnchanged = Boolean(
           currentSelection?.wrapper === wrapper &&
@@ -349,7 +351,7 @@ export function bindTableRangeSelection(
         lastDocumentDragRange = null;
         lastDocumentDragProjection = null;
         lastDocumentDragDocument = null;
-        clearDocumentSelectionProjection(wrapper.ownerDocument);
+        clearDocumentSelectionProjection(tableEditorScope(wrapper));
         if (!selectionUnchanged) {
           setTableRangeSelection(
             wrapper,
@@ -380,7 +382,7 @@ export function bindTableRangeSelection(
     const selectionTarget = cell
       ? { cell, rowSelection: false }
       : documentTargetAtPoint(
-          wrapper.ownerDocument,
+          tableEditorScope(wrapper),
           event.clientX,
           event.clientY,
           wrapper,
@@ -427,7 +429,7 @@ export function bindTableRangeSelection(
     claimPointerCapture(event);
     event.preventDefault();
     event.stopPropagation();
-    clearTableRangeSelection(wrapper.ownerDocument);
+    clearTableRangeSelection(tableEditorScope(wrapper));
     if (!view.hasFocus) {
       view.focus();
     }
@@ -460,7 +462,7 @@ export function bindTableRangeSelection(
   ): void => {
     const currentRange = view.state.selection.main;
     const currentProjection = getDocumentSelectionProjection(
-      wrapper.ownerDocument,
+      tableEditorScope(wrapper),
       currentRange,
     );
     const rangeChanged =
@@ -472,7 +474,7 @@ export function bindTableRangeSelection(
     lastDocumentDragRange = range;
     lastDocumentDragProjection = projection;
     lastDocumentDragDocument = view.state.doc;
-    setDocumentSelectionProjection(wrapper.ownerDocument, projection);
+    setDocumentSelectionProjection(tableEditorScope(wrapper), projection);
     if (!rangeChanged && !projectionChanged) {
       return;
     }
@@ -484,7 +486,7 @@ export function bindTableRangeSelection(
   };
 
   const onPointerMove = (event: PointerEvent): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (state.pointerCleanup !== removeDocumentPointerListeners) {
       return;
     }
@@ -504,7 +506,7 @@ export function bindTableRangeSelection(
   };
 
   const onPointerUp = (event: PointerEvent): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (state.pointerId !== event.pointerId) {
       return;
     }
@@ -525,7 +527,7 @@ export function bindTableRangeSelection(
   };
 
   const onMouseMove = (event: MouseEvent): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     // A preceding PointerEvent may scroll the editor. The compatibility
     // MouseEvent intentionally re-resolves the same viewport coordinate;
     // the publish paths below no-op when the settled selection is identical.
@@ -539,7 +541,7 @@ export function bindTableRangeSelection(
   };
 
   const onMouseUp = (event: MouseEvent): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (suppressNativeMouseDrag) {
       event.preventDefault();
       event.stopPropagation();
@@ -607,7 +609,7 @@ export function bindTableRangeSelection(
       : null;
     if (clampedProjection) {
       setDocumentSelectionProjection(
-        wrapper.ownerDocument,
+        tableEditorScope(wrapper),
         clampedProjection,
       );
     }
@@ -647,7 +649,7 @@ export function bindTableRangeSelection(
 
   const onMouseDown = (event: MouseEvent): void => {
     if (event.ctrlKey || event.metaKey) { event.preventDefault(); return; }
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (event.button !== 0) {
       return;
     }
@@ -686,13 +688,13 @@ export function bindTableRangeSelection(
         selection: EditorSelection.cursor(positionBeforeTable(currentTable()), 1),
       });
     }
-    clearDocumentSelectionProjection(wrapper.ownerDocument);
+    clearDocumentSelectionProjection(tableEditorScope(wrapper));
     wrapper.ownerDocument.addEventListener("mousemove", onMouseMove, true);
     wrapper.ownerDocument.addEventListener("mouseup", onMouseUp, true);
     wrapper.ownerDocument.addEventListener("click", onClickAfterDrag, true);
     state.pointerCleanup = removeDocumentPointerListeners;
     if (state.selection?.wrapper === wrapper) {
-      clearTableRangeSelection(wrapper.ownerDocument);
+      clearTableRangeSelection(tableEditorScope(wrapper));
     }
     if (start?.mode === "row") {
       event.preventDefault();
@@ -715,7 +717,7 @@ export function bindTableRangeSelection(
     restoreFinalRange: boolean,
     expectedGeneration: number | null,
   ): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     const ownsGesture =
       expectedGeneration !== null &&
       expectedGeneration === activeGestureGeneration &&
@@ -772,7 +774,7 @@ export function bindTableRangeSelection(
   };
 
   const onLostPointerCapture = (event: PointerEvent): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (
       event.pointerId !== pointerCaptureId ||
       pointerCaptureGeneration !== activeGestureGeneration ||
@@ -798,7 +800,7 @@ export function bindTableRangeSelection(
   };
 
   const onWindowBlur = (): void => {
-    const state = stateFor(wrapper.ownerDocument);
+    const state = stateFor(tableEditorScope(wrapper));
     if (state.pointerCleanup === removeDocumentPointerListeners) {
       finishDocumentPointerGesture(true, activeGestureGeneration);
     }
@@ -813,8 +815,8 @@ export function bindTableRangeSelection(
           selection: EditorSelection.cursor(positionBeforeTable(latestTable), 1),
         });
       }
-      clearDocumentSelectionProjection(wrapper.ownerDocument);
-      clearTableRangeSelection(wrapper.ownerDocument);
+      clearDocumentSelectionProjection(tableEditorScope(wrapper));
+      clearTableRangeSelection(tableEditorScope(wrapper));
     }
   };
 
@@ -832,13 +834,13 @@ export function bindTableRangeSelection(
     ) {
       return;
     }
-    const selection = getTableRangeSelection(wrapper.ownerDocument);
+    const selection = getTableRangeSelection(tableEditorScope(wrapper));
     if (
       selection?.wrapper === wrapper &&
       event.target instanceof Node &&
       !wrapper.contains(event.target)
     ) {
-      clearTableRangeSelection(wrapper.ownerDocument);
+      clearTableRangeSelection(tableEditorScope(wrapper));
     }
   };
 
@@ -869,7 +871,7 @@ export function bindTableRangeSelection(
       return;
     }
 
-    const selection = getTableRangeSelection(wrapper.ownerDocument);
+    const selection = getTableRangeSelection(tableEditorScope(wrapper));
     if (!selection || selection.wrapper !== wrapper) {
       return;
     }
@@ -879,14 +881,14 @@ export function bindTableRangeSelection(
       event.stopPropagation();
       if (
         selection.pendingCutToken ||
-        getPendingClipboardCut(wrapper.ownerDocument)?.kind === "table"
+        getPendingClipboardCut(tableEditorScope(wrapper))?.kind === "table"
       ) {
         wrapper.dispatchEvent(
           new CustomEvent(TABLE_CUT_CANCEL_EVENT, { bubbles: true }),
         );
       } else {
         const target = cellFromAddress(wrapper, selection.head);
-        clearTableRangeSelection(wrapper.ownerDocument);
+        clearTableRangeSelection(tableEditorScope(wrapper));
         if (target) {
           focusCellAtEnd(target);
         }
@@ -906,7 +908,7 @@ export function bindTableRangeSelection(
         rectangle.left === 0 &&
         rectangle.right === latestTable.columnCount - 1
       ) {
-        clearTableRangeSelection(wrapper.ownerDocument);
+        clearTableRangeSelection(tableEditorScope(wrapper));
         view.focus();
         view.dispatch({
           selection: EditorSelection.range(0, view.state.doc.length),
@@ -947,7 +949,7 @@ export function bindTableRangeSelection(
             true,
           );
         } else {
-          clearTableRangeSelection(wrapper.ownerDocument);
+          clearTableRangeSelection(tableEditorScope(wrapper));
           view.focus();
           selectVisibleTableBoundary(
             view,
@@ -963,7 +965,7 @@ export function bindTableRangeSelection(
           (event.key === "ArrowDown" &&
             selection.head.row === latestTable.body.length))
       ) {
-        clearTableRangeSelection(wrapper.ownerDocument);
+        clearTableRangeSelection(tableEditorScope(wrapper));
         view.focus();
         selectVisibleTableBoundary(
           view,
@@ -1003,7 +1005,7 @@ export function bindTableRangeSelection(
       event.preventDefault();
       event.stopPropagation();
       const target = cellFromAddress(wrapper, selection.head);
-      clearTableRangeSelection(wrapper.ownerDocument);
+      clearTableRangeSelection(tableEditorScope(wrapper));
       if (target) {
         focusCellAtEnd(target);
       }
@@ -1021,7 +1023,7 @@ export function bindTableRangeSelection(
       const target = cellFromAddress(wrapper, selection.head);
       event.preventDefault();
       event.stopPropagation();
-      clearTableRangeSelection(wrapper.ownerDocument);
+      clearTableRangeSelection(tableEditorScope(wrapper));
       if (target) {
         target.focus();
         const nativeSelection = wrapper.ownerDocument.defaultView?.getSelection();
@@ -1078,13 +1080,13 @@ export function bindTableRangeSelection(
 }
 
 export function getTableRangeSelection(
-  doc: Document,
+  scope: EditorScope,
 ): TableRangeSelectionState | null {
-  const documentState = states.get(doc);
+  const documentState = states.get(scope);
   const state = documentState?.selection ?? null;
   if (state && !state.wrapper.isConnected) {
     const replacement = Array.from(
-      doc.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
+      scope.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
     ).find((candidate) => selectionBelongsToWrapper(state, candidate));
     if (replacement) {
       state.wrapper = replacement;
@@ -1121,7 +1123,8 @@ export function setTableRangeSelection(
   cells?: TableCellAddress[],
 ): TableRangeSelectionState {
   const doc = wrapper.ownerDocument;
-  const state = stateFor(doc);
+  const scope = tableEditorScope(wrapper);
+  const state = stateFor(scope);
   const activeView = state.view;
   if (activeView && !activeView.state.selection.main.empty) {
     const activeTable = getTableWidgetTable(wrapper);
@@ -1132,7 +1135,7 @@ export function setTableRangeSelection(
       ),
     });
   }
-  clearDocumentSelectionProjection(doc);
+  clearDocumentSelectionProjection(scope);
   if (state.selection?.wrapper !== wrapper) {
     clearSelectionClasses(state.selection?.wrapper);
   }
@@ -1232,7 +1235,8 @@ export function selectionCells(selection: TableRangeSelectionState): TableCellAd
 
 export function toggleTableSelection(wrapper: HTMLElement, table: ParsedTable, address: TableCellAddress, kind: TableSelectionKind): void {
   const doc = wrapper.ownerDocument;
-  const selection = getTableRangeSelection(doc);
+  const scope = tableEditorScope(wrapper);
+  const selection = getTableRangeSelection(scope);
   const focused = findCell(doc.activeElement);
   const focusedAddress = focused && wrapper.contains(focused) ? addressFromCell(focused) : null;
   const existing = selection?.wrapper === wrapper ? selectionCells(selection) : focusedAddress ? [focusedAddress] : [];
@@ -1241,7 +1245,7 @@ export function toggleTableSelection(wrapper: HTMLElement, table: ParsedTable, a
     : { top: address.row, bottom: address.row, left: address.column, right: address.column };
   const cells = toggleSelectedCells(existing, rectangleCells(target));
   if (!cells.length) {
-    clearTableRangeSelection(doc);
+    clearTableRangeSelection(scope);
     wrapper.focus({ preventScroll: true });
     return;
   }
@@ -1249,8 +1253,8 @@ export function toggleTableSelection(wrapper: HTMLElement, table: ParsedTable, a
   setTableRangeSelection(wrapper, table.from, cells[0], head, true, "cells", cells);
 }
 
-export function clearTableRangeSelection(doc: Document): void {
-  const state = states.get(doc);
+export function clearTableRangeSelection(scope: EditorScope): void {
+  const state = states.get(scope);
   if (!state?.selection) {
     return;
   }
@@ -1261,10 +1265,10 @@ export function clearTableRangeSelection(doc: Document): void {
 }
 
 export function setPendingCutToken(
-  doc: Document,
+  scope: EditorScope,
   token: string | undefined,
 ): void {
-  const selection = getTableRangeSelection(doc);
+  const selection = getTableRangeSelection(scope);
   if (!selection) {
     return;
   }
@@ -1282,7 +1286,7 @@ export function ensureContextCellSelection(
   if (!address) {
     return null;
   }
-  const current = getTableRangeSelection(wrapper.ownerDocument);
+  const current = getTableRangeSelection(tableEditorScope(wrapper));
   if (
     current?.wrapper === wrapper &&
     isCellInSelection(current, address)
@@ -1400,7 +1404,7 @@ function applySelectionClasses(selection: TableRangeSelectionState): void {
 }
 
 function restoreSelectionClasses(wrapper: HTMLElement): void {
-  const selection = states.get(wrapper.ownerDocument)?.selection;
+  const selection = states.get(tableEditorScope(wrapper))?.selection;
   if (
     selection &&
     selectionBelongsToWrapper(selection, wrapper)
@@ -1408,7 +1412,7 @@ function restoreSelectionClasses(wrapper: HTMLElement): void {
     selection.wrapper = wrapper;
     if (!tableSelectionFitsWrapper(selection, wrapper)) {
       discardStaleTableSelection(
-        states.get(wrapper.ownerDocument),
+        states.get(tableEditorScope(wrapper)),
         selection,
       );
       return;
@@ -1481,8 +1485,8 @@ function dispatchSelectionChange(wrapper: HTMLElement): void {
   );
 }
 
-function stateFor(doc: Document): SelectionDocumentState {
-  const current = states.get(doc);
+function stateFor(scope: EditorScope): SelectionDocumentState {
+  const current = states.get(scope);
   if (current) {
     return current;
   }
@@ -1495,7 +1499,7 @@ function stateFor(doc: Document): SelectionDocumentState {
     pointerCleanup: null,
     view: null,
   };
-  states.set(doc, state);
+  states.set(scope, state);
   return state;
 }
 
@@ -1557,17 +1561,17 @@ function regionsForTableToDocument(
 }
 
 function documentTargetAtPoint(
-  doc: Document,
+  scope: EditorScope,
   clientX: number,
   clientY: number,
   excludedWrapper: HTMLElement,
 ): { cell: HTMLElement; rowSelection: boolean } | null {
-  const direct = findCell(doc.elementFromPoint(clientX, clientY));
-  if (direct && !excludedWrapper.contains(direct)) {
+  const direct = findCell(scope.ownerDocument.elementFromPoint(clientX, clientY));
+  if (direct && scope.contains(direct) && !excludedWrapper.contains(direct)) {
     return { cell: direct, rowSelection: false };
   }
   const wrapper = Array.from(
-    doc.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
+    scope.querySelectorAll<HTMLElement>(".mlrt-table-widget"),
   ).find((candidate) => {
     if (candidate === excludedWrapper) {
       return false;

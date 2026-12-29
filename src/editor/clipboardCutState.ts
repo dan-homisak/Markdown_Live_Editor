@@ -1,4 +1,5 @@
 import { CellRectangle } from "../shared/clipboardModel";
+import { EditorScope } from "./editorScope";
 
 export interface PendingTableCut {
   kind: "table";
@@ -39,27 +40,27 @@ export type PendingClipboardCut =
   | PendingDocumentCut
   | PendingCompositeCut;
 
-const pendingCuts = new WeakMap<Document, PendingClipboardCut>();
+const pendingCuts = new WeakMap<EditorScope, PendingClipboardCut>();
 
 export function getPendingClipboardCut(
-  doc: Document,
+  scope: EditorScope,
 ): PendingClipboardCut | null {
-  return pendingCuts.get(doc) ?? null;
+  return pendingCuts.get(scope) ?? null;
 }
 
 export function setPendingClipboardCut(
-  doc: Document,
+  scope: EditorScope,
   pending: PendingClipboardCut,
 ): void {
-  clearPendingClipboardCut(doc);
-  pendingCuts.set(doc, pending);
+  clearPendingClipboardCut(scope);
+  pendingCuts.set(scope, pending);
 }
 
-export function clearPendingClipboardCut(doc: Document): void {
-  pendingCuts.delete(doc);
-  doc.querySelectorAll<HTMLElement>(".mlrt-table-cut-source-pending")
+export function clearPendingClipboardCut(scope: EditorScope): void {
+  pendingCuts.delete(scope);
+  scope.querySelectorAll<HTMLElement>(".mlrt-table-cut-source-pending")
     .forEach((wrapper) => wrapper.classList.remove("mlrt-table-cut-source-pending"));
-  doc.querySelectorAll<HTMLElement>(".mlrt-table-cut-source")
+  scope.querySelectorAll<HTMLElement>(".mlrt-table-cut-source")
     .forEach((cell) =>
       cell.classList.remove(
         "mlrt-table-cut-source",

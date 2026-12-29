@@ -36,7 +36,7 @@ function codeRanges(state: EditorState): { from: number; to: number }[] {
 }
 
 export function createVscodeCodeHighlighting(post: (message: { type: "requestCodeHighlightingConfiguration"; themeName?: string }) => void) {
-  let engine: BrowserCodeHighlighter | undefined;
+  let engine: BrowserCodeHighlighter | undefined, plugins = 0;
   const highlight = (state: EditorState): DecorationSet => Decoration.set(
     (engine?.highlight(state.doc, codeRanges(state)) ?? []).map(token => Decoration.mark({ class: "mlrt-vscode-code-token",
       attributes: { style: codeTokenStyle(token) } }).range(token.from, token.to)), true);
@@ -60,6 +60,7 @@ export function createVscodeCodeHighlighting(post: (message: { type: "requestCod
     private generation = 0;
     private readonly themeObserver: MutationObserver;
     constructor(readonly view: EditorView) {
+      plugins++;
       this.themeObserver = new MutationObserver(() => this.requestConfiguration());
       this.themeObserver.observe(view.dom.ownerDocument.body, { attributes: true,
         attributeFilter: ["data-vscode-theme-id", "data-vscode-theme-name"] });
@@ -82,7 +83,17 @@ export function createVscodeCodeHighlighting(post: (message: { type: "requestCod
       }).catch(error => console.warn(`Code highlighting theme reload failed: ${String(error)}`));
       return true;
     }
-    destroy(): void { this.destroyed = true; this.themeObserver.disconnect(); engine?.dispose(); engine = undefined; }
+    destroy(): void {
+      this.destroyed = true;
+      this.themeObserver.disconnect();
+      plugins--;
+      // An editor that gets a new state replaces its plugins at once and goes on with the same engine.
+      queueMicrotask(() => {
+        if (plugins > 0) return;
+        engine?.dispose();
+        engine = undefined;
+      });
+    }
   }
   const plugin = ViewPlugin.fromClass(NativeCodeHighlighting);
   return {

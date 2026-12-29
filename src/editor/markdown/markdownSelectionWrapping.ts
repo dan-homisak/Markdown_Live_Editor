@@ -1,4 +1,5 @@
 import { isolateHistory } from "@codemirror/commands";
+import { focusedElementIn } from "../editorScope";
 import { EditorSelection, EditorState, Extension, Prec, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { planMarkdownSelectionWrap } from "../../shared/markdownSelectionWrapping";
@@ -28,8 +29,8 @@ export function markdownSelectionWrapTransaction(state: EditorState, character: 
 export function createMarkdownSelectionWrapping(readOnly = false): Extension {
   const wrap = (view: EditorView, character: string): boolean => {
     if (readOnly || view.composing || view.compositionStarted ||
-        !view.state.facet(EditorView.editable) || findCell(view.dom.ownerDocument.activeElement) ||
-        getDocumentSelectionProjection(view.dom.ownerDocument, view.state.selection.main)) return false;
+        !view.state.facet(EditorView.editable) || findCell(focusedElementIn(view)) ||
+        getDocumentSelectionProjection(view.dom, view.state.selection.main)) return false;
     const transaction = markdownSelectionWrapTransaction(view.state, character);
     if (!transaction) return false;
     view.dispatch(transaction);

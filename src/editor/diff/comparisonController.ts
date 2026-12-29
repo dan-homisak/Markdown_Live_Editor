@@ -1,0 +1,398 @@
+import { ChangeDesc, EditorSelection, Extension, StateField } from "@codemirror/state";
+import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
+import { focusedElementIn } from "../editorScope";
+import { ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
+import { alignedLines } from "../../shared/diffModel";
+import { comparisonSegments, counterpart, editorLines, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers } from "./alignment";
+import { ComparisonSide, ComparisonValue, Filler, setComparisonDiff, setComparisonFillers } from "./comparisonField";
+import { changeFrom, overviewMarks } from "./comparisonNavigation";
+import { ComparisonPanes } from "./comparisonPanes";
+import { syncTableRowColors } from "./tableRowColors";
+
+interface Side {
+  view: EditorView;
+  field: StateField<ComparisonValue>;
+  /** What was on screen since the last change of size or font, in offsets and in order. */
+  measured: LineSpan[];
+  /** What those heights depend on. */
+  metrics: string;
+}
+
+/** How often an open composition or a press on a table is looked at again. */
+const RETRY_MS = 50;
+
+/** A guard for a layout that never settles. Measured heights do not depend on fillers, so it should not be needed. */
+const MAXIMUM_ALIGNMENTS_IN_A_ROW = 20;
+
+const measureKey = {};
+
+/**
+ * Reports what an editor has on screen each time it has measured it. A plugin asks within the
+ * editor's own round of measuring, so the answer comes before that frame is painted.
+ */
+export function comparisonMeasuring(measured: (view: EditorView) => void): Extension {
+  const request = (view: EditorView): void => view.requestMeasure({ key: measureKey, read: () => null, write: () => measured(view) });
+  return ViewPlugin.fromClass(class {
+    constructor(view: EditorView) { request(view); }
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged || update.geometryChanged) request(update.view);
+    }
+  });
+}
+
+/** Keeps the two editors of a comparison level, colored and scrolled together. */
+export class ComparisonController {
+  private readonly sides: Record<ComparisonSide, Side>;
+  /** The stretches the diff on show puts level; null while the text is newer than it. */
+  private segments: readonly Segment[] | null = null;
+  private waiting: ComparisonState | null = null;
+  private latest: ComparisonState | null = null;
+  private alignmentQueued = false;
+  private alignmentsInARow = 0;
+  /** Where the last command went, as long as the caret is still where it was put. */
+  private visited: { index: number; head: number } | null = null;
+  /** The side whose position the other one follows: the one last scrolled or worked in. */
+  private leader: ComparisonSide = "modified";
+  private readonly scrolledTo = new Map<EditorView, number>();
+  private readonly viewport: HTMLElement;
+  private readonly marks: Record<ComparisonSide, HTMLElement>;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private pressedOnTable = false;
+  private revealsFirst = false;
+  /** What the marks beside the scrollbar were painted from. */
+  private painted: readonly unknown[] = [];
+
+  /** `isInputSettled` says whether typed text has reached the document and the host. */
+  public constructor(private readonly panes: ComparisonPanes, original: Pick<Side, "view" | "field">, modified: Pick<Side, "view" | "field">,
+    private readonly setOriginalText: (text: string) => void, private readonly isInputSettled: () => boolean) {
+    this.sides = { original: { ...original, measured: [], metrics: "" }, modified: { ...modified, measured: [], metrics: "" } };
+    const child = (className: string): HTMLElement => {
+      const element = panes.overview.ownerDocument.createElement("div");
+      element.className = className;
+      panes.overview.append(element);
+      return element;
+    };
+    this.marks = { original: child("mlrt-diff-marks mlrt-diff-marks-original"), modified: child("mlrt-diff-marks mlrt-diff-marks-modified") };
+    this.viewport = child("mlrt-diff-viewport");
+    for (const name of ["original", "modified"] as const) {
+      const { view } = this.sides[name], lead = (): void => { this.leader = name; };
+      view.scrollDOM.addEventListener("scroll", () => this.scrolled(name), { passive: true });
+      for (const event of ["pointerdown", "keydown", "focusin"]) panes[name].addEventListener(event, lead, { capture: true, passive: true });
+    }
+    const page = panes.root.ownerDocument;
+    page.addEventListener("pointerdown", event => {
+      this.pressedOnTable = event.target instanceof Element && !!event.target.closest(".mlrt-table-widget");
+    }, { capture: true, passive: true });
+    // A release outside the window is not reported; the next movement shows it.
+    page.addEventListener("pointermove", event => { if (event.buttons === 0) this.pressedOnTable = false; }, { capture: true, passive: true });
+    for (const event of ["pointerup", "pointercancel"]) page.addEventListener(event, () => { this.pressedOnTable = false; }, { capture: true, passive: true });
+    panes.root.addEventListener("wheel", event => this.scrollBoth(event), { passive: false });
+    panes.overview.addEventListener("pointerdown", event => this.dragViewport(event));
+    panes.onLayout(() => {
+      this.alignmentsInARow = 0;
+      original.view.requestMeasure();
+      modified.view.requestMeasure();
+      this.paintOverview();
+    });
+  }
+
+  public apply(state: ComparisonState): void {
+    if (state.originalText !== undefined) this.setOriginalText(state.originalText);
+    this.latest = state;
+    this.waiting = state;
+    this.showWaiting();
+  }
+
+  /** The original editor started over, so what it showed has to be shown again. */
+  public reapply(): void {
+    if (this.latest && !this.waiting) this.waiting = this.latest;
+    // The setting behind it may have changed any height, also of lines that are not on screen now.
+    for (const { view } of Object.values(this.sides)) {
+      this.sideOf(view)!.measured = [];
+      view.requestMeasure({ key: measureKey, read: () => null, write: () => this.measured(view) });
+    }
+    this.showWaiting();
+  }
+
+  private sideOf(view: EditorView): Side | undefined {
+    return Object.values(this.sides).find(side => side.view === view);
+  }
+
+  /** Text is being composed, or a table is being dragged in. Its page must not change under it. */
+  private isBusy(): boolean {
+    return this.pressedOnTable || !this.isInputSettled() || Object.values(this.sides).some(({ view }) =>
+      view.composing || view.compositionStarted || !!view.contentDOM.querySelector('.mlrt-table-cell[data-composing="true"]'));
+  }
+
+  private tryLater(): void {
+    this.retry ??= setTimeout(() => {
+      this.retry = undefined;
+      this.showWaiting();
+      this.align();
+    }, RETRY_MS);
+  }
+
+  /** Called with every update of either editor. */
+  public update(side: ComparisonSide, update: ViewUpdate): void {
+    if (update.docChanged) {
+      this.segments = null;
+      this.visited = null;
+      this.sides[side].measured = mapSpans(this.sides[side].measured, update.changes);
+      if (this.waiting) queueMicrotask(() => this.showWaiting());
+    }
+    if (update.selectionSet && side === "modified" && this.visited?.head !== update.state.selection.main.head) this.visited = null;
+    if (update.docChanged || update.viewportChanged || update.geometryChanged) syncTableRowColors(update.view, this.sides[side].field);
+  }
+
+  /** Called when an editor knows the heights of what it has on screen. */
+  public measured(view: EditorView): void {
+    const side = this.sideOf(view);
+    if (!side) return;
+    const metrics = `${view.contentDOM.clientWidth} ${view.defaultLineHeight} ${view.defaultCharacterWidth}`;
+    if (metrics !== side.metrics) side.measured = [];
+    side.metrics = metrics;
+    side.measured = addSpan(side.measured, view.viewport);
+    this.queueAlignment();
+  }
+
+  public run(command: ComparisonCommandMessage["command"]): void {
+    // Text that is being composed keeps its caret.
+    if (this.isBusy()) return;
+    const { view, field } = this.sides.modified, { blocks } = view.state.field(field);
+    // In a table the caret is the cell's, and the editor's own is where it was before.
+    const cell = focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell[data-source-from]");
+    const head = cell ? Math.min(Number(cell.dataset.sourceFrom), view.state.doc.length) : view.state.selection.main.head;
+    const index = !cell && this.visited?.head === head && blocks.length > 0
+      ? (this.visited.index + (command === "nextChange" ? 1 : blocks.length - 1)) % blocks.length
+      : changeFrom(blocks.map(block => view.state.doc.lineAt(block.from).number), view.state.doc.lineAt(head).number,
+        view.state.doc.lines, command === "nextChange" ? "next" : "previous");
+    if (index === null) return;
+    // The keys go where the caret goes. Leaving a cell first hands in what was typed there.
+    for (const side of Object.values(this.sides)) focusedElementIn(side.view)?.closest<HTMLElement>(".mlrt-table-cell")?.blur();
+    this.goTo(index);
+    view.focus();
+  }
+
+  /** At once, or when the changes are known. */
+  public revealFirstChange(): void {
+    this.revealsFirst = this.waiting !== null;
+    if (!this.waiting && this.sides.modified.view.state.field(this.sides.modified.field).blocks.length > 0) this.goTo(0);
+  }
+
+  private goTo(index: number): void {
+    this.leader = "modified";
+    const { view, field } = this.sides.modified, block = view.state.field(field).blocks[index];
+    view.dispatch({
+      selection: EditorSelection.cursor(block.from),
+      effects: EditorView.scrollIntoView(EditorSelection.range(block.from, block.to), { y: "center" }),
+    });
+    // A caret does not stay in a rendered table. The table's guard moves it in a microtask.
+    queueMicrotask(() => queueMicrotask(() => { this.visited = { index, head: view.state.selection.main.head }; }));
+  }
+
+  private showWaiting(): void {
+    const { waiting } = this, { original, modified } = this.sides;
+    if (!waiting) return;
+    const text = modified.view.state.doc.toString();
+    if (comparisonFingerprint(text) !== waiting.modifiedText) return;
+    if (this.isBusy()) {
+      this.tryLater();
+      return;
+    }
+    this.waiting = null;
+    const effects = setComparisonDiff.of({ diff: waiting.diff, indicators: waiting.options.indicators });
+    original.view.dispatch({ effects });
+    modified.view.dispatch({ effects });
+    this.segments = comparisonSegments(alignedLines(original.view.state.doc.toString(), text, waiting.diff),
+      [original.view.state.doc.lines + 1, modified.view.state.doc.lines + 1], waiting.diff.blocks);
+    syncTableRowColors(original.view, original.field);
+    syncTableRowColors(modified.view, modified.field);
+    this.align();
+    // Whoever has begun to read or to write by now stays there.
+    const untouched = modified.view.scrollDOM.scrollTop < 1 && modified.view.state.selection.main.head === 0;
+    if (this.revealsFirst && untouched) this.revealFirstChange();
+    this.revealsFirst = false;
+  }
+
+  /** After the measuring that is under way, and still before the next paint. */
+  private queueAlignment(): void {
+    if (this.alignmentQueued) return;
+    this.alignmentQueued = true;
+    queueMicrotask(() => {
+      this.alignmentQueued = false;
+      this.align();
+    });
+  }
+
+  private align(): void {
+    const { original, modified } = this.sides, { segments } = this;
+    if (!segments) return;
+    if (this.isBusy()) {
+      this.tryLater();
+      this.follow();
+      return;
+    }
+    const spaces = levelSides(segments, this.lines("original"), this.lines("modified"));
+    const next = { original: toFillers(original.view, spaces.original), modified: toFillers(modified.view, spaces.modified) };
+    const changed = (["original", "modified"] as const).filter(name => !sameFillers(next[name], this.fillers(name)));
+    if (changed.length === 0) this.alignmentsInARow = 0;
+    else if (++this.alignmentsInARow <= MAXIMUM_ALIGNMENTS_IN_A_ROW) {
+      // What is being read stays where it is when room is made above it.
+      const place = this.topLine(this.leader);
+      for (const name of changed) this.sides[name].view.dispatch({ effects: setComparisonFillers.of(next[name]) });
+      const { view } = this.sides[this.leader];
+      if (changed.includes(this.leader)) this.setScroll(this.leader, textTop(view, this.fillers(this.leader), place.line) + place.offset);
+    }
+    this.follow();
+    this.paintOverview();
+  }
+
+  private fillers(name: ComparisonSide): readonly Filler[] {
+    const { view, field } = this.sides[name];
+    return view.state.field(field).fillers;
+  }
+
+  private lines(name: ComparisonSide): ReturnType<typeof editorLines> {
+    const { view, measured } = this.sides[name];
+    return editorLines(view, this.fillers(name), measured);
+  }
+
+  /** The last line that starts at or above the top of the pane, and how far above. */
+  private topLine(name: ComparisonSide): { line: number; offset: number } {
+    const { view } = this.sides[name], top = view.scrollDOM.scrollTop, fillers = this.fillers(name);
+    let line = view.state.doc.lineAt(view.lineBlockAtHeight(top).from).number;
+    if (line > 1 && textTop(view, fillers, line) > top) line = view.state.doc.lineAt(view.lineBlockAt(view.state.doc.line(line).from - 1).from).number;
+    return { line, offset: top - textTop(view, fillers, line) };
+  }
+
+  /** Puts the other side level with the leader. The heights far above may differ, so the position is found by line. */
+  private follow(): void {
+    const follower = this.leader === "modified" ? "original" : "modified";
+    const { view } = this.sides[this.leader], { segments } = this, top = view.scrollDOM.scrollTop;
+    let target = top;
+    if (segments) {
+      const place = counterpart(segments, this.leader, this.topLine(this.leader).line);
+      target = textTop(this.sides[follower].view, this.fillers(follower), place.other) + top - textTop(view, this.fillers(this.leader), place.line);
+    }
+    this.setScroll(follower, target);
+    this.paintViewport();
+  }
+
+  private setScroll(name: ComparisonSide, top: number): void {
+    const { view } = this.sides[name];
+    if (Math.abs(view.scrollDOM.scrollTop - top) > 0.05) view.scrollDOM.scrollTop = top;
+    this.scrolledTo.set(view, view.scrollDOM.scrollTop);
+  }
+
+  private scrolled(name: ComparisonSide): void {
+    const { view } = this.sides[name];
+    // Setting a position reports a scroll as well. That one has nothing to pass on.
+    if (this.scrolledTo.get(view) === view.scrollDOM.scrollTop) return;
+    this.scrolledTo.set(view, view.scrollDOM.scrollTop);
+    this.follow();
+  }
+
+  private scrollTo(top: number): void {
+    this.leader = "modified";
+    this.setScroll("modified", top);
+    this.follow();
+  }
+
+  /** Both sides move in the same frame. Following scroll events alone, one would trail the other. */
+  private scrollBoth(event: WheelEvent): void {
+    if (event.defaultPrevented || event.ctrlKey || event.shiftKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const { root } = this.panes;
+    for (let element = event.target instanceof Element ? event.target : null; element && element !== root; element = element.parentElement) {
+      if (element.classList.contains("cm-scroller")) break;
+      // A list or a source box with its own scrollbar goes first, as anywhere else.
+      if (element.scrollHeight > element.clientHeight + 1 && /auto|scroll/u.test(getComputedStyle(element).overflowY)) return;
+    }
+    const { view } = this.sides.modified, { scrollDOM } = view;
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? view.defaultLineHeight
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? scrollDOM.clientHeight : 1;
+    const limit = Math.max(0, scrollDOM.scrollHeight - scrollDOM.clientHeight);
+    const top = Math.min(limit, Math.max(0, scrollDOM.scrollTop + event.deltaY * unit));
+    event.preventDefault();
+    if (top !== scrollDOM.scrollTop) this.scrollTo(top);
+  }
+
+  /** Marks both sides by the heights of the modified one, so that a change is one row of the ruler. */
+  private paintOverview(): void {
+    const { overview } = this.panes, height = overview.clientHeight, { original, modified } = this.sides;
+    const from = [height, this.segments, this.fillers("original"), this.fillers("modified"),
+      original.view.scrollDOM.scrollHeight, modified.view.scrollDOM.scrollHeight];
+    if (from.every((value, index) => value === this.painted[index])) {
+      this.paintViewport();
+      return;
+    }
+    this.painted = from;
+    const scale = height / Math.max(1, modified.view.scrollDOM.scrollHeight);
+    const spans: Record<ComparisonSide, { top: number; bottom: number }[]> = { original: [], modified: [] };
+    const lines = { original: this.lines("original"), modified: this.lines("modified") };
+    for (const segment of this.segments ?? []) {
+      if (!segment.changed) continue;
+      const top = textTop(modified.view, this.fillers("modified"), segment.modified.from);
+      for (const name of ["original", "modified"] as const) {
+        const { from, to } = segment[name];
+        if (from < to) spans[name].push({ top, bottom: top + lines[name].top(to) - lines[name].top(from) });
+      }
+    }
+    for (const name of ["original", "modified"] as const) {
+      this.marks[name].replaceChildren(...overviewMarks(spans[name], scale, height).map(mark => {
+        const element = overview.ownerDocument.createElement("div");
+        element.style.top = `${mark.top}px`;
+        element.style.height = `${mark.height}px`;
+        return element;
+      }));
+    }
+    this.paintViewport();
+  }
+
+  private paintViewport(): void {
+    const { scrollDOM } = this.sides.modified.view, height = this.panes.overview.clientHeight;
+    const scale = height / Math.max(1, scrollDOM.scrollHeight);
+    this.viewport.hidden = scrollDOM.scrollHeight <= scrollDOM.clientHeight;
+    this.viewport.style.top = `${scrollDOM.scrollTop * scale}px`;
+    this.viewport.style.height = `${scrollDOM.clientHeight * scale}px`;
+  }
+
+  /** Works as the scrollbar beside it: a press elsewhere goes there first. */
+  private dragViewport(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const { overview } = this.panes, { scrollDOM } = this.sides.modified.view;
+    const box = overview.getBoundingClientRect(), scale = scrollDOM.scrollHeight / Math.max(1, box.height);
+    const at = (event.clientY - box.top) * scale;
+    if (at < scrollDOM.scrollTop || at > scrollDOM.scrollTop + scrollDOM.clientHeight) this.scrollTo(at - scrollDOM.clientHeight / 2);
+    const start = scrollDOM.scrollTop, from = event.clientY;
+    overview.setPointerCapture(event.pointerId);
+    overview.classList.add("mlrt-diff-overview-active");
+    const move = (next: PointerEvent): void => this.scrollTo(start + (next.clientY - from) * scale);
+    const end = (): void => {
+      overview.classList.remove("mlrt-diff-overview-active");
+      overview.removeEventListener("pointermove", move);
+      overview.removeEventListener("lostpointercapture", end);
+    };
+    overview.addEventListener("pointermove", move);
+    overview.addEventListener("lostpointercapture", end);
+  }
+}
+
+function addSpan(spans: readonly LineSpan[], added: LineSpan): LineSpan[] {
+  const result: LineSpan[] = [];
+  let { from, to } = added;
+  for (const span of spans) {
+    // Neighbors are one line break apart.
+    if (span.to + 1 < from || span.from > to + 1) result.push(span);
+    else ({ from, to } = { from: Math.min(from, span.from), to: Math.max(to, span.to) });
+  }
+  return [...result, { from, to }].sort((a, b) => a.from - b.from);
+}
+
+function mapSpans(spans: readonly LineSpan[], changes: ChangeDesc): LineSpan[] {
+  // The editor measures edited text again before it is painted.
+  return spans.flatMap(span => {
+    const from = changes.mapPos(span.from, 1), to = changes.mapPos(span.to, -1);
+    return from < to ? [{ from, to }] : [];
+  });
+}

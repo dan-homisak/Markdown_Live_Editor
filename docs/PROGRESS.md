@@ -10,15 +10,16 @@ Updated: 2026-12-29.
 - Product source differs from 047e615 in these places: the list-nesting fix of milestone 3, the
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
-  typing in milestone 9, the corrections of milestone 10, pasting inside code in
-  milestone 14, and the faster classification of milestone 15. The extension version counts the
-  commits on `main` (A36). The installed version is the one of the last merge.
+  typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
+  rendered comparisons in milestone 15, and the faster classification of milestone 16. The
+  extension version counts the commits on `main` (A36). The installed version is the one of the
+  last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
 - Gates that pass: unit tests; the visual, structure-control, toggle, save-and-typing,
-  editing-surface, editor-state, find, wikilink, rendering and whole-surface release host
-  checks; the documentation and privacy checks; the agent tooling tests; and the install. They
+  editing-surface, editor-state, find, wikilink, comparison, rendering and whole-surface release
+  host checks; the documentation and privacy checks; the agent tooling tests; and the install. They
   pass on macOS as well since 2026-12-29. Two host runs are not gates: the preview-only run, which reports a
   console warning, and the code-highlighting check, which times out on some runs. See
   [TESTING](TESTING.md).
@@ -1020,7 +1021,62 @@ selection. Rich content without plain text is still converted, so that nothing i
 Not exercised: the other host checks, because nothing they cover changed; what real applications
 put on the clipboard; host checks on Windows and Linux.
 
-## Milestone 15: typing in long documents with lists and tables (2026-12-29)
+## Milestone 15: rendered comparisons, side by side (2026-12-29)
+
+Decisions A39 to A43; step 1 of [the plan](plans/2026-12-29-rendered-diff.md). The eye button on a stock
+Markdown diff shows both versions rendered in the same tab, with the stock colors, signs, gaps,
+divider, marks and shortcuts, and switches back. The behavior is in section 13 of the
+[design spec](DESIGN_SPEC.md), the code in [ARCHITECTURE](ARCHITECTURE.md#comparisons).
+
+- **New package:** `@vscode/diff` 0.0.2-145, MIT, no dependencies, in a worker bundle of the
+  host, `dist/diffWorker.js`. It makes no network request. Its result is verified before use.
+- **State per editor.** Table selection, selection ownership and clipboard state were kept once
+  per page. They are kept per editor now, because two editors share the page of a comparison.
+- **Two defects found on the way.** A document that an extension only provides the text of, with
+  no file system behind it, could be edited in the live editor until the host refused the edit; it is
+  read-only now, as in the stock editor. The find box of the original side opened find on the other
+  side when asked again.
+- **Leveling was redone once.** Gaps computed from absolute heights never settled below rendered
+  tables, because CodeMirror guesses the height of lines it has not drawn and every gap changes
+  the guess. They come from lines measured on both sides now.
+
+- **Reviewed** by the `invariant-reviewer` subagent, which found no wrong write to a file and eleven
+  things to fix; all are fixed. The largest: the engine kept the extension host busy for up to
+  `diffEditor.maxComputationTime`, 5 s for 1,000 lines with a quarter of their words changed. It runs
+  in a worker now. The others: Undo of a cell edit, task commands and next and previous acted on the
+  wrong side or left the focus behind; a change in a folded callout or a row of dashes was not
+  visible; the original could go stale, stay under another title or lose its code colors; and two
+  computations grew too fast with the number of changes.
+- **Tables stand out as text does (A43).** Beside a shaded header the color of a change was 28%
+  closer to its surroundings than in the text, and no cell had the stronger color.
+
+### Verification
+
+macOS, VS Code 1.150, Node.js 24, on the final code unless stated.
+
+- `npm test`: exit 0, 108 of 108 and both bundle checks, with a comparison section in the lifecycle
+  check. `npm run test:agent`: 50 of 50.
+- `node scripts/edh-diff-check.mjs`: 17 of 17 sections in the default theme. The sections `swap` and
+  `tables` also with `Default Light Modern` and `Default High Contrast`; the screenshots of the
+  tables were opened in all three.
+- Painted colors, as distance in OKLab from the unchanged neighbor: changed words 0.213 and changed
+  cells 0.211 on the original side in the dark theme, 0.184 and 0.184 in the light one.
+- The visual and release host checks exit 0; `qa/edh-stock.png` and `qa/edh-live.png` opened, the
+  ordinary live editor is unchanged. The other eight older host checks and the code-highlighting
+  check exit 0 on the commit before the table colors, which only a comparison loads.
+- One of three release runs that day failed in "recovery switch retains source row positions": the
+  page did not follow a changed settings file in time. The same build passed 17 of 17 right after.
+- A document of 18,338 lines with 416 changes, `--measure`: shown after 2.3 s, against 1.0 s for the
+  live editor alone; scrolling 15.5 ms a frame in the median and 31.3 ms at worst; typing 262 ms a
+  key, against 254 ms in the live editor alone. Milestone 16 made both faster. 5,000 lines with
+  small edits everywhere: scrolling 8.5 ms in the median, 24 ms at worst.
+- The webview bundle grew by 53,457 bytes (12,509 compressed) and the host bundle by 19,513
+  (4,766 compressed); the worker bundle has 85,258 (16,853 compressed).
+
+Not exercised: Windows and Linux; a comparison opened by GitLens, which the check stands in for with
+ordinary `vscode.diff` tabs; a screen reader; input methods.
+
+## Milestone 16: typing in long documents with lists and tables (2026-12-29)
 
 Every edit classifies the lists, the document index (headings, footnotes, numbers) and the list
 markers of the whole document. For each syntax node, and for each marker, all three looked at
@@ -1048,10 +1104,11 @@ a paragraph with strong text, code and a link, a list of two items and a table o
 | The same with one numbered list and one link by reference | 381.3 ms (95%: 833), one run | 58.1 ms (95%: 81), one run |
 | 100,002 lines, 9,091 lists and tables | not measured | 169.5 ms (95%: 185), one run |
 
-The builds ran alternately, without a profiler; the third run and the second row are of the final
-build. In plain Node, on 18,337 lines of such blocks,
-the index went from 116 to 4 ms and the lists from 204 to 4 ms, and both now grow in proportion
-to the length.
+The builds ran alternately, without a profiler, before milestone 15 was merged in; the third run
+and the second row include the change to reference links. In plain Node, on 18,337 lines of such
+blocks, the index went from 116 to 4 ms and the lists from 204 to 4 ms, and both now grow in
+proportion to the length.
+
 - Red first: `src/test/markdownClassificationWork.test.ts` counts how often a table's position is
   read. The old code failed it for the index, the markers and the reference link, for example
   84,550 reads for 1,151 nodes and 50 tables. It also compares both lookups with looking at every
@@ -1094,12 +1151,12 @@ build.
 - **Typing is slower than the target in long documents.** The spec wants rendering to add at most
   8 ms a key at 10,000 lines and 16 ms at 100,000, in 95% of cases. The whole time a key takes was
   measured: a median of 28 ms at 100,000 mostly plain lines (milestone 7, find closed), and with a
-  list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 15).
+  list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 16).
   It now grows with the length of the document and is spread over several passes over all of it:
   the lists and the index, the list markers, the preview parts, and CodeMirror's comparison of
   decorations and table heights. A numbered list or a footnote anywhere in the document makes
-  each key project the preview of the whole document again; that is most of the 58 ms measured
-  with one.
+  each key project the preview of the whole document again; that is about half of the 58 ms
+  measured with one.
 - **A replacement rewrites the whole of each cell it changes**, as an edit typed into the cell
   does: elsewhere in that cell `<br/>` becomes `<br>`, `&vert;` the numeric entity, and a
   non-breaking space a space. Replace All does this in every cell it touches. The README says
@@ -1142,7 +1199,7 @@ build.
 - **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
   `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.
 - **Most performance targets are unmeasured for the current design.** Apart from typing
-  (milestones 7 and 15), the spec's large-file targets were last measured on version 0.1.174.
+  (milestones 7 and 16), the spec's large-file targets were last measured on version 0.1.174.
 - **Manual coverage never recorded:** OS input method sessions and a screen reader.
 - **`scripts/` is flat**, and some case modules are named for when they were written (P08).
 - **The README screenshot is the only image.** It shows the dark theme.

@@ -15,6 +15,7 @@ const common = { absWorkingDir: root, bundle: true, write: false, metafile: true
 const definitions = {
   webview: { ...common, entryPoints: ["src/webview/liveEditor.ts"], platform: "browser", format: "iife", target: "es2022", outfile: path.join(root, "media/liveEditor.js") },
   extensionHost: { ...common, entryPoints: ["src/extension.ts"], platform: "node", format: "cjs", target: "node20", external: ["vscode"], sourcemap: true, outfile: path.join(root, "dist/extension.js") },
+  diffWorker: { ...common, entryPoints: ["src/host/diffWorker.ts"], platform: "node", format: "cjs", target: "node20", outfile: path.join(root, "dist/diffWorker.js") },
 };
 const packages = new Map();
 const bundles = {};
@@ -36,7 +37,7 @@ for (const [name, options] of Object.entries(definitions)) {
       if (!entry) {
         const manifest = JSON.parse(await readFile(path.join(root, directory, "package.json"), "utf8"));
         entry = { name: manifest.name, version: manifest.version, license: manifest.license,
-          directory, outputContributions: { webview: 0, extensionHost: 0 } };
+          directory, outputContributions: Object.fromEntries(Object.keys(definitions).map(bundle => [bundle, 0])) };
         packages.set(directory, entry);
       }
       entry.outputContributions[name] += contribution.bytesInOutput;
@@ -74,8 +75,8 @@ const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encodin
 const recordPath = path.join(root, "qa/markdown-rendering-bundle-impact.json");
 const previous = await readFile(recordPath, "utf8").then(JSON.parse, () => null);
 const delta = previous && Object.fromEntries(Object.keys(bundles).map(name => [name, {
-  bytes: bundles[name].bytes - previous.bundles[name].bytes,
-  gzipBytes: bundles[name].gzipBytes - previous.bundles[name].gzipBytes }]));
+  bytes: bundles[name].bytes - (previous.bundles[name]?.bytes ?? 0),
+  gzipBytes: bundles[name].gzipBytes - (previous.bundles[name]?.gzipBytes ?? 0) }]));
 const baseline = previous && { revision: previous.revision, recordedAt: previous.recordedAt, bundles: previous.bundles };
 const languageRoots = new Set(["@codemirror/lang-javascript", "@codemirror/lang-json", "@codemirror/lang-python", "@codemirror/lang-yaml", "@codemirror/legacy-modes"]);
 const inventory = [...packages.values()].sort((a, b) => a.name.localeCompare(b.name));
