@@ -33,8 +33,21 @@ export interface RegionOptions {
   revealLines: number;
 }
 
+/** `editor.renderLineHighlight`: how the line with the caret is marked, in the text and beside it. */
+export interface CaretLineOptions {
+  text: boolean;
+  numbers: boolean;
+  /** `editor.renderLineHighlightOnlyWhenFocus` */
+  focusedOnly: boolean;
+  /** Whether the caret has a mark on the scrollbar: not `editor.hideCursorInOverviewRuler`. */
+  ruler: boolean;
+  /** `editor.overviewRulerBorder`: the thin line around the place of the scrollbar. */
+  rulerBorder: boolean;
+}
+
 export interface ComparisonOptions {
   view: ViewModeOptions;
+  caretLine: CaretLineOptions;
   regions: RegionOptions;
   /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
   indicators: boolean;

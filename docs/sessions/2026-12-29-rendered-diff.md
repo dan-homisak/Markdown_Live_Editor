@@ -5,11 +5,10 @@ Status: open · Updated: 2026-12-29
 ## State now
 
 - Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
-  `live-diff-automatic`. Steps 1 to 4 are merged (4270e08)
-- Next step: checkpoint 26 is written; last runs of all checks, enlarged looks in three themes, then merge and install
-  pull request 11
+  `live-diff-automatic`, pull request 11. Steps 1 to 4 are merged (4270e08)
+- Next step: all checks once more on the final commit; then merge and install pull request 11
 - Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
-- Uncommitted: everything of checkpoint 26
+- Uncommitted: everything of checkpoint 27
 - Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
@@ -28,8 +27,6 @@ Status: open · Updated: 2026-12-29
   stays and must be closed, after looking the tab up again: the earlier reference throws.
 - Rejected: a custom editor shown by the stock diff (two pages, Undo does not reach the document), the proposed
   `customEditorDiffs` API (needs a launch flag), and the original in a nested frame (no shortcuts, no copy).
-- Learned: Claude Code finds its diff by its tab and takes the tab closing as a rejection.
-- The view type is `Markdown Diff Editor`: the breadcrumbs show the raw identifier.
 - Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the file. So the
   way in with unsaved changes goes through the plain file, and the way back leaves the rendered tab open.
 
@@ -39,8 +36,6 @@ Status: open · Updated: 2026-12-29
   both sides are the same lines. 6,000 random pairs of documents: none fell back to the engine's blocks.
 - A natural row height cannot be read while a least height is set, so only the lower row of a pair ever gets one.
 - Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
-- Undo by key failed whenever the test window had no focus, also in a stock editor: the chat input counted as focused.
-  The check starts without that panel and emulates the focus.
 
 ### 15. Review of step 2, fixed
 
@@ -53,25 +48,15 @@ Status: open · Updated: 2026-12-29
 - Learned: the rendering check failed behind a locked screen on `main` as well. Its page has no focus there,
   and source at the caret needs it. It emulates the focus now, as the comparison check does.
 
-### 16. Step 3: what the stock arrows do
+### 16. Step 3: what the stock arrows do (merged)
 
-- Stock facts: an item per change in the 35 px strip, 34 px wide, as high as the change on the modified side. A
-  2 px line in `menu.separatorBackground` runs through it at half the width. The button is in the middle, kept
-  inside the visible part, on `editorGutter.itemBackground` with radius 4 px and `editorGutter.itemGlyphForeground`;
-  label padding 1 by 2 px. Items fade in over 0.1 s while the pointer is over the strip and out over 0.7 s.
-- With text selected on the modified side that meets changed characters, one item that always shows takes the
-  place of all others and covers the selected changes only.
-- Done: `diffRevert.ts` (`Reverts`), `tableRevert.ts`, `comparisonActions.ts`, and the arrows in the controller.
 - Rules in tables: a cell comes back with its padding, and with the last change of a row the row is the
-  original's again. An added row or column goes when all of it is selected; one that is gone returns when what is
-  on both sides of its place is selected as a whole. A table that is not compared by cell comes over whole or not at all.
-  Reason: by the cell's own ranges, "one" beside a removed column became "one1".
+  original's again. A table that is not compared by cell comes over whole or not at all.
 - A table drops its selection on any press outside it, before the click: the arrow takes the selection at the press
   (window, capture) and stays until the release.
-- Tried with the proposals of the Claude Code extension 2.1.346 in an isolated window: its tab stays, its accept and
-  reject work after going back to it, edits and arrows in the rendered tab reach the proposal, closing the rendered
-  tab answers nothing, and the rendered tab closes with the proposal. A save counts as an answer only while the
-  extension's own tab is in front; so it does not from the rendered one.
+- Tried with the proposals of the Claude Code extension 2.1.346: accept and reject work after going back to its
+  tab, edits and arrows in the rendered tab reach the proposal, closing the rendered tab answers nothing. A save counts
+  as an answer only while the extension's own tab is in front.
 
 ### 18. The review of step 3
 
@@ -198,3 +183,17 @@ Status: open · Updated: 2026-12-29
 - Left as is: a change of whole lines is 2 of 255 levels brighter, because stock paints the line over the words.
 - The thin line left of each scrollbar belongs there, at half its color (one half is cut off in stock); ours was opaque and,
   with the scrollbar, 1 px too far left: the divider took its pixel from the modified pane. Both now equal stock.
+
+### 27. The states, the caret's line, and time
+
+- Decided → A46: in a comparison the line with the caret follows `editor.renderLineHighlight`; A13 stays elsewhere.
+- Added by the rules of the stock code: that line (`caretLine.ts`), the caret's mark and thin line on the scrollbar, the red
+  and green marks to the device pixel. A section `pixel states:` compares hover, held slider, held marks and a selection.
+- Found by it, older and in the live editor too: in high contrast selected text was white on white, and selected cells
+  black on nearly black. The dots of selected spaces cut the text into pieces, whose letters moved; now a layer.
+- A `::highlight` rule costs time on each element it matches: cells carry `data-mlrt-highlight` now, and the signs'
+  images are a style sheet of the page (`signs.ts`). 2,000 rows: shown in 2.0 s (3.2 before the shading work), inline
+  2.7 (6.3), a key 180 ms (286), in the live editor alone 145 (214).
+- A pointer moved by the debugging protocol never tells a page in a tab that it left. Fading then was not seen in the window.
+- Left: words like the one at the caret have no marks on the scrollbar; a selected row that wraps can end 1 px earlier; a
+  word's box up to one device pixel narrower; in high contrast stock's held slider vanishes, here it stays.

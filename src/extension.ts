@@ -1829,7 +1829,8 @@ function getEditorOptions(
   );
   return {
     lineWrapping: wordWrap !== "off",
-    lineHighlight: extensionConfig.get<boolean>("lineHighlight.enabled", false),
+    // A comparison marks the caret's line as the stock one does, by VS Code's own setting (caretLine.ts).
+    lineHighlight: !isComparison && extensionConfig.get<boolean>("lineHighlight.enabled", false),
     occurrenceHighlight: extensionConfig.get<boolean>("occurrenceHighlight.enabled", true),
     roundedSelection: editorConfig.get<boolean>("roundedSelection", true),
     renderWhitespace: readEnumSetting(

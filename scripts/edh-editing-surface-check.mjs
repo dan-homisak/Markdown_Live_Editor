@@ -257,7 +257,7 @@ try {
       win.__MLRT_SURFACE_SAMPLES__ = []; win.__MLRT_SURFACE_SAMPLING__ = true;
       const sample = () => {
         if (!win.__MLRT_SURFACE_SAMPLING__) return;
-        const active = doc.activeElement, highlight = win.CSS.highlights.get('mlrt-occurrence');
+        const active = doc.activeElement, highlight = (win.CSS.highlights.get('mlrt-occurrence') ?? win.CSS.highlights.get('mlrt-occurrence-word'));
         const own = highlight ? [...highlight].filter(range => active.contains(range.startContainer))
           .map(range => ({ text: range.toString(), width: range.getBoundingClientRect().width })) : [];
         win.__MLRT_SURFACE_SAMPLES__.push({ cell: active.textContent, own });
@@ -291,7 +291,7 @@ try {
       await frames(4);
       const box = rect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
       const marks = [...doc.querySelectorAll('.mlrt-occurrence')];
-      const highlight = win.CSS.highlights.get('mlrt-occurrence');
+      const highlight = (win.CSS.highlights.get('mlrt-occurrence') ?? win.CSS.highlights.get('mlrt-occurrence-word'));
       // The first cell of the first body row holds only the word; it has no focus.
       const cell = bodyCell(0, 0);
       const cellRanges = highlight ? [...highlight].filter(range => cell.contains(range.startContainer)) : [];

@@ -9,7 +9,7 @@ interface Box {
 }
 
 /** A box over a part of a row. */
-class RowPart implements LayerMarker {
+export class RowPart implements LayerMarker {
   public constructor(private readonly className: string, private readonly box: Box) {}
 
   public eq(other: LayerMarker): boolean {
@@ -74,4 +74,10 @@ function* rowParts(view: EditorView): Iterable<LayerMarker> {
     }
   }
   for (const { left, top, height } of breaks) yield part("mlrt-diff-frame mlrt-diff-frame-open", left, edge, top, height);
+  // The thin line at the left of the scrollbar. In this layer it lies above the text and below the bars of hidden lines, as in the stock editor.
+  // Old lines above the new ones cover that of the modified side, so each has a piece of its own.
+  for (const place of textOnly ? Array.from(contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")) : [contentDOM]) {
+    const { top, height } = place.getBoundingClientRect();
+    yield part("mlrt-diff-scrollbar-line", edge - 14, edge, top, height);
+  }
 }

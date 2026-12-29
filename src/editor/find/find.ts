@@ -1,5 +1,6 @@
 import { Extension, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { highlightedCells } from "../cellHighlight";
 import { findController, OpenFindOptions } from "./findController";
 import { FindConfig, findConfig, FindHighlightNames, findStateField } from "./findState";
 
@@ -18,8 +19,8 @@ let instances = 0;
 export function createFindExtension(config: FindConfig): Extension {
   const id = ++instances;
   const highlightNames: FindHighlightNames = { match: `mlrt-find-${id}`, current: `mlrt-find-current-${id}` };
-  const match = `.mlrt-table-cell::highlight(${highlightNames.match})`;
-  const current = `.mlrt-table-cell::highlight(${highlightNames.current})`;
+  const match = `.mlrt-table-cell${highlightedCells(highlightNames.match)}::highlight(${highlightNames.match})`;
+  const current = `.mlrt-table-cell${highlightedCells(highlightNames.current)}::highlight(${highlightNames.current})`;
   return [
     findConfig.of({ ...config, highlightNames }),
     findStateField,

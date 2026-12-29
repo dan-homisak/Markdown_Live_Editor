@@ -1263,8 +1263,34 @@ because the background of inline text is as high as its letters (14 px) and the 
 - The right pane has the pixel its divider took from it, and the thin line beside each scrollbar has the strength it has in stock.
 - The word at the caret has the theme's color for it, not that of selected text, in the ordinary live editor too.
 
-The new section `pixels:` compares pictures of both diffs. Before: 21,371 pixels of fills and 117,560 of letters
-and edges differed on the left side alone. Now no pixel of a fill does, side by side and inline, in the dark and the light theme.
+- The line with the caret has the frame or fill of the stock editor (A46), and the scrollbar the mark of the caret.
+- The red and green marks have the stock heights to the device pixel. The scrollbar beside the marks reacts to the pointer
+  and to a press as in stock.
+
+Two sections compare pictures of both diffs: `pixels:` and, with the pointer, a held slider and selected text,
+`pixel states:`. At first 21,371 pixels of fills and 117,560 of letters and edges differed on the left side alone. Now no pixel
+of a fill does, side by side and inline, in the dark and the light theme; in high contrast 32 of 2 million.
+
+Differences that are left:
+
+- A change of whole lines is 2 of 255 levels brighter (above).
+- The stock editor marks the words like the one at the caret in the middle of its scrollbar, over the whole
+  document. The live editor has no such marks, and none for matches of Find.
+- The box of a word like the one at the caret can be up to one device pixel narrower, and a selected row that goes on in the next one can end
+  one pixel earlier. The stock editor measures by the width of the pane, with its fraction.
+- Inline, the red marks of old lines that wrap are as high as the lines. Stock counts each as one row.
+- In high contrast the held slider of the stock editor vanishes. It stays here. The dashes of a frame can start elsewhere, stock frames
+  the start of a line whose line break changed, and inline it moves old lines by the width of their frame.
+- `##` headings are red in the stock light theme and black here, a color of the ordinary live editor.
+
+Found on the way, older, and corrected in the ordinary live editor too:
+
+- **Selected text could not be read in the high contrast themes**: white on white in text, and in selected table cells
+  black on nearly black. Now it has the theme's color for it, and cells keep theirs.
+- Letters moved by a fraction of a pixel when text was selected.
+- **Rules for highlights slowed every key in a large table.** In one of 2,000 rows, before this milestone's shading and now: a
+  comparison shows after 3.2 and 2.0 s, inline 6.3 and 2.7 s; a key in a cell takes 286 and 180 ms, in the ordinary live editor
+  alone 214 and 145 ms. The first pass of a fast scroll takes 12 ms a frame instead of 8.4; later ones are the same.
 
 ### Verification
 
@@ -1272,19 +1298,15 @@ macOS, VS Code 1.150, Node.js 24. The test windows had no focus; the checks emul
 changes code:
 
 - `npm test` parts: 218 of 218 unit tests and both bundle checks. `npm run test:agent`, 50 of 50.
-- All 37 sections of `node scripts/edh-diff-check.mjs` in the default theme, and those about looks in a light and a
+- All 38 sections of `node scripts/edh-diff-check.mjs` in the default theme, and those about looks in a light and a
   high-contrast theme.
 - The visual, toggle, save-and-typing, editor-state, editing-surface, structure-control, find, wikilink,
   table-deletion, rendering and release host checks, all exit 0.
 
 Not exercised: `code --wait --diff`, which can stop waiting early; Windows and Linux windows; a window with the
-real focus; a screen reader; input methods.
-## Known gaps and findings
+real focus; a screen reader; input methods; the fading of a scrollbar when the pointer leaves the tab.
 
-- **Selected table cells cannot be read in the dark high contrast theme.** Their text takes the theme's
-  black `editor.selectionForeground` on a fill of 13% blue over black (`media/liveEditor.css`). After a
-  drag from a table into text, the selected text is white on white as well. Seen in the ordinary live
-  editor; older than the comparisons.
+## Known gaps and findings
 
 - **Typing is slow in a long document full of lists.** 254 ms a key at 18,338 lines with 1,667
   short lists and tables, measured on 2026-12-29 in the ordinary live editor; a comparison adds

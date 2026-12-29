@@ -138,10 +138,25 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
   background: transparent;
   box-shadow: none;
 }
-.cm-content .mlrt-selection-whitespace {
-  background-image: radial-gradient(circle, var(--vscode-editorWhitespace-foreground, #80808080) 0.7px, transparent 0.9px);
-  background-position: center;
-  background-size: 1ch 100%;
+/* Dots and arrows on selected spaces and tabs, drawn by documentSelectionDecorations.ts. */
+.mlrt-selection-whitespace-layer { pointer-events: none; }
+.mlrt-selection-whitespace-layer > div { position: absolute; }
+.mlrt-selection-whitespace-layer svg {
+  display: block;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  fill: var(--vscode-editorWhitespace-foreground, #80808080);
+}
+
+/* High contrast themes fill a selection with a color their text cannot be read
+   on, and name another color for the text. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-content :is(.mlrt-selection-text, .mlrt-selection-text *) {
+  color: var(--vscode-editor-selectionForeground, inherit) !important;
+}
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-content .mlrt-table-cell[contenteditable="true"]:focus::selection,
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-content .mlrt-table-cell[contenteditable="true"]:focus *::selection {
+  color: var(--vscode-editor-selectionForeground, inherit);
 }
 
 @media (forced-colors: active) {
@@ -164,13 +179,19 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
 }
 
 /* The word at the caret has colors of its own in VS Code. */
-.cm-editor.mlrt-occurrence-word {
+:is(.mlrt-occurrence, .mlrt-table-occurrence-ring).mlrt-occurrence-word {
   --mlrt-occurrence-fill: var(--vscode-editor-wordHighlightTextBackground, transparent);
   --mlrt-occurrence-border: var(--vscode-editor-wordHighlightTextBorder, transparent);
 }
 
-.mlrt-table-cell::highlight(mlrt-occurrence) {
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence"]::highlight(mlrt-occurrence) {
   text-decoration: underline var(--mlrt-row-height, 1em) var(--mlrt-occurrence-fill);
+  text-decoration-skip-ink: none;
+  text-underline-offset: calc(-1 * var(--mlrt-row-baseline, 0px));
+}
+
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence-word"]::highlight(mlrt-occurrence-word) {
+  text-decoration: underline var(--mlrt-row-height, 1em) var(--vscode-editor-wordHighlightTextBackground, transparent);
   text-decoration-skip-ink: none;
   text-underline-offset: calc(-1 * var(--mlrt-row-baseline, 0px));
 }
@@ -236,7 +257,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
     background-color: transparent;
     outline: 1px dotted CanvasText;
   }
-  .mlrt-table-cell::highlight(mlrt-occurrence) {
+  .mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence"]::highlight(mlrt-occurrence),
+  .mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence-word"]::highlight(mlrt-occurrence-word) {
     text-decoration: none;
   }
 }
@@ -503,7 +525,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   position: relative;
   background: var(--mlrt-selection-fill);
   border-color: transparent;
-  color: var(--vscode-editor-selectionForeground, inherit);
+  /* The fill is a light tint, not the theme's selection color, so the text keeps its own. */
   box-shadow: none;
 }
 

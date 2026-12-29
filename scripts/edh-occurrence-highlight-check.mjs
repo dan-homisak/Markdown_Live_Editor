@@ -22,8 +22,8 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
     });
     const report = () => JSON.stringify({
       prose: [...view.contentDOM.querySelectorAll('.mlrt-occurrence')].map(mark => mark.textContent),
-      cells: root.defaultView.CSS.highlights.get('mlrt-occurrence')
-        ? [...root.defaultView.CSS.highlights.get('mlrt-occurrence')].map(range => range.toString())
+      cells: (root.defaultView.CSS.highlights.get('mlrt-occurrence') ?? root.defaultView.CSS.highlights.get('mlrt-occurrence-word'))
+        ? [...(root.defaultView.CSS.highlights.get('mlrt-occurrence') ?? root.defaultView.CSS.highlights.get('mlrt-occurrence-word'))].map(range => range.toString())
         : [],
       fill: (() => {
         const mark = view.contentDOM.querySelector('.mlrt-occurrence');

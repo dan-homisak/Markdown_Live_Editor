@@ -52,7 +52,7 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview |
 | `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, what cell highlights share (`src/editor/cellHighlight.ts`), and the height of a row around its letters (`src/editor/rowMetrics.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
-| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), what is drawn for each row of a wrapped line (`src/editor/diff/rowEnds.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), what each editor shows in the inline view (`src/editor/diff/inlineView.ts`) and the old rows drawn into its tables (`src/editor/diff/wovenTables.ts`), which unchanged lines are left out (`src/editor/diff/regions.ts`) and the bars in their place (`src/editor/diff/regionBar.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
+| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), what is drawn for each row of a wrapped line (`src/editor/diff/rowEnds.ts`), the line with the caret (`src/editor/diff/caretLine.ts`), the signs beside changed lines (`src/editor/diff/signs.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), what each editor shows in the inline view (`src/editor/diff/inlineView.ts`) and the old rows drawn into its tables (`src/editor/diff/wovenTables.ts`), which unchanged lines are left out (`src/editor/diff/regions.ts`) and the bars in their place (`src/editor/diff/regionBar.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
 | `src/editor/multiCursor.ts` | Multiple cursors: turning them on, the keys that act while several exist, the occurrence commands, mouse cursors and column selection |
 | `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), how several selections are copied and pasted (`src/shared/multiCursorModel.ts`), the changes of a comparison (`src/shared/diffModel.ts`), those in its tables (`src/shared/tableDiff.ts`), the edits that bring them over (`src/shared/diffRevert.ts`, `src/shared/tableRevert.ts`) and which rows and columns belong together (`src/shared/tableMatch.ts`), and which comparisons may lose their tab, with what is stored about them (`src/shared/comparison.ts`) |
 | `src/highlighting/` | Host-side grammar and theme collection for code blocks |
@@ -167,6 +167,15 @@ CodeMirror owns a pointer selection that starts in its content. Two places adjus
 - A transaction filter in `src/editor/markdown/markdownRendering.ts` moves a pointer selection
   that would end inside a concealed task marker to the start of the task's text.
 
+## Selected text
+
+`src/editor/documentSelectionDecorations.ts` paints selections in a layer behind the text, by the rules of
+the stock editor: a piece for each row, at whole pixels from the edge of the page. The dots and arrows on
+selected spaces and tabs are one drawing in a layer above. As marks around each space they cut the text into
+pieces, and its letters moved when it was selected. In the high contrast themes selected text has the theme's
+`editor.selectionForeground`, by a mark that exists in these themes only. Selected table cells keep the
+color of their text, because their fill is a light tint and not the theme's selection color.
+
 ## Occurrence highlight
 
 `src/editor/occurrenceHighlight.ts` highlights the word at the caret or the selected text. In
@@ -175,7 +184,12 @@ caret, so the fill is painted through the CSS Custom Highlight API and the borde
 positioned box per match in a layer over the table; that layer exists only while the theme draws
 a border. Find paints its matches in cells the same way; the shared parts are in
 `src/editor/cellHighlight.ts`. The word at the caret has the theme's `editor.wordHighlightText`
-colors and selected text its `editor.selectionHighlight` colors, as in the stock editor.
+colors and selected text its `editor.selectionHighlight` colors, as in the stock editor, so each has
+a highlight name of its own.
+
+A browser works a `::highlight` rule out for every element the rule matches, highlighted or not. With
+thousands of cells that was a third of the time of each key. So `setCellHighlight` writes the names of a
+cell's highlights on the cell, as `data-mlrt-highlight`, and each rule asks for its name there.
 
 The background of an inline element is only as high as its font, so matches in rows below each
 other would be striped. `src/editor/rowMetrics.ts` measures on hidden text how far a row reaches
@@ -345,7 +359,10 @@ open in both.
   colored by inset shadows: they lie over any background of their own, and a gradient of one color
   would be drawn with a grain. Changed characters are the outermost mark, so that a change is one box.
   What depends on where a line wraps, the color to the end of a row and the frames of high contrast,
-  is drawn by a layer that measures the rows on show (`src/editor/diff/rowEnds.ts`).
+  is drawn by a layer that measures the rows on show (`src/editor/diff/rowEnds.ts`). The line at the left
+  of the scrollbar is in that layer too, above the text and below the bars of hidden lines. The images the
+  signs are cut from depend on the display alone, so they are a style sheet of the page that
+  `src/editor/diff/signs.ts` writes once, and not custom properties, which each row of a table would work out again.
 
 ## Paste
 

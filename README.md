@@ -433,7 +433,7 @@ All settings start with `markdownLiveRenderTables.`.
 | --- | --- | --- |
 | `markdownRendering.enabled` | `true` | Live preview. Turn it off for plain source everywhere except tables, which stay editable |
 | `markdownRendering.showHeadingMarkers` | `true` | Keep heading `#` markers visible. Turn it off to hide them until the caret is in the heading |
-| `lineHighlight.enabled` | `false` | Highlight the line the caret is on, outside tables |
+| `lineHighlight.enabled` | `false` | Highlight the line the caret is on, outside tables. A comparison follows `editor.renderLineHighlight` instead, as the stock diff does |
 | `occurrenceHighlight.enabled` | `true` | Highlight other occurrences of the word at the caret or of the selected text, as VS Code does, with the same look in text and in table cells |
 | `tableLayout.typingResizeDelay` | `0` | Milliseconds typing in a table cell must pause before the columns resize, up to `5000`. `0` resizes on every keystroke |
 | `tableNavigation.modifierKey` | `F2` | Key held with an arrow to jump between cells, for example `Control`, `Ctrl+Space` or `KeyQ` |

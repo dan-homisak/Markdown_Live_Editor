@@ -47,6 +47,9 @@ export class ComparisonStore {
 /** What was compared, and what came of it. */
 interface Found { originalText: string; modified: string; options: DiffComputationOptions; state: Promise<ComparisonState> }
 
+/** What changes the look of a comparison. */
+const LOOK_SETTINGS = ["diffEditor", "editor.renderLineHighlight", "editor.renderLineHighlightOnlyWhenFocus", "editor.hideCursorInOverviewRuler", "editor.overviewRulerBorder"];
+
 /** Holds the original of one open comparison and keeps the page's diff in step with both sides. */
 export class ComparisonSession implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
@@ -81,7 +84,7 @@ export class ComparisonSession implements vscode.Disposable {
       // Only an open document reports its changes, for example the next commit.
       vscode.workspace.onDidCloseTextDocument(document => { if (this.isOriginal(document)) void this.refresh(); }),
       vscode.workspace.onDidChangeConfiguration(event => {
-        if (event.affectsConfiguration("diffEditor", this.document.uri)) this.schedule();
+        if (LOOK_SETTINGS.some(name => event.affectsConfiguration(name, this.document.uri))) this.schedule();
       }),
     );
   }
@@ -186,7 +189,10 @@ export class ComparisonSession implements vscode.Disposable {
 
   private options(): ComparisonOptions {
     const settings = vscode.workspace.getConfiguration("diffEditor", this.document.uri);
+    const editor = vscode.workspace.getConfiguration("editor", { uri: this.document.uri, languageId: "markdown" }), caretLine = editor.get<string>("renderLineHighlight", "line");
     return {
+      caretLine: { text: caretLine === "line" || caretLine === "all", numbers: caretLine === "gutter" || caretLine === "all", focusedOnly: editor.get<boolean>("renderLineHighlightOnlyWhenFocus", false),
+        ruler: !editor.get<boolean>("hideCursorInOverviewRuler", false), rulerBorder: editor.get<boolean>("overviewRulerBorder", true) },
       view: {
         sideBySide: settings.get<boolean>("renderSideBySide", true),
         inlineWhenNarrow: settings.get<boolean>("useInlineViewWhenSpaceIsLimited", true),

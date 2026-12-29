@@ -6,6 +6,7 @@ import type { TableDiff } from "../../shared/tableDiff";
 import { getParsedTables } from "../../shared/tableModel";
 import { changedSource, revealedSource } from "../markdown/sourceReveal";
 import { RegionBar, RegionBarWidget, sameBar } from "./regionBar";
+import { createCaretLine } from "./caretLine";
 import { createRowEnds } from "./rowEnds";
 import type { WovenTable } from "./wovenTables";
 
@@ -392,7 +393,7 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
     { key: "ArrowUp", run: vertical(false, false), shift: vertical(false, true) },
     { key: "ArrowDown", run: vertical(true, false), shift: vertical(true, true) },
   ]));
-  return { field, extension: [field, createRowEnds(), keepInView, keysPassHiddenLines(), joinLinesByText(), keys, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
+  return { field, extension: [field, createRowEnds(), createCaretLine(), keepInView, keysPassHiddenLines(), joinLinesByText(), keys, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
 }
 
 /** In the inline view most of the original does not show. What is selected in it stays within lines that do. */

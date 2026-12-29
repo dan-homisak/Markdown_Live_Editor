@@ -38,10 +38,41 @@ export function cellHighlightRegistry(view: EditorView): CellHighlightRegistry |
  */
 const rangesByEditor = new WeakMap<CellHighlightRegistry, Map<string, Map<EditorView, readonly Range[]>>>();
 
+/**
+ * On each cell that holds a highlight: their names. The rules ask for it, because a browser works
+ * a `::highlight` rule out for every element it matches, and a large table has thousands of cells.
+ */
+const HIGHLIGHTED = "data-mlrt-highlight";
+const cellsByEditor = new WeakMap<EditorView, Map<string, Set<Element>>>();
+
+/** The cells in which `name` is painted. */
+export function highlightedCells(name: string): string {
+  return `[${HIGHLIGHTED}~="${name}"]`;
+}
+
+function markCells(view: EditorView, name: string, ranges: readonly Range[]): void {
+  const names = cellsByEditor.get(view) ?? new Map<string, Set<Element>>(), cells = new Set<Element>();
+  cellsByEditor.set(view, names);
+  for (const { startContainer: start } of ranges) {
+    const cell = (start?.nodeType === 1 ? start as Element : start?.parentElement)?.closest(".mlrt-table-cell, .mlrt-table-old-cell");
+    if (cell) cells.add(cell);
+  }
+  const change = (cell: Element, has: boolean): void => {
+    const held = (cell.getAttribute(HIGHLIGHTED) ?? "").split(" ").filter(other => other && other !== name);
+    if (has) held.push(name);
+    if (held.length > 0) cell.setAttribute(HIGHLIGHTED, held.join(" "));
+    else cell.removeAttribute(HIGHLIGHTED);
+  };
+  for (const cell of names.get(name) ?? []) if (!cells.has(cell)) change(cell, false);
+  for (const cell of cells) if (!names.get(name)?.has(cell)) change(cell, true);
+  names.set(name, cells);
+}
+
 /** Registers this editor's `ranges` under `name`, or withdraws them when there are none. */
 export function setCellHighlight(view: EditorView, name: string, ranges: readonly Range[], priority = 0): void {
   const registry = cellHighlightRegistry(view);
   if (!registry) return;
+  markCells(view, name, ranges);
   const names = rangesByEditor.get(registry) ?? new Map<string, Map<EditorView, readonly Range[]>>();
   rangesByEditor.set(registry, names);
   const editors = names.get(name) ?? new Map<EditorView, readonly Range[]>();

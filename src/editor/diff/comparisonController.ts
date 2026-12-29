@@ -3,7 +3,7 @@ import { ChangeDesc, EditorSelection, Extension, StateField } from "@codemirror/
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { getDocumentSelectionProjection } from "../documentSelectionState";
 import { focusedElementIn } from "../editorScope";
-import { ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
+import { CaretLineOptions, ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
 import { alignedLines, TextRange } from "../../shared/diffModel";
 import { RevertEdit, Reverts } from "../../shared/diffRevert";
 import type { TableDiff } from "../../shared/tableDiff";
@@ -17,7 +17,9 @@ import { comparisonSegments, counterpart, drawnEnd, drawnTop, editorLines, fille
 import { endsInHidden, selectionOutside } from "../hiddenLines";
 import { ComparisonSide, ComparisonValue, Filler, sameRegions, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "./comparisonField";
 import { ActionItem, ComparisonActions } from "./comparisonActions";
-import { changeFrom, overviewMarks } from "./comparisonNavigation";
+import { styleCaretLine } from "./caretLine";
+import { styleSigns } from "./signs";
+import { caretMarks, changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
 import { cutRegions, drawnRegions, findRegions } from "./comparisonRegions";
 import { ComparisonTables } from "./comparisonTables";
@@ -99,6 +101,8 @@ export class ComparisonController {
   /** The mouse button is down on an arrow. The arrow stays and stands for what was selected when the press began. */
   private scrollbarsTimer: ReturnType<typeof setTimeout> | undefined;
   private pressedOnArrow = false;
+  private caretsQueued = false;
+  private caretLine: CaretLineOptions = { text: false, numbers: false, focusedOnly: false, ruler: false, rulerBorder: false };
   private readonly mode = new ViewMode({ sideBySide: true, inlineWhenNarrow: true, breakpoint: 900 });
   /** What the inline view shows, or null while the sides stand beside each other. */
   private inline: InlineView | null = null;
@@ -131,6 +135,7 @@ export class ComparisonController {
       for (const event of ["pointerdown", "keydown", "focusin"]) panes[name].addEventListener(event, lead, { capture: true, passive: true });
     }
     const page = panes.root.ownerDocument;
+    styleSigns(page);
     page.addEventListener("pointerdown", event => {
       this.pressedOnTable = event.target instanceof Element && !!event.target.closest(".mlrt-table-widget") && !event.target.closest(`.${REGION_BAR_CLASS}`);
     }, { capture: true, passive: true });
@@ -162,6 +167,8 @@ export class ComparisonController {
     panes.root.addEventListener("focusin", event => {
       if (event.target instanceof Element && event.target.closest(`.${TABLE_HIDDEN_ROW_CLASS}`)) this.revealCaret();
     });
+    // Which colors there are depends on the theme.
+    new MutationObserver(() => styleCaretLine(panes.root, this.caretLine)).observe(page.body, { attributeFilter: ["class", "data-vscode-theme-id"] });
     this.mode.setWidth(panes.root.clientWidth);
     panes.onLayout(() => {
       this.mode.setWidth(panes.root.clientWidth);
@@ -234,6 +241,40 @@ export class ComparisonController {
     if (update.selectionSet && side === "modified" && this.visited?.head !== update.state.selection.main.head) this.visited = null;
     this.sides[side].tables.draw();
     if (side === "modified" && (update.selectionSet || update.docChanged || update.focusChanged)) this.queueActions();
+    if (update.selectionSet) this.queueCarets();
+  }
+
+  private queueCarets(): void {
+    if (this.caretsQueued) return;
+    this.caretsQueued = true;
+    this.panes.root.ownerDocument.defaultView?.requestAnimationFrame(() => {
+      this.caretsQueued = false;
+      this.paintCarets();
+    });
+  }
+
+  /** Beside the row each caret is in, by its share of the whole height. */
+  private paintCarets(): void {
+    for (const name of ["original", "modified"] as const) {
+      const { view } = this.sides[name], { state, scrollDOM, defaultLineHeight } = view, ruler = this.panes.rulers[name];
+      const tops = state.selection.ranges.map(({ head, assoc }) => {
+        const top = drawnTop(view, this.fillers(name), state.doc.lineAt(head).number);
+        if (head < view.viewport.from || head > view.viewport.to) return top;
+        const { node } = view.domAtPos(head), line = (node instanceof Element ? node : node.parentElement)?.closest(".cm-line"), caret = view.coordsAtPos(head, assoc || 1);
+        return line && caret ? top + Math.max(0, Math.floor(((caret.top + caret.bottom) / 2 - line.getBoundingClientRect().top) / defaultLineHeight)) * defaultLineHeight : top;
+      });
+      const ratio = view.dom.ownerDocument.defaultView?.devicePixelRatio ?? 1;
+      const marks = caretMarks(tops, scrollDOM.scrollHeight, ruler.clientHeight, ratio), signature = JSON.stringify([marks, ratio]);
+      if (ruler.dataset.marks === signature) continue;
+      ruler.style.setProperty("--mlrt-pixel-ratio", String(ratio));
+      ruler.dataset.marks = signature;
+      ruler.replaceChildren(...marks.map(({ top, height }) => {
+        const element = ruler.ownerDocument.createElement("div");
+        element.style.top = `${top}px`;
+        element.style.height = `${height}px`;
+        return element;
+      }));
+    }
   }
 
   private queueActions(): void {
@@ -354,6 +395,8 @@ export class ComparisonController {
     this.segments = this.inline?.segments ?? comparisonSegments(alignedLines(old, text, diff), [doc.lines + 1, modified.view.state.doc.lines + 1], diff.blocks);
     this.tables = waiting.diff.tables ?? [];
     this.showsArrows = waiting.options.arrows;
+    this.caretLine = waiting.options.caretLine;
+    styleCaretLine(this.panes.root, this.caretLine);
     this.chosen = null;
     this.current = { modified: text, reverts: new Reverts(old, text, waiting.diff, () => getParsedTables(modified.view.state.doc)) };
     const found = findRegions(this.views, diff.blocks, waiting.options.regions, this.regions && this.regionsNext !== "collapseAllRegions" ? modified.view.state.field(modified.field).hidden : null);
@@ -767,12 +810,14 @@ export class ComparisonController {
     const { overview } = this.panes, height = overview.clientHeight, { original, modified } = this.sides;
     const from = [height, this.segments, this.fillers("original"), this.fillers("modified"),
       original.view.scrollDOM.scrollHeight, modified.view.scrollDOM.scrollHeight];
+    styleSigns(overview.ownerDocument);
     if (from.every((value, index) => value === this.painted[index])) {
       this.paintViewport();
       return;
     }
     this.painted = from;
-    const scale = height / Math.max(1, modified.view.scrollDOM.scrollHeight);
+    this.paintCarets();
+    const total = modified.view.scrollDOM.scrollHeight, ratio = overview.ownerDocument.defaultView?.devicePixelRatio ?? 1;
     const spans: Record<ComparisonSide, { top: number; bottom: number }[]> = { original: [], modified: [] };
     const lines = { original: this.lines("original"), modified: this.lines("modified") };
     const { inline } = this;
@@ -801,7 +846,7 @@ export class ComparisonController {
       }
     }
     for (const name of ["original", "modified"] as const) {
-      this.marks[name].replaceChildren(...overviewMarks(spans[name], scale, height).map(mark => {
+      this.marks[name].replaceChildren(...overviewMarks(spans[name], total, height, ratio).map(mark => {
         const element = overview.ownerDocument.createElement("div");
         element.style.top = `${mark.top}px`;
         element.style.height = `${mark.height}px`;
@@ -824,12 +869,12 @@ export class ComparisonController {
     }
   }
 
-  /** The scrollbars show while the text moves, and fade when it rests. */
+  /** The scrollbars show while the text moves, and fade when it has rested for half a second. When the pointer leaves they fade at once. */
   private showScrollbars(): void {
     const { classList } = this.panes.root;
     classList.add("mlrt-diff-scrolling");
     clearTimeout(this.scrollbarsTimer);
-    this.scrollbarsTimer = setTimeout(() => classList.remove("mlrt-diff-scrolling"), 100);
+    this.scrollbarsTimer = setTimeout(() => classList.remove("mlrt-diff-scrolling"), 500);
   }
 
   /** The marks and both scrollbars move the text in the same way: a press beside the slider goes there first. */
@@ -843,10 +888,12 @@ export class ComparisonController {
     if (at < slider || at > slider + size) this.scrollTo((at - size / 2) / ratio);
     const start = scrollDOM.scrollTop, from = event.clientY;
     track.setPointerCapture(event.pointerId);
-    track.classList.add("mlrt-diff-track-active");
+    // A press on the marks holds the scrollbar beside them as well.
+    const held = track === this.panes.overview ? [track, this.panes.scrollbars.modified] : [track];
+    for (const { classList } of held) classList.add("mlrt-diff-track-active");
     const move = (next: PointerEvent): void => this.scrollTo(start + (next.clientY - from) / ratio);
     const end = (): void => {
-      track.classList.remove("mlrt-diff-track-active");
+      for (const { classList } of held) classList.remove("mlrt-diff-track-active");
       track.removeEventListener("pointermove", move);
       track.removeEventListener("lostpointercapture", end);
     };
