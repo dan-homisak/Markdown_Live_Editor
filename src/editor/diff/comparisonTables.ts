@@ -31,6 +31,8 @@ export class ComparisonTables {
   private readonly drawn = new WeakMap<HTMLElement, Drawn>();
   /** Reading a cell's syntax takes a parser, and typing anywhere asks again for every cell. */
   private readonly hidden = new WeakMap<HTMLElement, { key: string; hides: boolean }>();
+  /** The old rows in each table by what they show. Typing asks for all of them again, and nearly all stay the same. */
+  private readonly old = new WeakMap<HTMLElement, Map<string, { element: HTMLElement; cells: HTMLElement[] }>>();
   private readonly observer: MutationObserver | null;
 
   /** `redrawn` hears of tables in which a cell changed what it shows. */
@@ -81,7 +83,7 @@ export class ComparisonTables {
     const woven = inline?.woven.find(({ from }) => from === model.from), numbers = new Map(woven?.numbers.map(({ at, line }) => [at, line]));
     let resized = toggle(wrapper, "mlrt-diff-shown", holds(inline?.shown));
     if (toggle(wrapper, "mlrt-diff-taken", holds(inline?.taken))) resized = true;
-    if (removeOldRows(wrapper)) resized = true;
+    if ((!woven || roomAt.size > 0) && removeOldRows(wrapper)) resized = true;
     const left = hidden.filter(({ inTable, from, to }) => inTable && from <= model.to && to >= model.from), own = regions.filter(({ from, to }) => from <= model.to && to >= model.from);
     if (drawRowBars(wrapper, left)) resized = true;
     setAdditionalSizingRows(wrapper, (woven?.rows ?? []).map(({ head, cells }) => ({ rowKind: head ? "header" : "body", values: cells.map(({ value }) => value) })));
@@ -120,24 +122,37 @@ export class ComparisonTables {
 
   /** The original's rows, each above the one that replaced it. */
   private drawOldRows(wrapper: HTMLElement, woven: WovenTable, model: ParsedTable, rows: readonly (HTMLElement | null)[], indicators: boolean, marks: CellMarks[]): boolean {
-    const places = new Map([model.header, ...model.body].map((source, index) => [source.from, rows[index]]));
-    for (const old of woven.rows) {
-      const { row, cells } = createOldRow(wrapper.ownerDocument, old, rows[0], indicators), place = places.get(old.at);
-      cells.forEach((cell, column) => {
-        const { ranges } = old.cells[column];
-        if (!this.showSource(cell, ranges)) presentTableCell(cell, old.cells[column].value, tableCellPreviewEnabled(this.view));
-        if (ranges.length > 0) marks.push({ cell, ranges });
-      });
-      if (old.head) {
-        // The rows of a header are counted, so the old one stands in a group of its own.
-        const head = wrapper.ownerDocument.createElement("tfoot");
-        head.className = "mlrt-table-old-head";
-        head.append(row);
-        wrapper.querySelector("thead")?.before(head);
-      } else if (place) place.before(row);
-      else wrapper.querySelector("tbody")?.append(row);
+    const places = new Map([model.header, ...model.body].map((source, index) => [source.from, rows[index]])), body = wrapper.querySelector("tbody");
+    const enabled = tableCellPreviewEnabled(this.view), shared = JSON.stringify([indicators, enabled, columnAlignments(rows[0])]);
+    const last = this.old.get(wrapper), now = new Map<string, { element: HTMLElement; cells: HTMLElement[] }>();
+    let changed = false;
+    const drawn = woven.rows.map(old => {
+      const key = `${shared}${JSON.stringify([old.line, old.head, old.whole, old.cells])}`;
+      let known = last?.get(key);
+      if (!known?.element.isConnected) {
+        const { row, cells } = createOldRow(wrapper.ownerDocument, old, rows[0], indicators);
+        cells.forEach((cell, column) => {
+          if (!this.showSource(cell, old.cells[column].ranges)) presentTableCell(cell, old.cells[column].value, enabled);
+        });
+        known = { element: old.head ? oldHead(row) : row, cells };
+        changed = true;
+      }
+      now.set(key, known);
+      known.cells.forEach((cell, column) => { if (old.cells[column].ranges.length > 0) marks.push({ cell, ranges: old.cells[column].ranges }); });
+      return known.element;
+    });
+    const kept = new Set(drawn);
+    for (const element of oldRows(wrapper)) if (!kept.has(element)) { element.remove(); changed = true; }
+    // From the last one up, so that what each stands above is in its place.
+    for (let index = drawn.length - 1; index >= 0; index--) {
+      const { at, head } = woven.rows[index], follows = woven.rows[index + 1], parent = head ? wrapper.querySelector("table") : body;
+      const next = head ? wrapper.querySelector("thead") : follows?.at === at && !follows.head ? drawn[index + 1] : places.get(at) ?? null;
+      if (!parent || (drawn[index].parentNode === parent && drawn[index].nextSibling === next)) continue;
+      parent.insertBefore(drawn[index], next);
+      changed = true;
     }
-    return woven.rows.length > 0;
+    this.old.set(wrapper, now);
+    return changed;
   }
 
   /** A change that rendering would hide shows the source of its cell, as it does in the text. */
@@ -223,9 +238,23 @@ function placeRowBars(wrapper: HTMLElement, scale: number): void {
 function rowBars(wrapper: HTMLElement): HTMLElement[] { return Array.from(wrapper.querySelectorAll<HTMLElement>(`:scope > .${REGION_BAR_CLASS}`)); }
 
 function removeOldRows(wrapper: HTMLElement): boolean {
-  const old = Array.from(wrapper.querySelectorAll(`.mlrt-table-old-head, tbody > .${OLD_ROW_CLASS}`));
+  const old = oldRows(wrapper);
   for (const element of old) element.remove();
   return old.length > 0;
+}
+
+function oldRows(wrapper: HTMLElement): HTMLElement[] { return Array.from(wrapper.querySelectorAll<HTMLElement>(`.mlrt-table-old-head, tbody > .${OLD_ROW_CLASS}`)); }
+
+/** The rows of a header are counted, so the old one stands in a group of its own. */
+function oldHead(row: HTMLElement): HTMLElement {
+  const head = row.ownerDocument.createElement("tfoot");
+  head.className = "mlrt-table-old-head";
+  head.append(row);
+  return head;
+}
+
+function columnAlignments(header: HTMLElement | null): string[] {
+  return Array.from(header?.querySelectorAll<HTMLElement>(":scope > .mlrt-table-cell") ?? [], cell => cell.style.textAlign);
 }
 
 /** Looks like a row of the original's table and is no cell to the editor: nothing can be typed or selected in it. */
@@ -259,7 +288,7 @@ function drawRoom(wrapper: HTMLElement, row: HTMLTableRowElement, header: boolea
   const height = room?.least ? `${room.least}px` : "";
   if (row.style.height !== height) { row.style.height = height; resized = true; }
   const gap = (element: Element | null, size: number, insert: (gap: HTMLElement) => void): void => {
-    const current = element instanceof HTMLElement && element.classList.contains(TABLE_GAP_CLASS) ? element : null;
+    const current = element instanceof HTMLElement && element.classList.contains(TABLE_GAP_CLASS) && !element.classList.contains(OLD_ROW_CLASS) ? element : null;
     if (!size) {
       if (current) { current.remove(); resized = true; }
       return;

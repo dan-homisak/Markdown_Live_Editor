@@ -957,13 +957,15 @@ try {
     await setDiff("renderSideBySide", false);
     const pair = { original: path.join(workspace, "inline-before.md"), modified: path.join(workspace, "inline.md") };
     const rows = ["| Key | Text |", "| --- | --- |", "| one | first |", "| two | second |"];
-    await writeFile(pair.original, ["# Title", "", "Same line.", "Removed **bold** line.", "Removed as well.", ...rows, "", "End.", ""].join("\n"));
-    await writeFile(pair.modified, ["# Title", "", "Same line.", ...rows.map(row => row.replace("second", "other")), "", "End.", ""].join("\n"));
+    await writeFile(pair.original, ["# Title", "", "Same line.", "Removed **bold** line.", "Removed as well.", ...rows, "", "End.", "", "[toc]", "", "Last.", ""].join("\n"));
+    await writeFile(pair.modified, ["# Title", "", "Same line.", ...rows.map(row => row.replace("second", "other")), "", "End.", "", "Last.", ""].join("\n"));
     await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "inline", { preview: true });`);
     await stockChanges();
     await toggle();
     const page = await rendered();
     const place = selector => page.run(`const box = (${selector}).getBoundingClientRect(); return { x: box.left + 12, y: box.top + box.height / 2, left: box.left, right: box.right, top: box.top, bottom: box.bottom };`);
+    const contents = await page.run(`const line = [...old.contentDOM.querySelectorAll(".cm-line")].find(line => line.textContent === "[toc]"); return line && { seen: win.getComputedStyle(line).visibility, colored: line.classList.contains("mlrt-diff-line") };`);
+    assert.deepEqual(contents, { seen: "visible", colored: true }, "a removed table of contents shows its source");
     const line = start => place(`[...old.contentDOM.querySelectorAll(".cm-line")].find(line => line.textContent.startsWith(${JSON.stringify(start)}))`);
     // A drag from the first removed line over the second one and past it.
     const from = await line("Removed bold"), to = await line("Removed as");
@@ -979,7 +981,7 @@ try {
     // The pointer is over the table now, which lifts the modified side above the original.
     const pixels = await webviewPixels();
     const gutters = await page.run(`return [...old.dom.querySelectorAll(".cm-gutterElement.mlrt-diff-signed")].map(element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, y: box.top + box.height / 2 }; });`);
-    assert.equal(gutters.length, 2);
+    assert.equal(gutters.length, 4, "two lines, and the table of contents with the empty line below it");
     for (const { left, right, y } of gutters) {
       const drawn = (from, to) => new Set(Array.from({ length: Math.floor((to - from) * 2) }, (_, step) => pixels(from + step / 2, y).join())).size > 1;
       assert.ok(drawn(left, left + 24), "a removed line shows its number"); assert.ok(drawn(right - 16, right - 1), "and its sign");
@@ -1245,6 +1247,14 @@ try {
       await become(["50"], "lines for a caret of the original");
       await collapse();
     }
+    // Several carets: each of them shows its line, and none stays behind when the lines are hidden again.
+    const carets = () => page.run(`return now.state.selection.ranges.map(range => now.state.doc.lineAt(range.head).number);`);
+    await page.run(`now.focus(); const Selection = now.state.selection.constructor; now.dispatch({ selection: Selection.create([4, 9, 58].map(line => Selection.cursor(now.state.doc.line(line).from)), 0) }); return true;`);
+    await become(["48"], "the lines up to each caret, from the nearer side");
+    assert.deepEqual(await carets(), [4, 9, 58]);
+    await collapse();
+    assert.deepEqual(await carets(), [4, 60], "carets leave the lines that are hidden");
+    await page.run(`now.dispatch({ selection: { anchor: now.state.doc.line(4).from } }); return true;`);
     // A match in the table draws it. Its rows from the nearer end show.
     await page.run("now.focus(); return true;");
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.find");`);
@@ -1500,20 +1510,37 @@ try {
     console.log("     5000 lines with small edits everywhere:");
     await scrolling(dense);
 
-    // One table of 2,000 rows with a changed number in every second one.
-    const rows = version => ["| Key | A | B | Note |", "| --- | --- | --- | --- |", ...Array.from({ length: 2000 }, (_, row) => `| k${row} | ${row * 7} | ${version === "new" && row % 2 ? row * 3 + 1 : row * 3} | a note |`), ""].join("\n");
+    // The same document in an ordinary live editor, to tell what the comparison adds.
     await closeAll();
+    const opened = performance.now();
+    await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(path.join(workspace, "big.md"))}, "markdownLiveRenderTables.liveEditor");`);
+    clients.clear();
+    const alone = await livePage();
+    console.log(`     the live editor alone: shown after ${Math.round(performance.now() - opened)} ms`);
+    await sleep(500);
+    await alone("now.scrollDOM.scrollTop = 30000; return true;");
+    await sleep(500);
+    const own = await alone(`return (async () => { ${typeIn} })();`);
+    console.log(`     typing there: median ${own.median.toFixed(1)}, worst ${own.worst.toFixed(1)} ms in the page`);
+  });
+
+  if (process.argv.includes("--measure")) await section("measure rows: one table of 2,000 rows with a changed number in every second one", async () => {
+    const rows = version => ["| Key | A | B | Note |", "| --- | --- | --- | --- |", ...Array.from({ length: 2000 }, (_, row) => `| k${row} | ${row * 7} | ${version === "new" && row % 2 ? row * 3 + 1 : row * 3} | a note |`), ""].join("\n");
     await writeFile(path.join(workspace, "rows-before.md"), rows("old")); await writeFile(path.join(workspace, "rows.md"), rows("new"));
+    const typeInCell = `return (async () => { const target = now.dom.querySelector('.mlrt-table-cell[data-row-kind="body"][data-row-index="60"][data-column="3"]'), times = []; target.focus();
+      for (let index = 0; index < 12; index++) { const start = win.performance.now(); doc.execCommand("insertText", false, "x"); await new Promise(resolve => win.requestAnimationFrame(() => resolve())); times.push(win.performance.now() - start); await new Promise(resolve => win.setTimeout(resolve, 80)); }
+      times.sort((a, b) => a - b); return { median: times[6], worst: times.at(-1) }; })();`;
+    for (const inline of [false, true]) {
+    await closeAll();
+    await setDiff("renderSideBySide", inline ? false : undefined);
+    await writeFile(path.join(workspace, "rows.md"), rows("new"));
     await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(path.join(workspace, "rows-before.md"))}, ${uri(path.join(workspace, "rows.md"))}, "rows");`);
     await stockChanges();
     const asked = performance.now();
     await toggle();
     const long = await rendered();
-    console.log(`     a table of 2000 rows, 1000 of them changed: shown after ${Math.round(performance.now() - asked)} ms`);
+    console.log(`     a table of 2000 rows, 1000 of them changed${inline ? ", inline" : ""}: shown after ${Math.round(performance.now() - asked)} ms`);
     await scrolling(long);
-    const typeInCell = `return (async () => { const target = now.dom.querySelectorAll("tbody tr")[60].querySelectorAll(".mlrt-table-cell")[3], times = []; target.focus();
-      for (let index = 0; index < 12; index++) { const start = win.performance.now(); doc.execCommand("insertText", false, "x"); await new Promise(resolve => win.requestAnimationFrame(() => resolve())); times.push(win.performance.now() - start); await new Promise(resolve => win.setTimeout(resolve, 80)); }
-      times.sort((a, b) => a - b); return { median: times[6], worst: times.at(-1) }; })();`;
     const cellTyping = await long.run(typeInCell);
     console.log(`     typing in one of its cells, to the next frame: median ${cellTyping.median.toFixed(1)}, worst ${cellTyping.worst.toFixed(1)} ms`);
     if (process.argv.includes("--profile")) {
@@ -1528,6 +1555,8 @@ try {
       const top = map => [...map].sort((a, b) => b[1] - a[1]).slice(0, 28).map(([name, time]) => `${Math.round(time)} ${name}`).join(" | ");
       console.log("     PROFILE own", top(own)); console.log("     PROFILE all", top(all));
     }
+    }
+    await setDiff("renderSideBySide", undefined);
     await closeAll();
     await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(path.join(workspace, "rows.md"))}, "markdownLiveRenderTables.liveEditor");`);
     clients.clear();
@@ -1535,19 +1564,6 @@ try {
     await sleep(800);
     const ownCell = await aloneRows(typeInCell);
     console.log(`     typing there in the live editor alone: median ${ownCell.median.toFixed(1)}, worst ${ownCell.worst.toFixed(1)} ms`);
-
-    // The same document in an ordinary live editor, to tell what the comparison adds.
-    await closeAll();
-    const opened = performance.now();
-    await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(path.join(workspace, "big.md"))}, "markdownLiveRenderTables.liveEditor");`);
-    clients.clear();
-    const alone = await livePage();
-    console.log(`     the live editor alone: shown after ${Math.round(performance.now() - opened)} ms`);
-    await sleep(500);
-    await alone("now.scrollDOM.scrollTop = 30000; return true;");
-    await sleep(500);
-    const own = await alone(`return (async () => { ${typeIn} })();`);
-    console.log(`     typing there: median ${own.median.toFixed(1)}, worst ${own.worst.toFixed(1)} ms in the page`);
   });
 
   await section("beside: a comparison another extension waits on keeps its tab", async () => {

@@ -9,7 +9,7 @@ Status: open · Updated: 2026-12-29
 - Next step: fix the review's findings (checkpoint 23), rerun the checks named there, finish PROGRESS milestone 19
   (18 belongs to pull request 7), merge, install; then step 5
 - Waiting on a decision: nothing
-- Uncommitted: see checkpoint 23
+- Uncommitted: nothing
 - Installed: 0.1.259, with steps 1 to 3
 
 ## Direction
@@ -194,7 +194,8 @@ Status: open · Updated: 2026-12-29
   lines, not only the main one (`endsInHidden`, `selectionOutside`).
 - Collapse All while text is composed waits. A selection that ends right above a bar opens nothing.
 - Kept: a paste or Replace All can write into hidden rows, which then show as changes; A44 has to say so.
-- To do: window checks for several carets and `[toc]` inline; measure typing inline in a table of 2,000 rows (old rows
-  are rebuilt on every key); all sections of `edh-diff-check.mjs` in three themes, the ten other host checks,
-  `--measure`. Before these fixes all of them passed.
+- Old rows that stay the same are kept while typing (`ComparisonTables.old`). In a table of 2,000 rows inline a key
+  took 628 ms (median) before and 49 after; worst 1,057 and 802. Side by side 289, the live editor alone 222.
+- To do on the final commit: all of `edh-diff-check.mjs` (dark), its look sections in light and high contrast, the
+  ten other host checks and table-deletion. `--measure` has two sections now, `measure` and `measure rows`.
 - Step 5, to find out first: where the focus goes when `openWith` runs with `preserveFocus` over a focused diff.
