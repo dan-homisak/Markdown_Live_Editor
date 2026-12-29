@@ -7,7 +7,7 @@ export interface TableMatch { columns: Match[]; rows: Match[] }
 
 /** Below this likeness two rows or columns are different ones and not an edited one. */
 const LEAST_LIKENESS = 0.3;
-/** Comparing everything with everything stays below this many comparisons; beyond it only equal rows meet. */
+/** Comparing everything with everything stays below this many comparisons; beyond it rows meet only by what is equal in them. */
 const MOST_COMPARISONS = 250_000;
 /** As many rows as it takes to tell columns apart. */
 const COLUMN_SAMPLE = 500;
@@ -24,6 +24,22 @@ export function matchTables(original: TableText, modified: TableText): TableMatc
   return { columns, rows: matchRows(
     original.body.map(row => shared.map(([column]) => row[column] ?? "")),
     modified.body.map(row => shared.map(([, column]) => row[column] ?? ""))) };
+}
+
+export interface TableProfile { columns: readonly ColumnProfile[] }
+
+/** What `tableLikeness` compares, so that a table is read once however many others it is compared with. */
+export function tableProfile(table: TableText): TableProfile {
+  return { columns: columnProfiles({ header: table.header, body: table.body.slice(0, 50) }) };
+}
+
+/** From 0 to 1, by the columns two tables share. */
+export function tableLikeness(old: TableProfile, now: TableProfile): number {
+  let sum = 0;
+  for (const [a, b] of align(old.columns.length, now.columns.length, (a, b) => columnLikeness(old.columns[a], now.columns[b]))) {
+    if (a !== null && b !== null) sum += columnLikeness(old.columns[a], now.columns[b]);
+  }
+  return 2 * sum / Math.max(1, old.columns.length + now.columns.length);
 }
 
 interface ColumnProfile { header: string; values: Map<string, number>; count: number }
@@ -59,37 +75,42 @@ function matchRows(original: readonly string[][], modified: readonly string[][])
   let oldEnd = oldKeys.length, nowEnd = nowKeys.length;
   while (oldEnd > from && nowEnd > from && oldKeys[oldEnd - 1] === nowKeys[nowEnd - 1]) { oldEnd--; nowEnd--; }
 
-  let old = from, now = from;
-  const between = (oldTo: number, nowTo: number): void => {
-    if ((oldTo - old) * (nowTo - now) > MOST_COMPARISONS) matches.push(...apart(old, oldTo, now, nowTo));
-    else {
+  stretch(from, oldEnd, from, nowEnd, 0);
+  for (let index = 0; oldEnd + index < oldKeys.length; index++) matches.push([oldEnd + index, nowEnd + index]);
+  return matches;
+
+  /** `level` 0 divides a long stretch by equal rows, the next ones by a single column, such as a number of each row. */
+  function stretch(old: number, oldTo: number, now: number, nowTo: number, level: number): void {
+    if ((oldTo - old) * (nowTo - now) <= MOST_COMPARISONS) {
       for (const [a, b] of align(oldTo - old, nowTo - now, (a, b) => rowLikeness(original[old + a], modified[now + b]))) {
         matches.push([a === null ? null : old + a, b === null ? null : now + b]);
       }
+      return;
     }
-  };
-  // In a long stretch, rows that occur once on each side divide it first.
-  if ((oldEnd - from) * (nowEnd - from) > MOST_COMPARISONS) {
-    for (const [a, b] of anchors(oldKeys, nowKeys, from, oldEnd, nowEnd)) {
-      between(a, b);
+    if (level > (original[0]?.length ?? 0)) {
+      matches.push(...apart(old, oldTo, now, nowTo));
+      return;
+    }
+    const keys = level === 0 ? [oldKeys, nowKeys] : [original.map(row => row[level - 1]), modified.map(row => row[level - 1])];
+    for (const [a, b] of anchors(keys[0], keys[1], old, oldTo, now, nowTo)) {
+      if (level > 0 && rowLikeness(original[a], modified[b]) < LEAST_LIKENESS) continue;
+      stretch(old, a, now, b, level + 1);
       matches.push([a, b]);
       old = a + 1; now = b + 1;
     }
+    stretch(old, oldTo, now, nowTo, level + 1);
   }
-  between(oldEnd, nowEnd);
-  for (let index = 0; oldEnd + index < oldKeys.length; index++) matches.push([oldEnd + index, nowEnd + index]);
-  return matches;
 }
 
 /** Rows that occur once on each side, as many as keep their order. */
-function anchors(old: readonly string[], now: readonly string[], from: number, oldEnd: number, nowEnd: number): [number, number][] {
-  const once = (keys: readonly string[], end: number): Map<string, number> => {
+function anchors(old: readonly string[], now: readonly string[], oldFrom: number, oldEnd: number, nowFrom: number, nowEnd: number): [number, number][] {
+  const once = (keys: readonly string[], from: number, end: number): Map<string, number> => {
     const places = new Map<string, number>();
     for (let index = from; index < end; index++) places.set(keys[index], places.has(keys[index]) ? -1 : index);
     return places;
   };
-  const places = once(old, oldEnd), pairs: [number, number][] = [];
-  for (const [key, index] of once(now, nowEnd)) {
+  const places = once(old, oldFrom, oldEnd), pairs: [number, number][] = [];
+  for (const [key, index] of once(now, nowFrom, nowEnd)) {
     const other = places.get(key);
     if (index >= 0 && other !== undefined && other >= 0) pairs.push([other, index]);
   }
@@ -131,7 +152,7 @@ function textLikeness(old: string, now: string): number {
 }
 
 /** The pairing in order with the greatest likeness in all. What one side lacks comes before what the other lacks. */
-function align(oldCount: number, nowCount: number, likeness: (old: number, now: number) => number): Match[] {
+export function align(oldCount: number, nowCount: number, likeness: (old: number, now: number) => number): Match[] {
   const width = nowCount + 1, best = new Float64Array((oldCount + 1) * width), step = new Uint8Array((oldCount + 1) * width);
   for (let old = oldCount - 1; old >= 0; old--) {
     for (let now = nowCount - 1; now >= 0; now--) {

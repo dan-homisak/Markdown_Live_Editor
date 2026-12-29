@@ -77,3 +77,12 @@ test("a long table with changes far apart is matched quickly", () => {
   assert.deepEqual(rows.filter(([old, now]) => old === null || now === null), [[null, 100], [9_000, null]]);
   assert.ok(rows.some(([old, now]) => old === 5_000 && now === 5_001), "the edited row is one row");
 });
+
+test("a long table with an edit in every row is matched by the value that names a row", () => {
+  const body = (edit: number): string[][] => Array.from({ length: 3000 }, (_, row) => ["same", String(row), `note ${row % 7}`, String(row * 3 + edit)]);
+  const old = body(0), now = body(1);
+  now.splice(1500, 0, ["same", "new", "note", "0"]);
+  const { rows } = matchTables({ header: ["a", "id", "note", "n"], body: old }, { header: ["a", "id", "note", "n"], body: now });
+  assert.deepEqual(rows.filter(([a, b]) => a === null || b === null), [[null, 1500]]);
+  assert.ok(rows.every(([a, b]) => a === null || b === a + (a >= 1500 ? 1 : 0)));
+});
