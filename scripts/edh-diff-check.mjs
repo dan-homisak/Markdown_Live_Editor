@@ -3,7 +3,7 @@
 // A driver extension made for the run lets this script call the VS Code API, so the comparisons
 // are ordinary `vscode.diff` tabs, as Source Control and other extensions open them.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -47,6 +47,15 @@ const modified = await readFile(path.join(repo, "test/fixtures/comparison-modifi
 const files = { original: path.join(workspace, "before.md"), modified: path.join(workspace, "note.md") };
 await writeFile(files.original, original);
 await writeFile(files.modified, modified);
+// A repository of its own beside them, for the comparisons Source Control opens.
+const tracked = path.join(workspace, "repository", "tracked.md");
+const git = (...args) => execFileSync("git", ["-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args],
+  { cwd: path.dirname(tracked), stdio: "pipe" });
+await mkdir(path.dirname(tracked));
+git("init", "-q");
+await writeFile(tracked, original);
+git("add", "."); git("commit", "-q", "-m", "original");
+await writeFile(tracked, modified);
 
 const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
 delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
@@ -418,6 +427,45 @@ try {
     await until(async () => (await readFile(files.modified, "utf8")) === modified.replace("both.\n", "both. Typed.\n").replace(/\n/g, "\r\n"), "a file that changed only there");
     await closeAll();
     await writeFile(files.modified, modified);
+  });
+
+  await section("source control: its comparisons are replaced, and a committed version cannot be edited", async () => {
+    await closeAll();
+    const repository = `(async () => { const git = vscode.extensions.getExtension("vscode.git"), api = (await git.activate()).getAPI(1);
+      return api.repositories.find(({ rootUri }) => rootUri.path.endsWith("/repository")) ?? await api.openRepository(${uri(path.dirname(tracked))}); })()`;
+    await until(() => api(`const repository = await ${repository}; if (!repository) return false; await repository.status(); return repository.state.workingTreeChanges.length > 0;`), "the change in the repository");
+    await api(`await vscode.commands.executeCommand("git.openChange", ${uri(tracked)});`);
+    await stockChanges();
+    const [{ label }] = await tabs();
+    await toggle();
+    let page = await rendered();
+    assert.deepEqual((await tabs()).map(tab => ({ kind: tab.kind, label: tab.label })), [{ kind: "Markdown Diff Editor", label }]);
+    assert.equal(await page.run("return old.state.doc.toString();"), original, "the committed version");
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(5).to } }); return true;");
+    await type(" Typed.");
+    await until(async () => (await documentText(tracked)).includes("both. Typed.\n"), "the edit in the working file");
+    await api(`await vscode.commands.executeCommand("undo");`);
+    await until(async () => (await documentText(tracked)) === modified, "Undo");
+    await toggle();
+    await until(async () => (await tabs()).every(tab => tab.kind === "stock"), "the raw comparison");
+    assert.equal((await tabs())[0].label, label, "with its title");
+
+    // The staged change: the index on the right, which is not a file.
+    await closeAll();
+    git("add", ".");
+    await until(() => api(`const repository = await ${repository}; await repository.status(); return repository.state.indexChanges.length > 0;`), "the staged change");
+    await api(`const { fsPath, path } = ${uri(tracked)}, at = ref => vscode.Uri.from({ scheme: "git", path, query: JSON.stringify({ path: fsPath, ref }) });
+      await vscode.commands.executeCommand("vscode.diff", at("HEAD"), at(""), "tracked.md (Index)", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    page = await rendered();
+    assert.deepEqual((await tabs()).map(tab => ({ kind: tab.kind, label: tab.label })), [{ kind: "Markdown Diff Editor", label: "tracked.md (Index)" }]);
+    assert.equal(await page.run("return now.state.doc.toString();"), modified);
+    assert.equal(await page.run("return now.state.readOnly;"), true, "the index is read-only");
+    await page.run("now.focus(); return true;");
+    await type("x");
+    await sleep(150);
+    assert.equal(await page.run("return now.state.doc.toString();"), modified, "typing in it does nothing");
   });
 
   // Numbers and no judgment: `--measure`, on a document of 20,000 lines with 400 changes.

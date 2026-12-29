@@ -1045,7 +1045,7 @@ macOS, VS Code 1.150, Node.js 24.
 
 - `npm test`: exit 0, 102 of 102 and both bundle checks, with a comparison section in the lifecycle
   check. `npm run test:agent`: 50 of 50.
-- `node scripts/edh-diff-check.mjs`: 11 of 11 sections in the default theme. The first section also
+- `node scripts/edh-diff-check.mjs`: 12 of 12 sections in the default theme. The first section also
   with `Default Light Modern` and `Default High Contrast`. The stock and the rendered screenshots
   of all three themes were opened side by side: rows, signs, colors, frames and marks agree.
 - All ten older host checks: each exit 0. `qa/edh-stock.png` and `qa/edh-live.png` opened; the
@@ -1056,8 +1056,8 @@ macOS, VS Code 1.150, Node.js 24.
 - The webview bundle grew by 46,924 bytes (11,097 compressed) and the host bundle by 97,033
   (19,913 compressed).
 
-Not exercised: Windows and Linux; a comparison opened by GitLens or Source Control itself, which
-the check stands in for with ordinary `vscode.diff` tabs; a screen reader; input methods.
+Not exercised: Windows and Linux; a comparison opened by GitLens, which the check stands in for with
+ordinary `vscode.diff` tabs; a screen reader; input methods.
 
 ## Known gaps and findings
 
