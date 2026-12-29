@@ -170,7 +170,8 @@ CodeMirror owns a pointer selection that starts in its content. Two places adjus
 ## Selected text
 
 `src/editor/documentSelectionDecorations.ts` paints selections in a layer behind the text, by the rules of
-the stock editor: a piece for each row, at whole pixels from the edge of the page. The dots and arrows on
+the stock editor: a piece for each row. In a comparison its sides are at whole pixels from the edge of the page, as in stock and
+up to a pixel beside the letters; the ordinary live editor keeps them within half a pixel of the letters. The dots and arrows on
 selected spaces and tabs are one drawing in a layer above. As marks around each space they cut the text into
 pieces, and its letters moved when it was selected. In the high contrast themes selected text has the theme's
 `editor.selectionForeground`, by a mark that exists in these themes only. Selected table cells keep the

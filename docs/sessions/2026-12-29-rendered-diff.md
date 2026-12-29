@@ -6,12 +6,9 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
   `live-diff-automatic`, pull request 11. Steps 1 to 4 are merged (4270e08)
-- Next step: correct what the review of 2a880af found (marks of a word stay on the side without focus in cells and
-  in high contrast; class of a kept ring; place of a ring in its check; stripes in the edge budget of `pixels:`; pixel ratio
-  in the key of the marks; description of `occurrenceHighlight.enabled`), and the visual check, which fails on the edges of a selected
-  character; numbers in PROGRESS from the last run; then all checks, merge and install pull request 11
+- Next step: when all window checks pass on the last commit that changes code, merge and install pull request 11
 - Waiting on a decision: nothing here; pull request 7 (another branch) is open and conflicts with `main` again
-- Uncommitted: nothing of the code; 2a880af has checkpoint 27
+- Uncommitted: nothing
 - Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
@@ -197,6 +194,6 @@ Status: open · Updated: 2026-12-29
 - A `::highlight` rule costs time on each element it matches: cells carry `data-mlrt-highlight` now, and the signs'
   images are a style sheet of the page (`signs.ts`). 2,000 rows: shown in 2.0 s (3.2 before the shading work), inline
   2.7 (6.3), a key 180 ms (286), in the live editor alone 145 (214).
-- A pointer moved by the debugging protocol never tells a page in a tab that it left. Fading then was not seen in the window.
-- Left: words like the one at the caret have no marks on the scrollbar; a selected row that wraps can end 1 px earlier; a
-  word's box up to one device pixel narrower; in high contrast stock's held slider vanishes, here it stays.
+- What is left different is listed in milestone 20 of PROGRESS.
+- Review of 2a880af → da64f6d: whole pixels for selections in comparisons only, because the visual check allows
+  0.5 px beside the letters; a stripe passed as an edge in the pixel check, now it fails.

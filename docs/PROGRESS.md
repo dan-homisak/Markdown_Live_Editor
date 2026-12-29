@@ -1269,14 +1269,15 @@ because the background of inline text is as high as its letters (14 px) and the 
 
 Two sections compare pictures of both diffs: `pixels:` and, with the pointer, a held slider and selected text,
 `pixel states:`. At first 21,371 pixels of fills and 117,560 of letters and edges differed on the left side alone. Now no pixel
-of a fill does, side by side and inline, in the dark and the light theme; in high contrast 32 of 2 million.
+of a fill does, side by side and inline, in the dark and the light theme; in high contrast 32 on each side, 64 of 4 million, from empty frames only
+stock draws. No line of differing pixels is a stripe either.
 
 Differences that are left:
 
 - A change of whole lines is 2 of 255 levels brighter (above).
 - The stock editor marks the words like the one at the caret in the middle of its scrollbar, over the whole
   document. The live editor has no such marks, and none for matches of Find.
-- The box of a word like the one at the caret can be up to one device pixel narrower, and a selected row that goes on in the next one can end
+- The box of a changed word, or of a word like the one at the caret, can be up to one device pixel narrower, and a selected row that goes on in the next one can end
   one pixel earlier. The stock editor measures by the width of the pane, with its fraction.
 - Inline, the red marks of old lines that wrap are as high as the lines. Stock counts each as one row.
 - In high contrast the held slider of the stock editor vanishes. It stays here. The dashes of a frame can start elsewhere, stock frames
@@ -1297,9 +1298,10 @@ Found on the way, older, and corrected in the ordinary live editor too:
 macOS, VS Code 1.150, Node.js 24. The test windows had no focus; the checks emulated it. On the last commit that
 changes code:
 
-- `npm test` parts: 218 of 218 unit tests and both bundle checks. `npm run test:agent`, 50 of 50.
-- All 38 sections of `node scripts/edh-diff-check.mjs` in the default theme, and those about looks in a light and a
+- `npm test`: 221 of 221 unit tests and both bundle checks. `npm run test:agent`, 50 of 50.
+- All 39 sections of `node scripts/edh-diff-check.mjs` in the default theme, and those about looks in a light and a
   high-contrast theme.
+- The occurrence check, the four selection checks, and the pixels of a selection, also at a display scale of 1.5.
 - The visual, toggle, save-and-typing, editor-state, editing-surface, structure-control, find, wikilink,
   table-deletion, rendering and release host checks, all exit 0.
 
