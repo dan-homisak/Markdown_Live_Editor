@@ -50,7 +50,8 @@ test("a selection brings over the characters it meets and no others", () => {
   assert.equal(selected("the old cat and the old dog\n", "the ⟦new⟧ cat and the new dog\n"), "the old cat and the new dog\n");
   assert.equal(selected("the old cat and the old dog\n", "the n⟦ew cat and the ne⟧w dog\n"), "the old cat and the old dog\n");
   assert.equal(selected("the old cat\n", "the new⟦ cat⟧\n"), "the new cat\n", "touching is not meeting");
-  assert.equal(selected("a very old cat\n", "a⟦ old⟧ cat\n"), "a very old cat\n", "text that is gone returns when its place is inside");
+  assert.equal(selected("a very old cat\n", "a⟦ old⟧ cat\n"), "a very old cat\n", "text that is gone returns when its place is inside or at the edge");
+  assert.equal(selected("gone\na line\n", "⟦a line⟧\n"), "a line\n", "and lines that are gone do not, beside a selected one");
 });
 
 test("of added lines, the selected ones go", () => {
@@ -59,9 +60,9 @@ test("of added lines, the selected ones go", () => {
 });
 
 test("a selected cell comes back without its row", () => {
-  const original = "| a | b |\n| --- | --- |\n| one | 1 |\n| two | 2 |\n";
-  assert.equal(selected(original, "| a | b |\n| --- | --- |\n| uno | ⟦11⟧ |\n| two | 2 |\n"), "| a | b |\n| --- | --- |\n| uno | 1 |\n| two | 2 |\n");
-  assert.equal(selected(original, "| a | b |\n| --- | --- |\n| one | 1 |\n| n⟦ew⟧ | 5 |\n| two | 2 |\n"), original, "an added row goes as a whole");
+  const original = "| a | b |\n| --- | --- |\n| apples | 1 |\n| pears | 2 |\n";
+  assert.equal(selected(original, "| a | b |\n| --- | --- |\n| apples! | ⟦11⟧ |\n| pears | 2 |\n"), "| a | b |\n| --- | --- |\n| apples! | 1 |\n| pears | 2 |\n");
+  assert.equal(selected(original, "| a | b |\n| --- | --- |\n| apples | 1 |\n| pl⟦um⟧s | 5 |\n| pears | 2 |\n"), original, "an added row goes as a whole");
 });
 
 test("bringing every block over gives the original back, whatever changed", () => {

@@ -14,7 +14,9 @@ export function revertBlock(original: string, modified: string, block: DiffBlock
  */
 export function revertSelection(original: string, modified: string, diff: DocumentDiff, selection: readonly TextRange[]): RevertEdit[] {
   const before = new LineIndex(original), after = new LineIndex(modified), edits: RevertEdit[] = [];
-  const meets = ({ from, to }: TextRange): boolean => selection.some(range => range.from < to && range.to > from || (from === to && range.from < from && range.to > from));
+  const meets = ({ from, to }: TextRange): boolean => selection.some(range => range.from < to && range.to > from);
+  /** Where characters are gone, there is only a place, and it can be at the edge of what is selected. */
+  const meetsPlace = ({ from, to }: TextRange): boolean => from === to && selection.some(range => range.from < range.to && range.from <= from && range.to >= from);
   for (const block of diff.blocks) {
     const { start, end } = block.modified;
     if (start === end) {
@@ -29,7 +31,7 @@ export function revertSelection(original: string, modified: string, diff: Docume
       }
     } else {
       for (const change of block.inner) {
-        if (meets(change.modified)) edits.push({ ...change.modified, insert: original.slice(change.original.from, change.original.to) });
+        if (meets(change.modified) || meetsPlace(change.modified)) edits.push({ ...change.modified, insert: original.slice(change.original.from, change.original.to) });
       }
     }
   }

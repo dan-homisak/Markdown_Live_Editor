@@ -5,12 +5,12 @@ Status: open · Updated: 2026-12-29
 ## State now
 
 - Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
-  over, on branch `live-diff-changes`, cut from `live-diff-tables` before that one was merged
-- Next step: merge pull request 8 (step 2) when GitHub is green, install from `main`, merge `main` into
-  this branch, then write the failing tests for reverts (checkpoint 16)
+  over, on branch `live-diff-changes`. Step 2 is merged (7a27a87)
+- Next step: `src/shared/diffRevert.ts` and its tests hold the logic; then the arrows in the strip between
+  the sides (checkpoint 16), the table guard's claim, Undo, a host check section, documents, review
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
-- Installed: 0.1.257, with step 1
+- Installed: 0.1.258, with steps 1 and 2
 
 ## Direction
 
