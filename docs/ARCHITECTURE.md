@@ -34,6 +34,9 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 - The live editor is a custom text editor with view type `markdownLiveRenderTables.liveEditor`
   and priority `option`, so the stock editor stays the default and
   `markdownLiveRenderTables.toggleEditor` switches between the two for the same file.
+- A second custom text editor, view type `Markdown Diff Editor`, shows a comparison. VS Code writes
+  the view type into the breadcrumbs, hence the readable name. Its selector matches no file, so it
+  is never offered for one; only the toggle opens it. See [Comparisons](#comparisons).
 - One live editor per document (`supportsMultipleEditorsPerDocument: false`); its webview keeps
   its state while hidden (`retainContextWhenHidden: true`).
 
@@ -42,15 +45,16 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | Path | Role |
 | --- | --- |
 | `src/extension.ts` | The host side: activation, commands, the editor provider, the edit queue, link opening, settings, and the HTML shell with its Content Security Policy |
-| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), and whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`) |
+| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), and the wrapper around the diff engine (`src/host/diffComputer.ts`) |
 | `src/webview/liveEditor.ts` | Webview entry: creates the editor, talks to the host, tracks pending edits and acknowledgements |
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
 | `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview |
 | `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, and what cell highlights share (`src/editor/cellHighlight.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
+| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), which heights to level (`src/editor/diff/alignment.ts`), and the controller that levels, scrolls and navigates (`src/editor/diff/comparisonController.ts`) |
 | `src/editor/multiCursor.ts` | Multiple cursors: turning them on, the keys that act while several exist, the occurrence commands, mouse cursors and column selection |
-| `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), and how several selections are copied and pasted (`src/shared/multiCursorModel.ts`) |
+| `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), how several selections are copied and pasted (`src/shared/multiCursorModel.ts`), the changes of a comparison (`src/shared/diffModel.ts`), and which comparisons may lose their tab, with what is stored about them (`src/shared/comparison.ts`) |
 | `src/highlighting/` | Host-side grammar and theme collection for code blocks |
 | `src/test/` | Node tests, one file per area, run with plain `node` after compilation |
 | `media/` | Stylesheets and the bundled webview script. `media/liveEditor.js` is generated by `npm run compile` and ignored by git |
@@ -71,6 +75,8 @@ string on both sides before changing it.
 | `historyCommand` | Undo or redo from the title-bar buttons |
 | `markdownTaskCommand`, `markdownLinkCommand` | Command Palette actions aimed at the caret |
 | `findCommand` | Open find, or find and replace, from the Command Palette |
+| `comparison` | The changes between the two sides, with a fingerprint of the modified text they were computed from, and the original when it is new. The page drops one computed from another text |
+| `comparisonCommand` | Go to the next or the previous change |
 | `markdownLinkResult` | Outcome of a link request |
 | `revealSourcePosition` | Put the caret at a line and column and bring it to the top: a link into this document was followed, here or in another editor |
 | `wikiLinkStatus`, `wikiLinksChanged` | Which of the asked wikilink targets exist; and that files were created or deleted, so earlier answers are stale |
@@ -260,6 +266,30 @@ is one, reads a note again after its watcher reports a save, and is dropped with
 users. For a tag request the note being edited counts by its current text instead, without its
 properties. A chosen entry is written by one ordinary transaction, so it reaches the host as an edit
 claim like any typing.
+
+## Comparisons
+
+A comparison is a session like the live editor's, opened by the same `openSession` in
+`src/extension.ts` with one more argument, so both editors share the edit path above. State that
+belongs to an editor is kept under its view type and document (`editorKey`), because a file can be
+open in both.
+
+- **Opening.** The toggle on a stock Markdown diff remembers which original belongs to the file
+  (`ComparisonStore`, workspace storage), opens the file with the second view type in the same
+  group and closes the stock tab. `vscode.openWith` replaces a preview tab by itself. VS Code asks
+  about unsaved changes before it closes a diff tab, except when the group also shows the plain
+  file; with unsaved changes the toggle therefore opens the plain file, closes the diff, and turns
+  the plain tab into the comparison.
+- **Changes.** `ComparisonSession` holds the original and recomputes shortly after either side
+  changed. `computeDocumentDiff` runs `@vscode/diff`, the only importer of that package, and
+  verifies its result. The page shows changes only for the text it has: until the answer to an edit
+  arrives, the earlier changes are mapped through the edit.
+- **Two editors on one page.** State that used to be one per page (table selection, selection
+  ownership, clipboard) is one per editor. Page-wide listeners ask which editor an element is in.
+- **Leveling.** `comparisonMeasuring` runs inside CodeMirror's own measuring round, so gaps and
+  the scroll position of the other side are right before the frame is painted. Gaps come from
+  lines measured on both sides only; see section 13 of the [design spec](DESIGN_SPEC.md).
+- **Styles.** `media/liveDiff.css` is added to the page of a comparison only.
 
 ## Paste
 

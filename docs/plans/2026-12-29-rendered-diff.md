@@ -25,8 +25,9 @@ Status: active. Owner approval: A39, A40, A41, A42.
 ## Affected surfaces
 
 - Host: the per-document session moves out of `resolveCustomTextEditor` so that both editors share
-  one edit path. New `src/host/diffTabs.ts` and `src/host/diffComputer.ts`, and a second custom
-  editor, `markdownLiveRenderTables.liveDiff`, that opens on the changed file.
+  one edit path. New `src/host/comparisonSession.ts` and `src/host/diffComputer.ts`, and a second
+  custom editor that opens on the changed file. Its view type is `Markdown Diff Editor`, because VS
+  Code shows it in the breadcrumbs.
 - Pure logic: new `src/shared/diffModel.ts` (blocks and reverts) and `src/shared/tableDiff.ts`.
 - Webview: new `src/editor/diff/`, a mount point in `src/webview/liveEditor.ts`, and selection and
   clipboard state kept per editor instead of per page.
