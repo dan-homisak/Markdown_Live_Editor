@@ -4,7 +4,7 @@ import type { EditorView } from "@codemirror/view";
 import type { RowRoom } from "../editor/diff/comparisonField";
 import { levelRows, rowPlan, RowSpace, TableLeveler } from "../editor/diff/tableLeveling";
 import { setRenderedTableModel } from "../editor/table/tableWidgetState";
-import { cellDisplayOffset, parseMarkdownTables } from "../shared/tableModel";
+import { cellDisplayOffset, cellSourceOffset, parseMarkdownTables } from "../shared/tableModel";
 
 /** A side with rows of these heights when nothing is asked of them, as a browser would lay them out. */
 function side(natural: number[]): { natural: number[]; least: number[]; gap: number; heights(): { height: number; least: number }[]; apply(spaces: RowSpace[]): void } {
@@ -116,4 +116,10 @@ test("two rows that trade their heights are leveled again, though the table is a
   leveler.forget(modified.wrapper);
   assert.equal(level(), true);
   assert.deepEqual([original.heights(), modified.heights()], [[20, 20, 60], [20, 20, 60]]);
+});
+
+test("a place in what a cell holds for editing is found in its source", () => {
+  const text = "a<br>b &#124; c<br/>", display = "a\nb | c\n";
+  assert.deepEqual(Array.from({ length: display.length + 1 }, (_, at) => cellSourceOffset(text, at)), [0, 1, 5, 6, 7, 13, 14, 15, 20]);
+  for (let at = 0; at <= display.length; at++) assert.equal(cellDisplayOffset(text, cellSourceOffset(text, at)), at);
 });

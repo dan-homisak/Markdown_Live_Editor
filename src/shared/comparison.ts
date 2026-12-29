@@ -16,6 +16,8 @@ export const NOT_COMPARED = "";
 export interface ComparisonOptions {
   /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
   indicators: boolean;
+  /** `diffEditor.renderGutterMenu`: the arrows between the sides. */
+  arrows: boolean;
 }
 
 export interface ComparisonMessage extends ComparisonState { type: "comparison" }

@@ -15,7 +15,36 @@
   overflow: hidden;
 }
 
-.mlrt-diff-actions { flex: 0 0 35px; }
+.mlrt-diff-actions { position: relative; flex: 0 0 var(--mlrt-diff-actions-width, 35px); overflow: hidden; }
+.mlrt-diff-action { position: absolute; width: 34px; opacity: 0; transition: opacity 0.7s; }
+.mlrt-diff-action::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  height: 100%;
+  border-left: 2px solid var(--vscode-menu-separatorBackground, transparent);
+}
+.mlrt-diff-actions:hover > .mlrt-diff-action, .mlrt-diff-action:focus-within { opacity: 1; transition: opacity 0.1s ease-in-out; }
+.mlrt-diff-action.mlrt-diff-action-always { opacity: 1; transition: none; }
+.mlrt-diff-action-button {
+  position: absolute;
+  left: 50%;
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 1px 2px;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 4px;
+  background: var(--vscode-editorGutter-itemBackground, var(--vscode-editor-background));
+  color: var(--vscode-editorGutter-itemGlyphForeground, var(--vscode-editor-foreground));
+  cursor: pointer;
+}
+.mlrt-diff-action-button:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-editorGutter-itemBackground)); }
+.mlrt-diff-action-button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.mlrt-diff-action-button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 
 .mlrt-diff-pane {
   position: relative;
@@ -47,7 +76,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   z-index: 35;
   top: 0;
   bottom: 0;
-  left: calc(var(--mlrt-diff-original-width, calc((100% - 30px) / 2 - 35px)) + 33px);
+  left: calc(var(--mlrt-diff-original-width, calc((100% - 30px) / 2 - 35px)) + var(--mlrt-diff-actions-width, 35px) - 2px);
   width: 4px;
   cursor: ew-resize;
   touch-action: none;
@@ -73,8 +102,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-original { --mlrt-diff-line: var(--mlrt-diff-removed-line); --mlrt-diff-text: var(--mlrt-diff-removed-text); --mlrt-diff-border: var(--vscode-diffEditor-removedTextBorder, transparent); }
 
 /* The shadows carry the color on through the room beside the text, without any effect on layout. */
-.cm-line.mlrt-diff-line {
-  --mlrt-diff-over: transparent;
+.cm-line.mlrt-diff-line { --mlrt-diff-over: transparent; }
+/* The editor clears the background of the line with the caret while something else is selected. */
+.mlrt-diff .mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line {
   background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
   box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
 }

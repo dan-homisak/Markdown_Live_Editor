@@ -4,13 +4,13 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
-  by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
-- Next step: open the pull request of step 2 once the host checks pass on the final code, merge,
-  install, then step 3 on a new branch. Step 1 is merged (4d499c9)
+- Working on: step 3 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), bringing changes
+  over, on branch `live-diff-changes`. Step 2 is merged (7a27a87). Code, checks and documents are written
+- Next step: merge pull request 9 when GitHub's checks pass on its last commit, install from `main`, then
+  step 4 (checkpoint 17)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
-- Installed: 0.1.257, with step 1
+- Installed: 0.1.258, with steps 1 and 2
 
 ## Direction
 
@@ -36,7 +36,6 @@ Status: open · Updated: 2026-12-29
 - Learned: the engine merges an edited table cell with a row inserted after it, so tables need
   their own row, column and cell matching. Four small cases were correct; 8,000 lines with 83
   changes took 13 ms.
-- Checks: `npm ci` and `npm test` with the new dependency, exit 0. No host check has run yet.
 
 ### 2. How the page holds two editors
 
@@ -44,10 +43,6 @@ Status: open · Updated: 2026-12-29
   the editor's own element, and page-wide listeners act only for the editor that owns the event.
 - Rejected: the original in a nested frame. It would isolate all state, but VS Code forwards
   shortcuts and copy only from the outer page, so they would fail in the original's side.
-- Learned: the state is in `documentSelectionState.ts`, `clipboardCutState.ts`,
-  `documentClipboard.ts`, `tableNavigation.ts`, `table/tableRangeSelection.ts`,
-  `table/tableClipboard.ts` and `table/tableStructureControls.ts`. A table wrapper can be detached
-  when its cleanup runs, so the key comes from the view and not from a lookup through the wrapper.
 - Learned: the stock diff takes its colors from `diffEditor.*` with fallbacks (gutter to line to
   text color), marks an empty character range with a 3 px bar, and draws filler as 8 px diagonal
   stripes at -45 degrees.
@@ -56,52 +51,23 @@ Status: open · Updated: 2026-12-29
 
 - Done: state per editor (dd47440, 33aff7c), `src/editor/editorScope.ts`; `src/shared/diffModel.ts`,
   `src/host/diffComputer.ts`, `src/shared/comparison.ts` with unit tests.
-- Checks after 33aff7c, all exit 0: `npm test` (59 of 59), then the visual, structure, editing
-  surface, editor state, find, rendering and release host checks.
 - Decided (agent): the original's pane scrolls in step with the modified one from one wheel
   handler, as the stock editor scrolls both from script; following scroll events would lag a frame.
 - Decided (agent): hidden syntax is revealed where a change touches the hidden part itself. Not in
   a block that exists on one side only, where the whole line is colored.
 - Decided (agent): `diffEditor.ignoreTrimWhitespace` is followed, on by default as in stock.
-- Learned: the engine's package is an ES module only, so tests load it through esbuild, as shipped.
-- Open, to try in the host check: closing a stock diff tab whose document has unsaved changes may
-  ask to save. If so, that tab stays open and the rendered diff opens beside it.
 
-### 4. Host side and revealed source done
+### 5. and 6. The page works in the real window (7c24b6e, a4f06b9)
 
-- Done: 5e5a10c. What the page and the host exchange is in ARCHITECTURE, "Comparisons".
-- Stock title bar order: previous 10, next 11, whitespace toggle 20.
-
-### 5. The page works; alignment redone
-
-- Done: 7c24b6e. Page in `src/editor/diff/`, fixture pair `comparison-original.md` and
-  `comparison-modified.md`, `scripts/edh-diff-check.mjs` with a driver extension that runs API calls.
 - The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
   breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
   "Reopen Editor With...".
-- Stock facts: text starts 14 px after the numbers, 35 px for arrows between the sides, the gutter
-  tint shows only when a theme sets `diffEditorGutter.*` (the CSS fallback is invalid), and the
-  divider is `surface.border` in the modern interface (class `modern-ui`).
 - Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
-  modified file or the document is open in another group (`doHandleCloseConfirmation`).
+  modified file or the document is open in another group (`doHandleCloseConfirmation`). So the way in
+  with unsaved changes goes through the plain file, and the way back leaves the rendered tab open.
 
-### 6. Step 1 works in the real window
+### 7. Tests and documents of step 1 (cb3f457, 58efebe)
 
-- Done: a4f06b9. The way into the rendered diff with unsaved changes goes through the plain file and
-  "reopen with", which replaces a tab without asking. The way back leaves the rendered tab open.
-- Known limits to document: links open only from the modified side; the original offers no
-  wiki-link status.
-
-### 7. Tests and documents of step 1
-
-- Done: cb3f457 and 58efebe. `npm test` 102 of 102 with both bundle checks; the lifecycle check has
-  a comparison section. `scripts/edh-diff-check.mjs` has eleven sections, all passing.
-- Two defects found by the new sections and fixed: find, asked for again from the original's find
-  box, opened on the other side; a document that an extension only provides the text of was
-  editable, though the stock editor shows it read-only. The second also applies to the ordinary
-  live editor.
-- A test helper with a default parameter replaces an explicit `undefined` by the default. A case that
-  meant "unknown file system" tested a writable one until the old rule was run against it.
 - VS Code keeps a closed document in memory for minutes, so deleting the original's file does not
   make it unreadable until the window reloads.
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
@@ -109,33 +75,16 @@ Status: open · Updated: 2026-12-29
 
 ### 8. Older checks, measurement, review
 
-- All ten older host checks exit 0; `scripts/edh-diff-check.mjs` 12 of 12, now with a repository
-  whose comparisons Source Control opens, working tree and index. Milestone 15 is in PROGRESS.
-- 18,338 lines, 416 changes: shown in 2.8 s; typing 248 ms a key, 254 ms in the ordinary live editor
-  alone. Cause: `classifyMarkdownLists` compares every node with every table on each edit. Older than
-  this work and proposed as a task of its own.
-- Row and column matching for step 2 is written and tested outside the tree (`tableMatch.ts`: align
-  columns by name and content, then rows by the columns both sides have).
-- The review of step 1 found no wrong write to a file and eleven things to fix: lookups that search
-  the whole page instead of one side, changes hidden in a folded callout or a row of dashes, an
-  original that goes stale, lost code colors, and work that blocks or grows too fast.
+- Typing is slow in long documents with many lists because of
+  `classifyMarkdownLists`; older than this work and proposed as a task of its own.
 
-### 10. Review findings fixed; tables need to stand out more
+### 10. and 11. Review of step 1 fixed (f881331), ready to merge
 
-- Done: f881331 fixes all eleven findings. The engine runs in a worker (`src/host/diffWorker.ts`).
 - Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
   CodeMirror keeps the old content of nested compartments on a reconfiguration.
 - Direction: changes in tables must be as clear to the eye as in the text, whatever shading the
-  table has. This holds for step 2 as well. The host check compares painted colors (OKLab).
+  table has. The section `tables:` compares painted colors (OKLab); `--colors` prints them.
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
-
-### 11. Step 1 is ready to merge
-
-- Changed after checkpoint 10: the header of a table has no shading in a comparison, instead of
-  stronger colors per theme. A change then has the same color and contrast on any cell.
-- Results are in PROGRESS, milestone 15. All 17 sections of `scripts/edh-diff-check.mjs` pass.
-- The section `tables:` measures painted colors; `--colors` prints them. Step 2 has to keep it
-  passing when characters inside a cell get a layer of their own.
 
 ### 12. Design of step 2
 
@@ -196,3 +145,56 @@ Status: open · Updated: 2026-12-29
   the whole table. Fixed by searching its row; 0.2 s now, 0.27 s in a comparison.
 - Learned: the rendering check failed behind a locked screen on `main` as well. Its page has no focus there,
   and source at the caret needs it. It emulates the focus now, as the comparison check does.
+
+### 16. Step 3: what the stock arrows do
+
+- Stock facts: an item per change in the 35 px strip, 34 px wide, as high as the change on the modified side. A
+  2 px line in `menu.separatorBackground` runs through it at half the width. The button is in the middle, kept
+  inside the visible part, on `editorGutter.itemBackground` with radius 4 px and `editorGutter.itemGlyphForeground`;
+  label padding 1 by 2 px. Items fade in over 0.1 s while the pointer is over the strip and out over 0.7 s.
+- With text selected on the modified side that meets changed characters, one item that always shows takes the
+  place of all others and covers the selected changes only.
+- Done: `diffRevert.ts` (`Reverts`), `tableRevert.ts`, `comparisonActions.ts`, and the arrows in the controller.
+- Rules in tables: a cell comes back with its padding, and with the last change of a row the row is the
+  original's again. An added row or column goes when all of it is selected; one that is gone returns when what is
+  on both sides of its place is selected as a whole. A table that is not compared by cell comes over whole or not at all.
+  Reason: by the cell's own ranges, "one" beside a removed column became "one1".
+- A table drops its selection on any press outside it, before the click: the arrow takes the selection at the press
+  (window, capture) and stays until the release.
+- Arrows stay up to 500 ms after an edit, without effect until the new diff is in; `aria-busy` on the strip says so.
+- The line beside a change covers its hatched room too, as in stock. No strip for a read-only side, or with
+  `diffEditor.renderGutterMenu` off.
+- Tried with the proposals of the Claude Code extension 2.1.346 in an isolated window: its tab stays, its accept and
+  reject work after going back to it, edits and arrows in the rendered tab reach the proposal, closing the rendered
+  tab answers nothing, and the rendered tab closes with the proposal. A save counts as an answer only while the
+  extension's own tab is in front; so it does not from the rendered one.
+- Fixed on the way: the line with the caret lost the color of its change while text or cells were selected.
+- A rendered tab beside another extension's comparison now closes with it, unless there is something to save.
+
+### 17. Stock facts for step 4
+
+- Settings: `diffEditor.renderSideBySide`, `useInlineViewWhenSpaceIsLimited` (on),
+  `renderSideBySideInlineBreakpoint` (900 px), `hideUnchangedRegions.enabled` (off), `.contextLineCount` 3,
+  `.minimumLineCount` 3, `.revealLineCount` 20. Commands: `toggle.diff.renderSideBySide`,
+  `diffEditor.setViewMode.inline`, `.sideBySide`, `.automatic`; `diffEditor.toggleCollapseUnchangedRegions` (icon `map`).
+- A collapsed region is a bar of 24 px in `diffEditor.unchangedRegionBackground` and `...Foreground`, 13 px text, with
+  4 px handles above and below that turn `focusBorder` under the pointer and can be dragged.
+- In the inline view the arrows have the `discard` icon in place of the arrow.
+
+### 18. The review of step 3
+
+- Fixed, each with a test that failed first: arrows stayed behind after a short wheel scroll; a drag
+  between text and table counted cells not shown as selected (`selectedSource`); a row could lose its
+  columns when an empty first cell, deep padding or a backslash came over (every row written is read
+  back, `readsAs`); returning columns without dashes; compact empty cells; a companion tab of another
+  original closed. 60 seeds of 4,000 random tables show no text in a wrong column or row.
+- Left as in stock: an engine change that spans text and a new table comes over whole.
+- Fixed as well, older and in the ordinary live editor too: a drag from a cell into the text below leaves a
+  focused editor without a native selection, as `edh-visual-check.mjs` demands. Chromium puts a caret at
+  its start on the next mouse move, and CodeMirror reads it. That caret is now dropped before anyone hears
+  of it (`keepNativeSelectionEmpty`). Rejected: writing the range back, which that check refuses.
+- On 91bf7fa all window checks pass, in the default theme and the arrow, table and tab sections in light and
+  high contrast; GitHub's three pass on pull request 9. `--measure` then showed 1,006 ms a key in a table of
+  2,000 rows: arrows were measured for every changed row of a drawn table. Now only those in view
+  (268 ms, 267 in step 2). After that change `npm test`, the full `edh-diff-check.mjs` and GitHub run again.
+- In high contrast, selected cells are unreadable in the ordinary live editor too. Older; a known gap.

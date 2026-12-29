@@ -187,6 +187,9 @@ export function textTop(view: EditorView, fillers: readonly Filler[], line: numb
   return view.lineBlockAt(place).top + fillerHeights(fillers).at(place);
 }
 
+/** The height of the filler that stands before the line at this offset. */
+export function fillerBefore(fillers: readonly Filler[], from: number): number { return fillerHeights(fillers).at(from); }
+
 /** Where a line is drawn. The rows of a table count as equally high, which is near enough for a mark in the overview. */
 export function drawnTop(view: EditorView, fillers: readonly Filler[], line: number): number {
   const { doc } = view.state;

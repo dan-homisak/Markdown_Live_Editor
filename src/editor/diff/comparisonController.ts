@@ -1,16 +1,23 @@
 import { ChangeDesc, EditorSelection, Extension, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
+import { getDocumentSelectionProjection } from "../documentSelectionState";
 import { focusedElementIn } from "../editorScope";
 import { ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
-import { alignedLines } from "../../shared/diffModel";
+import { alignedLines, TextRange } from "../../shared/diffModel";
+import { RevertEdit, Reverts } from "../../shared/diffRevert";
 import type { TableDiff } from "../../shared/tableDiff";
-import type { ParsedTable } from "../../shared/tableModel";
-import { getRenderedTableModel, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
-import { comparisonSegments, counterpart, drawnTop, editorLines, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
+import { cellSourceOffset, getParsedTables, ParsedTable } from "../../shared/tableModel";
+import { allowTableSourceChange, tableEditIntent } from "../../shared/tableSourceProtection";
+import { getCellSelectionOffsets } from "../table/cellSelection";
+import { TABLE_SELECTION_CHANGE_EVENT } from "../table/tableRangeSelection";
+import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
+import { comparisonSegments, counterpart, drawnTop, editorLines, fillerBefore, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
 import { ComparisonSide, ComparisonValue, Filler, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRooms } from "./comparisonField";
+import { ActionItem, ComparisonActions } from "./comparisonActions";
 import { changeFrom, overviewMarks } from "./comparisonNavigation";
 import { ComparisonPanes } from "./comparisonPanes";
 import { ComparisonTables } from "./comparisonTables";
+import { selectedSource } from "./selectedSource";
 import { DrawnPair, TableLeveler } from "./tableLeveling";
 
 interface Side {
@@ -23,8 +30,14 @@ interface Side {
   metrics: string;
 }
 
+/** The text on the modified side, and what brings changes over as long as it stays that one. */
+interface Current { modified: string; reverts: Reverts }
+
 /** How often an open composition or a press on a table is looked at again. */
 const RETRY_MS = 50;
+
+/** As long as this the arrows stay without effect after an edit. A new diff is usually there long before. */
+const KEEP_ARROWS_MS = 500;
 
 /** A guard for a layout that never settles. Measured heights do not depend on fillers, so it should not be needed. */
 const MAXIMUM_ALIGNMENTS_IN_A_ROW = 20;
@@ -65,7 +78,17 @@ export class ComparisonController {
   private readonly marks: Record<ComparisonSide, HTMLElement>;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private pressedOnTable = false;
+  private actionsQueued = false;
   private revealsFirst = false;
+  private readonly actions: ComparisonActions;
+  /** The diff on screen, as long as the modified text is the one it was made from. */
+  private current: Current | null = null;
+  /** What the selection would bring over. Scrolling asks for it again and again. */
+  private chosen: RevertEdit[] | null = null;
+  private showsArrows = true;
+  private outdatedSince = 0;
+  /** The mouse button is down on an arrow. The arrow stays and stands for what was selected when the press began. */
+  private pressedOnArrow = false;
   /** What the marks beside the scrollbar were painted from. */
   private painted: readonly unknown[] = [];
 
@@ -74,6 +97,7 @@ export class ComparisonController {
     private readonly setOriginalText: (text: string) => void, private readonly isInputSettled: () => boolean) {
     const side = ({ view, field }: Pick<Side, "view" | "field">): Side => ({ view, field, tables: new ComparisonTables(view, field, tables => this.cellsRedrawn(view, tables)), measured: [], metrics: "" });
     this.sides = { original: side(original), modified: side(modified) };
+    this.actions = new ComparisonActions(panes.actions);
     const child = (className: string): HTMLElement => {
       const element = panes.overview.ownerDocument.createElement("div");
       element.className = className;
@@ -91,9 +115,27 @@ export class ComparisonController {
     page.addEventListener("pointerdown", event => {
       this.pressedOnTable = event.target instanceof Element && !!event.target.closest(".mlrt-table-widget");
     }, { capture: true, passive: true });
+    // Before the document hears of it: a table gives up its selection on a press anywhere outside it.
+    page.defaultView!.addEventListener("pointerdown", event => {
+      if (!this.current || !(event.target instanceof Node) || !panes.actions.contains(event.target)) return;
+      this.chosen = null;
+      this.selected(this.current);
+      this.pressedOnArrow = true;
+    }, { capture: true, passive: true });
+    const released = (): void => {
+      this.pressedOnTable = false;
+      if (!this.pressedOnArrow) return;
+      // The click comes right after the release.
+      setTimeout(() => {
+        this.pressedOnArrow = false;
+        this.queueActions();
+      });
+    };
     // A release outside the window is not reported; the next movement shows it.
-    page.addEventListener("pointermove", event => { if (event.buttons === 0) this.pressedOnTable = false; }, { capture: true, passive: true });
-    for (const event of ["pointerup", "pointercancel"]) page.addEventListener(event, () => { this.pressedOnTable = false; }, { capture: true, passive: true });
+    page.addEventListener("pointermove", event => { if (event.buttons === 0) released(); }, { capture: true, passive: true });
+    for (const event of ["pointerup", "pointercancel"]) page.addEventListener(event, released, { capture: true, passive: true });
+    page.addEventListener("selectionchange", () => this.queueActions());
+    page.addEventListener(TABLE_SELECTION_CHANGE_EVENT, () => this.queueActions(), true);
     panes.root.addEventListener("wheel", event => this.scrollBoth(event), { passive: false });
     panes.overview.addEventListener("pointerdown", event => this.dragViewport(event));
     panes.onLayout(() => {
@@ -144,12 +186,30 @@ export class ComparisonController {
   public update(side: ComparisonSide, update: ViewUpdate): void {
     if (update.docChanged) {
       this.segments = null;
+      if (this.current) {
+        this.outdatedSince = performance.now();
+        this.panes.actions.ariaBusy = "true";
+        setTimeout(() => this.queueActions(), KEEP_ARROWS_MS);
+      }
+      this.current = this.chosen = null;
       this.visited = null;
       this.sides[side].measured = mapSpans(this.sides[side].measured, update.changes);
       if (this.waiting) queueMicrotask(() => this.showWaiting());
     }
     if (update.selectionSet && side === "modified" && this.visited?.head !== update.state.selection.main.head) this.visited = null;
     this.sides[side].tables.draw();
+    if (side === "modified" && (update.selectionSet || update.docChanged || update.focusChanged)) this.queueActions();
+  }
+
+  private queueActions(): void {
+    if (this.actionsQueued) return;
+    this.actionsQueued = true;
+    this.panes.root.ownerDocument.defaultView?.requestAnimationFrame(() => {
+      this.actionsQueued = false;
+      if (this.pressedOnArrow) return;
+      this.chosen = null;
+      this.showActions();
+    });
   }
 
   /** A cell shows its source or its rendering now. One row can have grown by what another one shrank. */
@@ -229,12 +289,15 @@ export class ComparisonController {
       return;
     }
     this.waiting = null;
-    const effects = setComparisonDiff.of({ diff: waiting.diff, indicators: waiting.options.indicators });
+    const old = original.view.state.doc.toString(), effects = setComparisonDiff.of({ diff: waiting.diff, indicators: waiting.options.indicators });
     original.view.dispatch({ effects });
     modified.view.dispatch({ effects });
-    this.segments = comparisonSegments(alignedLines(original.view.state.doc.toString(), text, waiting.diff),
+    this.segments = comparisonSegments(alignedLines(old, text, waiting.diff),
       [original.view.state.doc.lines + 1, modified.view.state.doc.lines + 1], waiting.diff.blocks);
     this.tables = waiting.diff.tables ?? [];
+    this.showsArrows = waiting.options.arrows;
+    this.chosen = null;
+    this.current = { modified: text, reverts: new Reverts(old, text, waiting.diff, () => getParsedTables(modified.view.state.doc)) };
     this.align();
     // Whoever has begun to read or to write by now stays there.
     const untouched = modified.view.scrollDOM.scrollTop < 1 && modified.view.state.selection.main.head === 0;
@@ -276,6 +339,111 @@ export class ComparisonController {
     this.paintOverview();
     original.tables.paint();
     modified.tables.paint();
+    this.showActions();
+  }
+
+  /** The arrows for the changes in view, or the one for what is selected. */
+  private showActions(): void {
+    if (this.pressedOnArrow) return;
+    const { view, field } = this.sides.modified, { current } = this, isPossible = this.showsArrows && !view.state.readOnly;
+    this.panes.showActions(isPossible);
+    if (!isPossible || !current && performance.now() - this.outdatedSince >= KEEP_ARROWS_MS) {
+      this.actions.show([], 0);
+      return;
+    }
+    this.panes.actions.ariaBusy = `${!current}`;
+    const { blocks } = view.state.field(field), room = view.scrollDOM.clientHeight;
+    const chosen = current ? this.selected(current) : [];
+    const items: ActionItem[] = [];
+    if (chosen.length > 0) {
+      // Blocks and edits are in order, so that the first and the last of them say how far it reaches.
+      const from = chosen[0].from - 1, to = chosen[chosen.length - 1].to + 1;
+      const first = countLeading(blocks, block => block.to < from), last = countLeading(blocks, block => block.from <= to) - 1;
+      if (first <= last) {
+        const { top } = this.extentOf(blocks[first]), end = this.extentOf(blocks[last]);
+        items.push({ id: "selection", top, height: end.top + end.height - top, label: "Revert Selection", always: true,
+          // What was selected when the press began.
+          run: () => this.bringOver(current, current ? this.selected(current) : []) });
+      }
+    } else {
+      const start = countLeading(blocks, block => block.to < view.viewport.from), end = countLeading(blocks, block => block.from <= view.viewport.to);
+      // A long table is drawn as a whole. Changes stand below each other, so a few of them tell which are in view.
+      const above = countLeading(blocks.slice(start, end), block => { const { top, height } = this.extentOf(block); return top + height < 0; });
+      for (let index = start + above; index < end; index++) {
+        const { top, height } = this.extentOf(blocks[index]);
+        if (top > room) break;
+        items.push({ id: `${index}`, top, height, label: "Revert Block", always: false,
+          run: () => this.bringOver(current, current?.reverts.block(index) ?? []) });
+      }
+    }
+    this.actions.show(items, room);
+  }
+
+  /** How far down a change reaches, with the room beside lines and rows that are gone. Heights count from the top of the pane. */
+  private extentOf({ from, to, empty }: SideBlock): { top: number; height: number } {
+    const { view, tables } = this.sides.modified, { doc } = view.state, fillers = this.fillers("modified"), pane = view.scrollDOM.getBoundingClientRect();
+    const isGap = (row: Element | null | undefined): row is Element => !!row?.classList.contains(TABLE_GAP_CLASS);
+    /** Rows that are gone beside a changed one belong to the same change. */
+    const edge = (row: Element, side: "top" | "bottom"): number => {
+      for (let next: Element | null = row; isGap(next = side === "top" ? row.previousElementSibling : row.nextElementSibling);) row = next;
+      return (row.getBoundingClientRect()[side] - pane.top) / view.scaleY;
+    };
+    const topOf = (line: number): number => drawnTop(view, fillers, line) - view.scrollDOM.scrollTop, line = doc.lineAt(from).number;
+    if (empty) {
+      const [gap] = tables.rowsOf(from, to, true);
+      if (isGap(gap)) return { top: edge(gap, "top"), height: edge(gap, "bottom") - edge(gap, "top") };
+      const last = fillers.at(-1), below = from === doc.length && last?.below ? last.height : 0, height = below || fillerBefore(fillers, from);
+      return { top: topOf(below ? line + 1 : line) - height, height };
+    }
+    const [first] = tables.rowsOf(from, from, false), [last] = tables.rowsOf(to, to, false);
+    const top = first ? edge(first, "top") : topOf(line);
+    return { top, height: (last ? edge(last, "bottom") : topOf(doc.lineAt(to).number + 1)) - top };
+  }
+
+  /** What is selected on the modified side: cells, text in a cell, or text. */
+  private selection(): TextRange[] {
+    const { view } = this.sides.modified, sourceOf = (cell: HTMLElement): TextRange[] => {
+      const from = Number(cell.dataset.sourceFrom ?? "NaN"), to = Number(cell.dataset.sourceTo ?? "NaN");
+      return Number.isFinite(from) && Number.isFinite(to) ? [{ from, to }] : [];
+    };
+    const cells = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".mlrt-table-cell-selected[data-source-from]"));
+    if (cells.length > 0) return cells.flatMap(sourceOf);
+    const focused = focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell[data-source-from]");
+    if (focused) {
+      const [cell] = sourceOf(focused), offsets = getCellSelectionOffsets(focused);
+      if (!cell || !offsets || offsets.anchor === offsets.head) return [];
+      const raw = view.state.doc.sliceString(cell.from, cell.to), text = raw.trim(), start = cell.from + raw.indexOf(text);
+      return [{ from: start + cellSourceOffset(text, Math.min(offsets.anchor, offsets.head)), to: start + cellSourceOffset(text, Math.max(offsets.anchor, offsets.head)) }];
+    }
+    const { ranges, main } = view.state.selection, tables = getParsedTables(view.state.doc), shown = getDocumentSelectionProjection(view.dom);
+    const regions = shown && shown.anchor === main.anchor && shown.head === main.head ? shown.tableRegions : null;
+    // Only the main range selects cells.
+    return ranges.filter(range => !range.empty).flatMap(range => selectedSource(range, tables, range === main ? regions : []));
+  }
+
+  private selected({ reverts }: Current): RevertEdit[] {
+    if (!this.chosen) {
+      const selection = this.selection();
+      this.chosen = selection.length > 0 ? reverts.selection(selection) : [];
+    }
+    return this.chosen;
+  }
+
+  /** Brings a piece of the original over, as one edit of the document and one step of its Undo. */
+  private bringOver(current: Current | null, edits: readonly RevertEdit[]): void {
+    const { view } = this.sides.modified;
+    if (!current || this.current !== current || view.state.readOnly || this.isBusy()) return;
+    const changes = edits.filter(({ from, to, insert }) => current.modified.slice(from, to) !== insert);
+    // The cell shows its rendering again. What was typed in it is in the document already, or the comparison would be busy.
+    focusedElementIn(view)?.closest<HTMLElement>(".mlrt-table-cell")?.blur();
+    if (this.current !== current || changes.length === 0) return;
+    const tables = getParsedTables(view.state.doc), touched = tables.filter(table => changes.some(({ from, to }) => from >= table.from && to <= table.to));
+    view.dispatch({ changes: changes.map(({ from, to, insert }) => ({ from, to, insert })), userEvent: "input.revert", annotations: [
+      allowTableSourceChange.of(true),
+      // Where only tables change, their guard holds the edit to them.
+      ...(changes.every(({ inTable }) => inTable) ? [tableEditIntent.of({ kind: "tables", tableFroms: touched.map(({ from }) => from) })] : []),
+    ] });
+    view.focus();
   }
 
   /** The room in tables comes first: with their rows level, the text below them needs none. */
@@ -353,12 +521,15 @@ export class ComparisonController {
     if (this.scrolledTo.get(view) === view.scrollDOM.scrollTop) return;
     this.scrolledTo.set(view, view.scrollDOM.scrollTop);
     this.follow();
+    this.showActions();
   }
 
   private scrollTo(top: number): void {
     this.leader = "modified";
     this.setScroll("modified", top);
     this.follow();
+    // The scroll this reports passes nothing on, and the editor measures only when it needs other lines.
+    this.showActions();
   }
 
   /** Both sides move in the same frame. Following scroll events alone, one would trail the other. */
@@ -447,6 +618,17 @@ export class ComparisonController {
 
 /** One list for each table as it stands, because the leveling remembers what it was given. */
 const rowsInOrder = new WeakMap<ParsedTable, DrawnPair["rows"]>();
+
+/** How many items at the start of a list pass. Those that do all come before those that do not. */
+function countLeading<T>(items: readonly T[], passes: (item: T) => boolean): number {
+  let low = 0, high = items.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (passes(items[middle])) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
 
 function sameRows(table: ParsedTable): DrawnPair["rows"] {
   let rows = rowsInOrder.get(table);
