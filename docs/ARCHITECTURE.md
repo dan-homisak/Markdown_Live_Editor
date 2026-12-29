@@ -268,7 +268,9 @@ and converted. Automatic paste first asks whether the plain text is the source o
 text a VS Code editor copied, preformatted text with colors, or Markdown beside its rendering.
 The rule is pure and lives in `src/shared/clipboardPasteSource.ts`; the clipboard module only
 counts the structure of the sanitized content for it. When the rule says yes, the plain text is
-pasted unchanged.
+pasted unchanged. The same happens when the caret or the selection is in the text of a code block
+or of inline code (A38); `src/editor/markdown/markdownCodeContext.ts` reads that from the syntax
+tree, without parsing.
 
 ## Code highlighting
 
