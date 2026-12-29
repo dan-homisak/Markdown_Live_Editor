@@ -116,3 +116,16 @@ export function showLine(region: Region, line: number): Region {
   const down = line + 1 - hidden.from, up = hidden.to - line;
   return down < up ? showMore(region, "above", down) : showMore(region, "below", up);
 }
+
+export interface HiddenHeading { line: number; text: string }
+
+/** Headings of the modified side whose sections begin in hidden lines and go on below them, the longest section first. */
+export function hiddenHeadings(headings: readonly { line: number; level: number; text: string }[], lines: number, { from, to }: LineSpan): HiddenHeading[] {
+  return headings.flatMap(({ line, level, text }, index) => {
+    if (line < from || line >= to) return [];
+    let next = index + 1;
+    while (next < headings.length && headings[next].level > level && headings[next].line <= to) next++;
+    const last = next < headings.length ? headings[next].line - 1 : lines;
+    return last >= to ? [{ line, text: `${"#".repeat(level)} ${text}` }] : [];
+  });
+}

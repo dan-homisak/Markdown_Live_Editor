@@ -7,18 +7,21 @@ import { cellRangeForOffsets } from "../table/cellSelection";
 import { cellHidesChange } from "../table/markdownCellPresentation";
 import { presentTableCell, tableCellPreviewEnabled } from "../table/tableCellPresentation";
 import { setAdditionalSizingRows, synchronizeTableLayoutNow } from "../table/tableLayout";
-import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_WIDGET_SELECTOR, tableBodyRows } from "../table/tableWidgetState";
+import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_HIDDEN_ROW_CLASS, TABLE_WIDGET_SELECTOR, tableBodyRows } from "../table/tableWidgetState";
 import { blockAt, changeWithin, ComparisonValue, RowRoom } from "./comparisonField";
+import { createRegionBar, fillRegionBar, REGION_BAR_CLASS } from "./regionBar";
 import { changedCell, displayRanges, OldRow, WovenTable } from "./wovenTables";
 
 const HIGHLIGHT = "mlrt-diff-cell-text";
 const LAYER = "mlrt-diff-cell-marks";
 /** Rows of the original in the modified table. They are gaps with text in them, so whatever counts rows skips them. */
 const OLD_ROW_CLASS = "mlrt-table-old-row";
+/** The first of the hidden rows, which has the height of the bar that lies there. */
+const BAR_ROW_CLASS = "mlrt-table-bar-row";
 
 /** Changed characters of one cell, in offsets into the text it holds for editing. */
 interface CellMarks { cell: HTMLElement; ranges: TextRange[] }
-type Drawn = Pick<ComparisonValue, "blocks" | "tables" | "rooms" | "indicators" | "inline"> & { model: ParsedTable; marks: CellMarks[] };
+type Drawn = Pick<ComparisonValue, "blocks" | "tables" | "rooms" | "indicators" | "inline" | "hidden" | "regions"> & { model: ParsedTable; marks: CellMarks[] };
 
 /**
  * Draws one side of a comparison into its rendered tables: the colors of rows and cells, the
@@ -49,13 +52,13 @@ export class ComparisonTables {
 
   /** Brings the mounted tables up to date. Only those that changed are touched. */
   public draw(): void {
-    const { view } = this, { blocks, tables, rooms, indicators, inline } = view.state.field(this.field);
+    const { view } = this, { blocks, tables, rooms, indicators, inline, hidden, regions } = view.state.field(this.field);
     let resized = false;
     for (const wrapper of this.mounted()) {
       const model = getRenderedTableModel(wrapper), last = this.drawn.get(wrapper);
       if (!model || model.to > view.state.doc.length) continue;
-      if (last && last.model === model && last.blocks === blocks && last.tables === tables && last.rooms === rooms && last.indicators === indicators && last.inline === inline) continue;
-      const drawn: Drawn = { blocks, tables, rooms, indicators, inline, model, marks: [] };
+      if (last && last.model === model && last.blocks === blocks && last.tables === tables && last.rooms === rooms && last.indicators === indicators && last.inline === inline && last.hidden === hidden && last.regions === regions) continue;
+      const drawn: Drawn = { blocks, tables, rooms, indicators, inline, hidden, regions, model, marks: [] };
       this.drawn.set(wrapper, drawn);
       if (this.drawTable(wrapper, drawn)) {
         synchronizeTableLayoutNow(wrapper, model, view);
@@ -70,7 +73,7 @@ export class ComparisonTables {
   }
 
   /** Answers whether the table may have another height now. */
-  private drawTable(wrapper: HTMLElement, { blocks, tables, rooms, indicators, inline, model, marks }: Drawn): boolean {
+  private drawTable(wrapper: HTMLElement, { blocks, tables, rooms, indicators, inline, hidden, regions, model, marks }: Drawn): boolean {
     const table = tables.find(({ from }) => from === model.from), alone = new Set(table?.rows), columns = new Set(table?.columns);
     const roomAt = new Map(rooms.filter(({ at }) => at >= model.from && at <= model.to).map(room => [room.at, room]));
     const header = wrapper.querySelector<HTMLTableRowElement>("thead tr"), rows = [header, ...tableBodyRows(wrapper)];
@@ -79,6 +82,8 @@ export class ComparisonTables {
     let resized = toggle(wrapper, "mlrt-diff-shown", holds(inline?.shown));
     if (toggle(wrapper, "mlrt-diff-taken", holds(inline?.taken))) resized = true;
     if (removeOldRows(wrapper)) resized = true;
+    const left = hidden.filter(({ inTable, from, to }) => inTable && from <= model.to && to >= model.from), own = regions.filter(({ from, to }) => from <= model.to && to >= model.from);
+    if (drawRowBars(wrapper, left)) resized = true;
     setAdditionalSizingRows(wrapper, (woven?.rows ?? []).map(({ head, cells }) => ({ rowKind: head ? "header" : "body", values: cells.map(({ value }) => value) })));
     [model.header, ...model.body].forEach((source, index) => {
       const row = rows[index];
@@ -93,6 +98,10 @@ export class ComparisonTables {
       row.classList.toggle("mlrt-diff-line", !!block);
       row.classList.toggle("mlrt-diff-whole", whole);
       row.classList.toggle("mlrt-diff-signed-row", !!block && indicators);
+      row.classList.toggle("mlrt-diff-unchanged", !block && own.some(({ from, to }) => source.from >= from && source.to <= to));
+      const within = left.find(({ from, to }) => source.from >= from && source.to <= to);
+      if (toggle(row, TABLE_HIDDEN_ROW_CLASS, !!within)) resized = true;
+      if (toggle(row, BAR_ROW_CLASS, within?.from === source.from)) resized = true;
       row.querySelectorAll<HTMLElement>(":scope > .mlrt-table-cell").forEach((cell, column) => {
         const own = source.cells[column], change = table && own && changedCell(table, own);
         const changed = table ? !!change || columns.has(column) || !!(dashes?.cells[column] && changedCell(table, dashes.cells[column]))
@@ -150,8 +159,9 @@ export class ComparisonTables {
     const { view } = this, ranges: Range[] = [], rings = new Map<HTMLElement, CellRing[]>();
     const framed = cellRingsVisible(view, "--mlrt-diff-border");
     for (const wrapper of this.mounted()) {
+      placeRowBars(wrapper, view.scaleY);
       for (const { cell, ranges: changes } of this.drawn.get(wrapper)?.marks ?? []) {
-        if (cell.dataset.composing === "true") continue;
+        if (cell.dataset.composing === "true" || cell.closest(`.${TABLE_HIDDEN_ROW_CLASS}`)) continue;
         for (const { from, to } of changes) {
           const range = cellRangeForOffsets(cell, from, to);
           if (from === to) collectPlace(cell, range, rings);
@@ -191,6 +201,26 @@ function toggle(element: HTMLElement, name: string, on: boolean): boolean {
   element.classList.toggle(name, on);
   return true;
 }
+
+/** The bars lie over the table, as wide as the ones between lines however wide the table is. */
+function drawRowBars(wrapper: HTMLElement, hidden: Drawn["hidden"]): boolean {
+  const bars = rowBars(wrapper);
+  hidden.forEach(({ bar }, index) => {
+    if (bars[index]) fillRegionBar(bars[index], bar);
+    else wrapper.append(createRegionBar(wrapper.ownerDocument, bar));
+  });
+  for (const element of bars.slice(hidden.length)) element.remove();
+  return bars.length !== hidden.length;
+}
+
+function placeRowBars(wrapper: HTMLElement, scale: number): void {
+  const bars = rowBars(wrapper);
+  if (bars.length === 0) return;
+  const { top } = wrapper.getBoundingClientRect(), rows = wrapper.querySelectorAll(`.${BAR_ROW_CLASS}`);
+  bars.forEach((bar, index) => { if (rows[index]) bar.style.top = `${(rows[index].getBoundingClientRect().top - top) / scale}px`; });
+}
+
+function rowBars(wrapper: HTMLElement): HTMLElement[] { return Array.from(wrapper.querySelectorAll<HTMLElement>(`:scope > .${REGION_BAR_CLASS}`)); }
 
 function removeOldRows(wrapper: HTMLElement): boolean {
   const old = Array.from(wrapper.querySelectorAll(`.mlrt-table-old-head, tbody > .${OLD_ROW_CLASS}`));

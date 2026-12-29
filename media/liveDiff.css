@@ -243,6 +243,75 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   border-width: 0 1px 1px;
 }
 
+/* Unchanged regions: the lines that can be hidden, and the bar that stands for them. The bar reaches over the numbers and to
+ * the edge of the pane. Its text begins where the text of the document does. */
+.cm-line.mlrt-diff-unchanged {
+  --mlrt-diff-unchanged: linear-gradient(var(--vscode-diffEditor-unchangedCodeBackground, transparent) 0 100%);
+}
+.mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-unchanged:not(.mlrt-markdown-block-code, .mlrt-markdown-block-quote) {
+  background-image: var(--mlrt-diff-unchanged);
+  box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--vscode-diffEditor-unchangedCodeBackground, transparent);
+}
+.mlrt-table-widget tr.mlrt-diff-unchanged > .mlrt-table-cell { background-image: linear-gradient(var(--vscode-diffEditor-unchangedCodeBackground, transparent) 0 100%); }
+
+.mlrt-diff-bar {
+  position: relative;
+  z-index: 250;
+  height: 24px;
+  margin-left: calc(-1 * var(--mlrt-live-gutter-width));
+  width: calc(100% + var(--mlrt-live-gutter-width) + var(--mlrt-editor-right-padding));
+  font: 13px/14px var(--vscode-font-family, sans-serif);
+  letter-spacing: normal;
+  user-select: none;
+  cursor: default;
+}
+.mlrt-table-widget > .mlrt-diff-bar { position: absolute; left: 0; }
+.mlrt-diff-bar-center {
+  display: flex;
+  height: 24px;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--vscode-diffEditor-unchangedRegionBackground, var(--vscode-editor-background));
+  color: var(--vscode-diffEditor-unchangedRegionForeground, var(--vscode-foreground));
+  box-shadow: inset 0 -5px 5px -7px var(--vscode-diffEditor-unchangedRegionShadow, transparent), inset 0 5px 5px -7px var(--vscode-diffEditor-unchangedRegionShadow, transparent);
+}
+.mlrt-diff-bar-first { display: flex; flex: 0 0 var(--mlrt-live-gutter-width); align-items: center; justify-content: center; }
+.mlrt-diff-bar-row, .mlrt-diff-bar-heading { display: flex; align-items: center; }
+.mlrt-diff-bar-unfold { height: 16px; color: inherit; cursor: pointer; }
+.mlrt-diff-bar-heading { cursor: pointer; }
+.mlrt-diff-bar :is(.mlrt-diff-bar-unfold, .mlrt-diff-bar-heading):hover { color: var(--vscode-editorLink-activeForeground); }
+.mlrt-diff-bar svg { display: block; flex: none; width: 16px; height: 16px; fill: currentColor; }
+.mlrt-diff-bar-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border: solid transparent;
+  border-width: 4px 0 2px;
+  background-clip: padding-box;
+  transition: background-color 0.1s ease-out;
+}
+.mlrt-diff-bar-above { top: -6px; }
+.mlrt-diff-bar-below { top: 18px; }
+.mlrt-diff:not([data-dragged-bar]) .mlrt-diff-bar-handle:hover { background-color: var(--vscode-focusBorder); }
+.mlrt-diff[data-dragged-bar], .mlrt-diff[data-dragged-bar] * { cursor: ns-resize !important; }
+
+/* Rows of a table that are left out keep their cells, where the keys can lead. The first one has the height of the bar. */
+.mlrt-table tr.mlrt-table-hidden-row { height: 0 !important; }
+.mlrt-table tr.mlrt-table-hidden-row.mlrt-table-bar-row { height: 24px !important; }
+.mlrt-table tr.mlrt-table-hidden-row > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(100%);
+}
+
 /* Inline: both editors stand in the same place and have equally wide text. The original lies above, and only its line
  * numbers and what is gone from the text are to be seen, in room that the modified side leaves for them. */
 .mlrt-diff-inline {
@@ -282,6 +351,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 /* What belongs to a table of the modified side, such as its menus, can reach over lines of the original. */
 .mlrt-diff-inline:has(> .mlrt-diff-pane-modified .mlrt-table-widget:is(:hover, .mlrt-table-controls-open, .mlrt-clipboard-menu-open)) > .mlrt-diff-pane-modified { z-index: 2; }
 .mlrt-diff-inline .mlrt-diff-modified.cm-editor, .mlrt-diff-inline .mlrt-diff-modified .cm-gutters { background: transparent; }
+/* One bar stands for both. The icon is above the numbers of the modified side. */
+.mlrt-diff-inline > .mlrt-diff-pane-modified .mlrt-diff-bar-first { flex-basis: calc(var(--mlrt-live-gutter-width) - var(--mlrt-diff-original-numbers, 3ch)); margin-left: var(--mlrt-diff-original-numbers, 3ch); }
 /* Below both editors, because either can be the upper one. */
 .mlrt-diff-inline::before {
   content: "";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carryOver, collapse, cutAtTables, hiddenLines, Region, showAll, showLine, showMore, unchangedRegions } from "../editor/diff/regions";
+import { carryOver, collapse, cutAtTables, hiddenHeadings, hiddenLines, Region, showAll, showLine, showMore, unchangedRegions } from "../editor/diff/regions";
 import type { DiffBlock, LineRange } from "../shared/diffModel";
 
 const block = (from: number, to: number, start: number, end: number): DiffBlock => ({ original: { start: from, end: to }, modified: { start, end }, inner: [] });
@@ -76,4 +76,12 @@ test("sides that differ in length are cut at the same text", () => {
   assert.deepEqual(seen([shifted]), ["5/15+52: 15-67"]);
   assert.deepEqual(hiddenLines(shifted), { original: { from: 5, to: 57 }, modified: { from: 15, to: 67 } });
   assert.deepEqual(seen(cutAtTables([shifted], [range(30, 65)], [range(40, 75)], 3)), ["5/15+25: 15-40", "30/40+27: 42-67 rows"]);
+});
+
+test("a bar names the sections that begin in it and go on below it, the longest first", () => {
+  const headings = [{ line: 2, level: 1, text: "Title" }, { line: 10, level: 2, text: "First" }, { line: 20, level: 2, text: "Second" }, { line: 25, level: 3, text: "Part" }, { line: 60, level: 2, text: "Third" }];
+  assert.deepEqual(hiddenHeadings(headings, 80, { from: 5, to: 40 }), [{ line: 20, text: "## Second" }, { line: 25, text: "### Part" }]);
+  assert.deepEqual(hiddenHeadings(headings, 80, { from: 1, to: 30 }).map(({ text }) => text), ["# Title", "## Second", "### Part"]);
+  assert.deepEqual(hiddenHeadings(headings, 80, { from: 5, to: 20 }), [], "a section that ends with the bar is over");
+  assert.deepEqual(hiddenHeadings(headings, 80, { from: 41, to: 81 }), []);
 });

@@ -13,7 +13,7 @@ const pieces = (blocks: DiffBlock[], tables: TableDiff[] = [], old: LineRange[] 
   inlinePieces(blocks, tables, old, now).map(({ original, modified, table }) => `${original.from}-${original.to} | ${modified.from}-${modified.to}${table ? " woven" : ""}`);
 
 function lines(heights: number[], measured: LineSpan[] = [{ from: 1, to: heights.length + 1 }]): SideLines {
-  return { inside: () => false, measured, visible: { from: 1, to: heights.length + 1 }, estimate: span => (span.to - span.from) * 20,
+  return { inside: () => false, together: () => false, measured, visible: { from: 1, to: heights.length + 1 }, estimate: span => (span.to - span.from) * 20,
     top: line => heights.slice(0, line - 1).reduce((sum, height) => sum + height, 0) };
 }
 const spread = (count: number): number[] => Array.from({ length: count }, () => 20);

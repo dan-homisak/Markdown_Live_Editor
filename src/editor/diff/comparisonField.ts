@@ -4,6 +4,7 @@ import { DocumentDiff, TextRange } from "../../shared/diffModel";
 import type { TableDiff } from "../../shared/tableDiff";
 import { getParsedTables } from "../../shared/tableModel";
 import { changedSource, revealedSource } from "../markdown/sourceReveal";
+import { RegionBar, RegionBarWidget, sameBar } from "./regionBar";
 import type { WovenTable } from "./wovenTables";
 
 export type ComparisonSide = "original" | "modified";
@@ -48,6 +49,12 @@ export interface InlineSide {
   woven: readonly WovenTable[];
 }
 
+/** Lines this side leaves out, from the start of the first to the end of the last. Rows of a table the table leaves out itself. */
+export interface HiddenLines extends TextRange { inTable: boolean; bar: RegionBar }
+
+/** Stretches without a change, and what of them is hidden. */
+export interface SideRegions { hidden: readonly HiddenLines[]; regions: readonly TextRange[] }
+
 export interface ComparisonValue {
   blocks: readonly SideBlock[];
   tables: readonly SideTable[];
@@ -58,11 +65,18 @@ export interface ComparisonValue {
   indicators: boolean;
   /** Null while the sides stand beside each other. */
   inline: InlineSide | null;
+  hidden: readonly HiddenLines[];
+  regions: readonly TextRange[];
+  /** The bars that stand for hidden lines. */
+  bars: DecorationSet;
+  /** The shading of lines that could be hidden. */
+  unchanged: DecorationSet;
   decorations: DecorationSet;
   gutter: RangeSet<GutterMarker>;
 }
 
 export const setComparisonDiff = StateEffect.define<{ diff: DocumentDiff; indicators: boolean; inline?: InlineSide }>();
+export const setComparisonRegions = StateEffect.define<SideRegions>();
 export const setComparisonFillers = StateEffect.define<readonly Filler[]>();
 export const setComparisonRooms = StateEffect.define<readonly RowRoom[]>();
 
@@ -124,6 +138,27 @@ function mapInline({ shown, taken, woven }: InlineSide, changes: ChangeDesc): In
   return { shown: shown.map(mapRange), taken: taken.map(mapRange), woven: woven.map(table => ({ from: changes.mapPos(table.from, 1), to: changes.mapPos(table.to, 1),
     // Below the last row there is no row to stay with.
     rows: table.rows.map(row => row.at > table.to ? { ...row, at: changes.mapPos(table.to, 1) + 1 } : mapPlace(row)), numbers: table.numbers.map(mapPlace) })) };
+}
+
+/** Only whole lines are hidden. A line that was joined with one on show is on show from then on. */
+export function mapHidden(doc: Text, hidden: readonly HiddenLines[], changes: ChangeDesc): HiddenLines[] {
+  return hidden.flatMap(lines => {
+    let from = changes.mapPos(lines.from, 1), to = changes.mapPos(lines.to, -1);
+    const first = doc.lineAt(from), last = doc.lineAt(Math.max(from, to));
+    if (first.from < from) from = first.to + 1;
+    if (last.to > to) to = last.from - 1;
+    return from <= to && to <= doc.length ? [{ ...lines, from, to }] : [];
+  });
+}
+
+export function sameRegions(a: SideRegions, b: SideRegions): boolean {
+  return a.hidden.length === b.hidden.length && a.regions.length === b.regions.length &&
+    a.regions.every(({ from, to }, index) => from === b.regions[index].from && to === b.regions[index].to) &&
+    a.hidden.every(({ from, to, inTable, bar }, index) => { const other = b.hidden[index]; return from === other.from && to === other.to && inTable === other.inTable && sameBar(bar, other.bar); });
+}
+
+function drawBars(hidden: readonly HiddenLines[]): DecorationSet {
+  return Decoration.set(hidden.filter(({ inTable }) => !inTable).map(({ from, to, bar }) => Decoration.replace({ widget: new RegionBarWidget(bar), block: true }).range(from, to)), true);
 }
 
 /** Changes that can touch hidden syntax in a line both sides have; whole lines are colored throughout. */
@@ -203,6 +238,7 @@ const lineBreak = Decoration.widget({ widget: new PlaceWidget("mlrt-diff-line-br
 const changedLine = Decoration.line({ class: "mlrt-diff-line" });
 const wholeLine = Decoration.line({ class: "mlrt-diff-line mlrt-diff-whole" });
 const shownLine = Decoration.line({ class: "mlrt-diff-shown" });
+const unchangedLine = Decoration.line({ class: "mlrt-diff-unchanged" });
 const plainNumber = new ChangedLineMarker("mlrt-diff-number");
 const signedNumber = new ChangedLineMarker("mlrt-diff-number mlrt-diff-signed");
 
@@ -255,12 +291,22 @@ function build(state: EditorState, blocks: readonly SideBlock[], fillers: readon
   return { decorations: Decoration.set(decorations, true), gutter: RangeSet.of(gutter, true) };
 }
 
+function shadeUnchanged(doc: Text, regions: readonly TextRange[]): DecorationSet {
+  return Decoration.set(regions.flatMap(({ from, to }) => {
+    const lines: Range<Decoration>[] = [];
+    for (let line = doc.lineAt(from); ; line = doc.line(line.number + 1)) {
+      lines.push(unchangedLine.range(line.from));
+      if (line.to >= to || line.number === doc.lines) return lines;
+    }
+  }));
+}
+
 /** Everything one side of a comparison shows on top of the ordinary editor. */
 export function createComparisonField(side: ComparisonSide): { field: StateField<ComparisonValue>; extension: Extension } {
   const field = StateField.define<ComparisonValue>({
-    create: () => ({ blocks: [], tables: [], rooms: [], fillers: [], revealed: [], indicators: true, inline: null, decorations: Decoration.none, gutter: RangeSet.empty }),
+    create: () => ({ blocks: [], tables: [], rooms: [], fillers: [], revealed: [], indicators: true, inline: null, hidden: [], regions: [], bars: Decoration.none, unchanged: Decoration.none, decorations: Decoration.none, gutter: RangeSet.empty }),
     update(value, transaction) {
-      let { blocks, tables, rooms, fillers, revealed, indicators, inline } = value, rebuild = false;
+      let { blocks, tables, rooms, fillers, revealed, indicators, inline, hidden, regions, bars, unchanged } = value, rebuild = false;
       if (transaction.docChanged) {
         blocks = blocks.map(block => mapWide(block, transaction.changes));
         tables = tables.map(table => mapTable(table, transaction.changes));
@@ -268,6 +314,12 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
         fillers = fillers.map(filler => ({ ...filler, at: transaction.changes.mapPos(filler.at, filler.below ? 1 : -1) }));
         revealed = revealedRanges(blocks);
         inline = inline && mapInline(inline, transaction.changes);
+        if (regions.length > 0) {
+          hidden = mapHidden(transaction.state.doc, hidden, transaction.changes);
+          regions = regions.map(({ from, to }) => ({ from: transaction.changes.mapPos(from, 1), to: transaction.changes.mapPos(to, -1) })).map(({ from, to }) => ({ from, to: Math.max(from, to) }));
+          bars = drawBars(hidden);
+          unchanged = unchanged.map(transaction.changes);
+        }
         rebuild = true;
       }
       for (const effect of transaction.effects) {
@@ -284,17 +336,24 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
           rebuild = true;
         } else if (effect.is(setComparisonRooms)) {
           rooms = effect.value;
+        } else if (effect.is(setComparisonRegions)) {
+          ({ hidden, regions } = effect.value);
+          bars = drawBars(hidden);
+          unchanged = shadeUnchanged(transaction.state.doc, regions);
         }
       }
       // Rooms are drawn in the tables themselves and take no part in the decorations.
-      if (!rebuild) return rooms === value.rooms ? value : { ...value, rooms };
+      if (!rebuild) return rooms === value.rooms && hidden === value.hidden && regions === value.regions ? value : { ...value, rooms, hidden, regions, bars, unchanged };
       // A mapped filler can end up inside a line; it returns to a line's edge until it is measured again.
       const { doc } = transaction.state;
       const settled = fillers.map(filler => ({ ...filler, at: filler.below ? doc.length : doc.lineAt(filler.at).from }));
-      return { blocks, tables, rooms, fillers: settled, revealed, indicators, inline, ...build(transaction.state, blocks, settled, indicators, inline, side) };
+      return { blocks, tables, rooms, fillers: settled, revealed, indicators, inline, hidden, regions, bars, unchanged, ...build(transaction.state, blocks, settled, indicators, inline, side) };
     },
     provide: self => [
       EditorView.decorations.from(self, value => value.decorations),
+      EditorView.decorations.from(self, value => value.unchanged),
+      // Hidden tables have a block of their own, which starts where the bar can start as well.
+      Prec.highest(EditorView.decorations.from(self, value => value.bars)),
       gutterLineClass.from(self, value => value.gutter),
       revealedSource.from(self, value => value.revealed),
       changedSource.from(self, value => value.blocks),

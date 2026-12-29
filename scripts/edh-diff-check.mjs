@@ -1014,6 +1014,53 @@ try {
     await api(`await vscode.commands.executeCommand("undo");`);
   });
 
+  /** Where the bars of hidden lines stand, and which lines show, in either diff. Heights and places count from the corner of the diff. */
+  const stockRegions = () => evaluate(workbench, `(() => { const root = document.querySelector(".monaco-diff-editor"), frame = root.getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
+    return Object.fromEntries(["original", "modified"].map(name => { const editor = root.querySelector(".editor." + name), left = editor.getBoundingClientRect().left;
+      return [name, { rows: Object.fromEntries([...editor.querySelectorAll(".line-numbers")].filter(element => element.textContent && element.getBoundingClientRect().top < frame.bottom).map(element => [element.textContent, round(element.getBoundingClientRect().top - frame.top)])),
+        bars: [...editor.querySelectorAll(".diff-hidden-lines .center")].filter(bar => bar.getBoundingClientRect().top >= frame.top && bar.getBoundingClientRect().top < frame.bottom).map(bar => { const box = bar.getBoundingClientRect(), icon = bar.querySelector(".codicon-unfold")?.getBoundingClientRect(), text = bar.querySelector(".content-row").getBoundingClientRect(), style = getComputedStyle(bar);
+          return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(box.right - frame.left), icon: icon && [round(icon.left - frame.left), round(icon.top - box.top)], text: bar.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow] }; }).sort((a, b) => a.top - b.top) }]; })); })()`);
+  const renderedRegions = page => page.run(`const frame = doc.querySelector(".mlrt-diff").getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
+    return Object.fromEntries([["original", old], ["modified", now]].map(([name, view]) => { const rows = {};
+      for (const element of view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")) if (element.textContent && element.style.visibility !== "hidden" && element.getBoundingClientRect().height) rows[element.textContent] = round(element.getBoundingClientRect().top - frame.top);
+      return [name, { rows, bars: [...view.dom.querySelectorAll(".mlrt-diff-bar")].map(bar => { const center = bar.querySelector(".mlrt-diff-bar-center"), box = center.getBoundingClientRect(), icon = bar.querySelector(".mlrt-diff-bar-unfold svg").getBoundingClientRect(), text = bar.querySelector(".mlrt-diff-bar-row").getBoundingClientRect(), style = win.getComputedStyle(center);
+        return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(box.right - frame.left), icon: [round(icon.left - frame.left), round(icon.top - box.top)], text: center.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow], inTable: !!bar.closest(".mlrt-table-widget") }; }).sort((a, b) => a.top - b.top) }]; }));`);
+  for (const inline of [false, true]) await section(`regions${inline ? " inline" : ""}: unchanged lines are left out where the stock diff leaves them out`, async () => {
+    await closeAll();
+    await setDiff("renderSideBySide", inline ? false : undefined);
+    await setDiff("hideUnchangedRegions.enabled", true);
+    // Prose of one row each, so that both diffs have lines of the same height.
+    const pair = { original: path.join(workspace, "regions-before.md"), modified: path.join(workspace, "regions.md") };
+    const text = change => ["# Title", "", ...Array.from({ length: 60 }, (_, index) => index === 10 ? "## Part one" : index === 40 ? "### Detail" : index === 20 || index === 58 ? `Line ${index} is ${change}.` : index % 2 ? "" : `Line ${index}.`), "", "End.", ""].join("\n");
+    await writeFile(pair.original, text("old")); await writeFile(pair.modified, text("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "regions", { preview: true });`);
+    await stockChanges();
+    await until(() => evaluate(workbench, `document.querySelectorAll(".monaco-diff-editor .editor.modified .diff-hidden-lines").length === 2`), "stock bars");
+    await sleep(300);
+    const stock = await stockRegions();
+    await screenshot(`stock-regions${inline ? "-inline" : ""}`);
+    await toggle();
+    const page = await rendered(), ours = await renderedRegions(page);
+    await screenshot(`rendered-regions${inline ? "-inline" : ""}`);
+    assert.equal(stock.modified.bars.length, 2);
+    for (const name of inline ? ["modified"] : ["original", "modified"]) {
+      assert.deepEqual(ours[name].bars.map(({ text }) => text), stock[name].bars.map(({ text }) => text), name);
+      ours[name].bars.forEach((bar, index) => {
+        const other = stock[name].bars[index];
+        for (const key of ["top", "height", "right", "textLeft", "textRight"]) near(bar[key], other[key], `${key} of bar ${index}, ${name}`);
+        bar.icon.forEach((value, at) => near(value, other.icon[at], `icon of bar ${index}, ${name}`));
+        assert.deepEqual(bar.colors, other.colors);
+      });
+      assert.deepEqual(Object.keys(ours[name].rows), Object.keys(stock[name].rows), `lines on show, ${name}`);
+      for (const [line, top] of Object.entries(stock[name].rows)) near(ours[name].rows[line], top, `line ${line}, ${name}`);
+    }
+    await toggle();
+    await stockChanges();
+    await sleep(500);
+    const back = await stockRegions();
+    assert.deepEqual(back.modified, stock.modified, "the way back shows the same lines in the same place");
+  });
+
   await section("narrow: a comparison without much room is inline until it gets some", async () => {
     await closeAll();
     await setDiff("renderSideBySide", undefined);

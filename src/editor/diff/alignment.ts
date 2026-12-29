@@ -27,6 +27,8 @@ export interface SideLines {
    * then that of the first line below the block.
    */
   inside(line: number): boolean;
+  /** These lines are drawn as one block, such as a table or the bar for hidden lines. There is nothing to be level between them. */
+  together(line: number, length: number): boolean;
   /** Lines that were on screen and measured, in order. The editor only guesses the height of others. */
   measured: readonly LineSpan[];
   /** Those on screen now. */
@@ -74,7 +76,7 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
     if (length <= 0) return;
     const difference = height(original, old, old + length) - height(modified, now, now + length);
     const hidden = now >= modified.visible.to || now + length <= modified.visible.from;
-    if (length === 1 || (hidden && Math.abs(difference) < TOLERANCE && Math.abs(owed) < TOLERANCE)) {
+    if (length === 1 || (original.together(old, length) && modified.together(now, length)) || (hidden && Math.abs(difference) < TOLERANCE && Math.abs(owed) < TOLERANCE)) {
       if (Math.abs(difference) >= TOLERANCE) owed += difference;
       settle(old + length, now + length);
       return;
@@ -167,6 +169,7 @@ export function editorLines(view: EditorView, fillers: readonly Filler[], measur
   };
   return {
     inside,
+    together: (line, length) => view.lineBlockAt(doc.line(line).from).to >= doc.line(Math.min(doc.lines, line + length - 1)).from,
     top: line => {
       const place = placeOf(view, line);
       // The top of a line's block includes the filler that stands before the line.

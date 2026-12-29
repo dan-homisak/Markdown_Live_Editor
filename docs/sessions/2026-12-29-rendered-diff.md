@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: inline is built and checked in the window (sections `inline`, `bring inline`, `inline work`, `narrow`).
-  Now collapsed regions after checkpoint 20, tests first; then all themes, review, documents, merge
+- Next step: `regions.ts` (tested) is in; now draw the bars after checkpoint 21, then check them in the window
+  against stock, all themes, review, documents, merge
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.259, with steps 1 to 3
@@ -70,11 +70,6 @@ Status: open · Updated: 2026-12-29
   make it unreadable until the window reloads.
 - Code and quote lines paint their fill on a layer of their own below the selection and clear the
   line's background with `!important`. Anything that colors such a line has to paint there.
-
-### 8. Older checks, measurement, review
-
-- Typing is slow in long documents with many lists because of
-  `classifyMarkdownLists`; older than this work and proposed as a task of its own.
 
 ### 10. and 11. Review of step 1 fixed (f881331), ready to merge
 
@@ -198,3 +193,15 @@ Status: open · Updated: 2026-12-29
   the focus can still reach them and show them. Where one side has no table, those lines stay shown.
 - The bar: 24 px, `diffEditor.unchangedRegionBackground`, `...Foreground`, `...Shadow`; "N hidden lines", then headings
   that begin in it and reach beyond; a click on an edge shows `revealLineCount` lines, a drag any number.
+
+### 21. Regions: how they are drawn
+
+- Stock, measured: bar 24 px, icon centered above the numbers, text where the text starts, no fold icon in the margin.
+  Handles 10 px of which 4 show. Lines of a region keep `diffEditor.unchangedCodeBackground` when they show.
+- Design (agent): the controller holds the regions; each side's field draws them as block replacements of highest
+  precedence and maps them through edits to whole lines. Not atomic: deleting a word there must not take the region.
+  Hidden table rows keep their elements without height, the first one 24 px for the bar, which lies over the table.
+- A caret that gets into hidden lines shows them; collapsing moves a caret out. Find says where it goes
+  with an effect, because a match in a cell changes no selection.
+- Fixed in the check: it took random ports and could drive the window of an earlier run. Now free ports, and the
+  window ends with the run. Another worktree's old window was left alone.

@@ -103,6 +103,9 @@ export function getTableWidgetTable(
 /** On rows of a table that stand for no source: the room a comparison leaves where the other side has more rows. */
 export const TABLE_GAP_CLASS = "mlrt-table-gap";
 
+/** On rows that a comparison leaves out. They keep their cells, so that the focus can get there, and take no room. */
+export const TABLE_HIDDEN_ROW_CLASS = "mlrt-table-hidden-row";
+
 /** The rows of the body in the order of the source. */
 export function tableBodyRows(table: HTMLElement): HTMLTableRowElement[] {
   return Array.from(table.querySelectorAll<HTMLTableRowElement>(`tbody tr:not(.${TABLE_GAP_CLASS})`));

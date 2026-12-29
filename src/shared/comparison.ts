@@ -22,8 +22,20 @@ export interface ViewModeOptions {
   breakpoint: number;
 }
 
+export interface RegionOptions {
+  /** `diffEditor.hideUnchangedRegions.enabled` */
+  enabled: boolean;
+  /** `diffEditor.hideUnchangedRegions.contextLineCount`: lines that stay beside a change. */
+  contextLines: number;
+  /** `diffEditor.hideUnchangedRegions.minimumLineCount`: fewer lines than this are not worth hiding. */
+  minimumLines: number;
+  /** `diffEditor.hideUnchangedRegions.revealLineCount`: how many show with one click. */
+  revealLines: number;
+}
+
 export interface ComparisonOptions {
   view: ViewModeOptions;
+  regions: RegionOptions;
   /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
   indicators: boolean;
   /** `diffEditor.renderGutterMenu`: the arrows between the sides. */
