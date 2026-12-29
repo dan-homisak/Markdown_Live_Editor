@@ -1022,13 +1022,13 @@ put on the clipboard; host checks on Windows and Linux.
 
 ## Milestone 15: rendered comparisons, side by side (2026-12-29)
 
-Decisions A39 to A42; step 1 of [the plan](plans/2026-12-29-rendered-diff.md). The eye button on a stock
+Decisions A39 to A43; step 1 of [the plan](plans/2026-12-29-rendered-diff.md). The eye button on a stock
 Markdown diff shows both versions rendered in the same tab, with the stock colors, signs, gaps,
 divider, marks and shortcuts, and switches back. The behavior is in section 13 of the
 [design spec](DESIGN_SPEC.md), the code in [ARCHITECTURE](ARCHITECTURE.md#comparisons).
 
-- **New package:** `@vscode/diff` 0.0.2-145, MIT, no dependencies, in the host bundle only. It
-  makes no network request. Its result is verified before use.
+- **New package:** `@vscode/diff` 0.0.2-145, MIT, no dependencies, in a worker bundle of the
+  host, `dist/diffWorker.js`. It makes no network request. Its result is verified before use.
 - **State per editor.** Table selection, selection ownership and clipboard state were kept once
   per page. They are kept per editor now, because two editors share the page of a comparison.
 - **Two defects found on the way.** A document that an extension only provides the text of, with
@@ -1039,22 +1039,38 @@ divider, marks and shortcuts, and switches back. The behavior is in section 13 o
   tables, because CodeMirror guesses the height of lines it has not drawn and every gap changes
   the guess. They come from lines measured on both sides now.
 
+- **Reviewed** by the `invariant-reviewer` subagent, which found no wrong write to a file and eleven
+  things to fix; all are fixed. The largest: the engine kept the extension host busy for up to
+  `diffEditor.maxComputationTime`, 5 s for 1,000 lines with a quarter of their words changed. It runs
+  in a worker now. The others: Undo of a cell edit, task commands and next and previous acted on the
+  wrong side or left the focus behind; a change in a folded callout or a row of dashes was not
+  visible; the original could go stale, stay under another title or lose its code colors; and two
+  computations grew too fast with the number of changes.
+- **Tables stand out as text does (A43).** Beside a shaded header the color of a change was 28%
+  closer to its surroundings than in the text, and no cell had the stronger color.
+
 ### Verification
 
-macOS, VS Code 1.150, Node.js 24.
+macOS, VS Code 1.150, Node.js 24, on the final code unless stated.
 
-- `npm test`: exit 0, 102 of 102 and both bundle checks, with a comparison section in the lifecycle
+- `npm test`: exit 0, 108 of 108 and both bundle checks, with a comparison section in the lifecycle
   check. `npm run test:agent`: 50 of 50.
-- `node scripts/edh-diff-check.mjs`: 12 of 12 sections in the default theme. The first section also
-  with `Default Light Modern` and `Default High Contrast`. The stock and the rendered screenshots
-  of all three themes were opened side by side: rows, signs, colors, frames and marks agree.
-- All ten older host checks: each exit 0. `qa/edh-stock.png` and `qa/edh-live.png` opened; the
-  ordinary live editor is unchanged.
-- A document of 18,338 lines with 416 changes, `--measure`: shown after 2.8 s, against 1.0 s for the
-  live editor alone; scrolling 14 ms a frame in the median and 36.5 ms at worst; typing 248 ms a
-  key, against 254 ms in the live editor alone. See the finding on lists below.
-- The webview bundle grew by 46,924 bytes (11,097 compressed) and the host bundle by 97,033
-  (19,913 compressed).
+- `node scripts/edh-diff-check.mjs`: 17 of 17 sections in the default theme. The sections `swap` and
+  `tables` also with `Default Light Modern` and `Default High Contrast`; the screenshots of the
+  tables were opened in all three.
+- Painted colors, as distance in OKLab from the unchanged neighbor: changed words 0.213 and changed
+  cells 0.211 on the original side in the dark theme, 0.184 and 0.184 in the light one.
+- The visual and release host checks exit 0; `qa/edh-stock.png` and `qa/edh-live.png` opened, the
+  ordinary live editor is unchanged. The other eight older host checks and the code-highlighting
+  check exit 0 on the commit before the table colors, which only a comparison loads.
+- One of three release runs that day failed in "recovery switch retains source row positions": the
+  page did not follow a changed settings file in time. The same build passed 17 of 17 right after.
+- A document of 18,338 lines with 416 changes, `--measure`: shown after 2.3 s, against 1.0 s for the
+  live editor alone; scrolling 15.5 ms a frame in the median and 31.3 ms at worst; typing 262 ms a
+  key, against 254 ms in the live editor alone. See the finding on lists below. 5,000 lines with
+  small edits everywhere: scrolling 8.5 ms in the median, 24 ms at worst.
+- The webview bundle grew by 53,457 bytes (12,509 compressed) and the host bundle by 19,513
+  (4,766 compressed); the worker bundle has 85,258 (16,853 compressed).
 
 Not exercised: Windows and Linux; a comparison opened by GitLens, which the check stands in for with
 ordinary `vscode.diff` tabs; a screen reader; input methods.

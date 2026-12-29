@@ -6,8 +6,7 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 1 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), side by
   side for prose, on branch `live-diff-side-by-side`
-- Next step: tables as clear as prose (checkpoint 10), all checks again on the final code, then
-  push, pull request, merge, install, and step 2
+- Next step: pull request of step 1, merge, install; then step 2 on a branch of its own
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: nothing from this branch
@@ -172,4 +171,12 @@ Status: open · Updated: 2026-12-29
 - The table parser wants three dashes, so `| :-- |` is no table in this editor.
 - The stock diff says so when it stopped early at `diffEditor.maxComputationTime`; the rendered one
   does not yet.
+
+### 11. Step 1 is ready to merge
+
+- Changed after checkpoint 10: the header of a table has no shading in a comparison, instead of
+  stronger colors per theme. A change then has the same color and contrast on any cell.
+- Results are in PROGRESS, milestone 15. All 17 sections of `scripts/edh-diff-check.mjs` pass.
+- The section `tables:` measures painted colors; `--colors` prints them. Step 2 has to keep it
+  passing when characters inside a cell get a layer of their own.
 

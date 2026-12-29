@@ -75,8 +75,8 @@ const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encodin
 const recordPath = path.join(root, "qa/markdown-rendering-bundle-impact.json");
 const previous = await readFile(recordPath, "utf8").then(JSON.parse, () => null);
 const delta = previous && Object.fromEntries(Object.keys(bundles).map(name => [name, {
-  bytes: bundles[name].bytes - previous.bundles[name].bytes,
-  gzipBytes: bundles[name].gzipBytes - previous.bundles[name].gzipBytes }]));
+  bytes: bundles[name].bytes - (previous.bundles[name]?.bytes ?? 0),
+  gzipBytes: bundles[name].gzipBytes - (previous.bundles[name]?.gzipBytes ?? 0) }]));
 const baseline = previous && { revision: previous.revision, recordedAt: previous.recordedAt, bundles: previous.bundles };
 const languageRoots = new Set(["@codemirror/lang-javascript", "@codemirror/lang-json", "@codemirror/lang-python", "@codemirror/lang-yaml", "@codemirror/legacy-modes"]);
 const inventory = [...packages.values()].sort((a, b) => a.name.localeCompare(b.name));
