@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 2 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), tables cell
   by cell, on branch `live-diff-tables`, which starts from the last commit of step 1
-- Next step: run `node scripts/edh-diff-check.mjs` with the screen unlocked, for the Undo parts; then
-  documents, review and pull request of step 2. Step 1 is merged (4d499c9)
+- Next step: fix the review findings of step 2 (checkpoint 15), then the older host checks, the
+  documents and the pull request. Step 1 is merged (4d499c9)
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.257, with step 1
@@ -189,7 +189,15 @@ Status: open · Updated: 2026-12-29
 
 - New sections `rows:`, `wrap:` and `tall:`; `--only` takes several names with commas. `rows:` and `tables:`
   pass; the picture shows gaps, colors and numbers level on both sides.
-- Undo does nothing in a window without focus, on any build, also through `executeCommand("undo")`.
-  With the screen locked a test window never has it. The check says so now; it is no product failure.
+- Undo by key failed whenever the test window had no focus, also in a stock editor. Its trace log says why:
+  the chat input that VS Code opens at first start still counted as focused after the check had closed
+  its panel, and took the command. The check starts without that panel and emulates the focus when the
+  window has none. 20 of 20 sections pass so, behind a locked screen. No product failure.
 - The caret's guard scrolls as well, so a changed row is centered after the guard has run.
 
+### 15. Review of step 2
+
+- The `invariant-reviewer` found no way to harm a document. To fix, tests first: table matching has no time
+  limit; an exception in it loses the engine's answer; the fallback can return blocks that were widened;
+  gaps stay when a table loses its partner; two rows that trade heights count as level. Smaller: a click
+  on a hatched row acts on the row beside it, and one list per number of rows is never dropped.

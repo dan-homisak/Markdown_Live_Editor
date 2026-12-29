@@ -21,7 +21,7 @@ const option = name => process.argv.find(argument => argument.startsWith(`--${na
 const theme = option("theme"), only = option("only");
 const debugPort = 9900 + Math.floor(Math.random() * 90), driverPort = 19000 + Math.floor(Math.random() * 900), token = randomUUID();
 for (const directory of [path.join(profile, "User"), workspace, driver, qa]) await mkdir(directory, { recursive: true });
-const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.restoreWindows": "none",
+const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.restoreWindows": "none", "workbench.secondarySideBar.defaultVisibility": "hidden",
   "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on",
   ...(theme ? { "workbench.colorTheme": theme } : {}) };
 await writeFile(path.join(profile, "User/settings.json"), JSON.stringify(settings));
@@ -214,9 +214,13 @@ try {
   await evaluate(workbench, "document.querySelector('.monaco-dialog-box .monaco-button')?.click()");
   await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar"); await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");`);
 
-  // VS Code runs no Undo in a window without the focus, which it cannot get while the screen is locked.
+  // Behind a locked screen the window never gets the focus, and its page never hears that an editor lost it.
+  // VS Code then sends Undo to an editor that is long gone. Chromium can act as if the page had the focus.
   const focused = await until(() => api("return vscode.window.state.focused;"), "the focus", 3000).catch(() => false);
-  if (!focused) console.log("NOTE The window has no focus. Undo and the sections that use it cannot pass: unlock the screen and run them again.");
+  if (!focused) {
+    console.log("NOTE The window has no focus, so its page is told that it has.");
+    await workbench.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  }
 
   const stockChanges = () => until(() => evaluate(workbench, "document.querySelectorAll('.monaco-diff-editor .line-insert, .monaco-diff-editor .line-delete').length > 0"), "stock diff colors");
   const rendered = async () => {
