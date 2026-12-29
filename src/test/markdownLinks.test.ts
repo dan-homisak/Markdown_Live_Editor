@@ -249,7 +249,7 @@ async function host(initialText = "[site](https://example.test)", files?: string
     window: {
       onDidChangeActiveColorTheme: () => new Disposable(),
       createOutputChannel: () => ({ dispose() {}, appendLine() {}, show() {} }),
-      registerCustomEditorProvider: (_id: string, value: any) => { provider = value; return new Disposable(); },
+      registerCustomEditorProvider: (id: string, value: any) => { if (id === "markdownLiveRenderTables.liveEditor") provider = value; return new Disposable(); },
       showWarningMessage: (message: string) => errors.push(message), showErrorMessage: (message: string) => errors.push(message),
       showInformationMessage: (message: string) => errors.push(message),
       showTextDocument: async (target: any) => { shownDocuments.push(target); },

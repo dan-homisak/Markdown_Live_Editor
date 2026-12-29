@@ -789,9 +789,9 @@ assert.equal(
   "auto",
 );
 assert.equal(packageJson.contributes?.customEditors?.[0]?.priority, "option");
-assert.equal(
-  packageJson.contributes?.customEditors?.length,
-  1,
+assert.deepEqual(
+  packageJson.contributes?.customEditors?.map((editor) => [editor.viewType, editor.priority]),
+  [["markdownLiveRenderTables.liveEditor", "option"], ["Markdown Diff Editor", "option"]],
   "expected the legacy table editor registration to stay removed",
 );
 assert.ok(
@@ -816,11 +816,17 @@ assert.ok(
       item.when?.includes("resourceExtname == .markdown"),
   ),
 );
-assert.equal(
-  packageJson.contributes?.menus?.["editor/title"]?.filter((item) =>
-    item.command?.startsWith("markdownLiveRenderTables."),
-  ).length,
-  3,
+assert.deepEqual(
+  packageJson.contributes?.menus?.["editor/title"]
+    ?.filter((item) => item.command?.startsWith("markdownLiveRenderTables."))
+    .map((item) => [item.command?.split(".")[1], item.when?.replace(/^activeCustomEditorId == /, "")]),
+  [
+    ["toggleEditor", "resourceExtname == .md || resourceExtname == .markdown"],
+    ["undo", "markdownLiveRenderTables.liveEditor"],
+    ["redo", "markdownLiveRenderTables.liveEditor"],
+    ["previousChange", "'Markdown Diff Editor'"],
+    ["nextChange", "'Markdown Diff Editor'"],
+  ],
 );
 assert.match(extensionSource, /reopenActiveEditorWith/);
 assert.match(extensionSource, /const DEFAULT_EDITOR_ID = "default"/);

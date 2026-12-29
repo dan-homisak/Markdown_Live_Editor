@@ -19,7 +19,9 @@ export const DOCUMENT_ACCESS_SETTINGS = ["files.readonlyInclude", "files.readonl
 /** The same order as the workbench: file system, configured patterns, permissions. */
 export async function readDocumentAccess(document: vscode.TextDocument): Promise<DocumentAccess> {
   const { uri } = document;
-  if (vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false) return "readOnly";
+  const writable = vscode.workspace.fs.isWritableFileSystem(uri.scheme);
+  // Unknown means that no file system has this document: an extension only provides its text.
+  if (writable === false || (writable === undefined && uri.scheme !== "untitled")) return "readOnly";
   const configuration = vscode.workspace.getConfiguration("files", uri);
   if (matchesAny(document, configuration.get("readonlyInclude", {})))
     return matchesAny(document, configuration.get("readonlyExclude", {})) ? "editable" : "readOnly";
@@ -28,7 +30,7 @@ export async function readDocumentAccess(document: vscode.TextDocument): Promise
     const { permissions } = await vscode.workspace.fs.stat(uri);
     readOnly = permissions !== undefined && (permissions & vscode.FilePermission.Readonly) !== 0;
   } catch {
-    // Untitled and provider-backed documents may not expose a FileStat.
+    // Untitled documents and some file systems may not expose a FileStat.
     // Unknown permission is left to the authoritative WorkspaceEdit result.
   }
   if (readOnly) return "readOnly";

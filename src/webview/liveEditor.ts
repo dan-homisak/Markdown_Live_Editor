@@ -1608,7 +1608,8 @@ function originalEditorOptions(): Parameters<OriginalEditor["setOptions"]>[0] {
 }
 
 function originalHasFocus(): boolean {
-  return !!comparison?.original.view.dom.contains(document.activeElement);
+  // The pane and not the editor in it: the find box stands beside the editor.
+  return !!comparison && !!document.activeElement?.closest(".mlrt-diff-pane-original");
 }
 
 function isComparisonState(value: unknown): value is ComparisonState {

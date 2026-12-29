@@ -357,6 +357,48 @@ try {
     await writeFile(files.modified, modified);
   });
 
+  await section("commands: find and tasks work in the side that has the focus", async () => {
+    await closeAll();
+    const page = await shown();
+    const find = async (side, query) => {
+      const pane = `${side}.dom.closest(".mlrt-diff-pane")`;
+      await page.run(`${side}.focus(); ${side}.dispatch({ selection: { anchor: 0 } }); return true;`);
+      // Again from the find box itself, which stands beside the editor.
+      for (let turn = 0; turn < 2; turn++) {
+        await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.find");`);
+        await sleep(80);
+        await until(() => page.run(`return doc.activeElement.matches(".mlrt-find-field") && ${pane}.contains(doc.activeElement);`), `find in ${side}`);
+      }
+      await page.run("doc.activeElement.select(); return true;");
+      await type(query);
+      await until(() => page.run(`return ${side}.dom.querySelector(".mlrt-find-current")?.textContent === ${JSON.stringify(query)};`), `a match in ${side}`);
+      await page.run(`doc.activeElement.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true;`);
+    };
+    await find("old", "only in the original");
+    await find("now", "only in the modified");
+    await page.run("const task = now.state.doc.toString().indexOf('- [ ] A task that stays'); now.focus(); now.dispatch({ selection: { anchor: task + 8 } }); return true;");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.toggleTaskCheckbox");`);
+    await until(async () => (await documentText(files.modified)).includes("- [x] A task that stays"), "the task in the document");
+    await api(`await vscode.commands.executeCommand("undo");`);
+    await until(async () => (await documentText(files.modified)) === modified, "Undo takes the task back");
+  });
+
+  await section("endings: other line endings are no change, and stay as they are", async () => {
+    await closeAll();
+    await writeFile(files.modified, modified.replace(/\n/g, "\r\n"));
+    const page = await shown();
+    await until(async () => (await documentText(files.modified)).includes("\r\n"), "the file with its line endings");
+    const marked = await page.run("return [...now.contentDOM.querySelectorAll('.cm-line.mlrt-diff-line')].map(line => now.state.doc.lineAt(now.posAtDOM(line)).number);");
+    assert.deepEqual(marked.slice(0, 4), [9, 14, 15, 16], "only the changed lines");
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(5).to } }); return true;");
+    await type(" Typed.");
+    await until(async () => (await documentText(files.modified)).includes("both. Typed.\r\n"), "the edit");
+    await api(`await vscode.commands.executeCommand("workbench.action.files.save");`);
+    await until(async () => (await readFile(files.modified, "utf8")) === modified.replace("both.\n", "both. Typed.\n").replace(/\n/g, "\r\n"), "a file that changed only there");
+    await closeAll();
+    await writeFile(files.modified, modified);
+  });
+
   await section("beside: a comparison another extension waits on keeps its tab", async () => {
     await closeAll();
     await api(`provider.set("/note.md", ${JSON.stringify(modified.replace("both.", "both, as proposed."))});
@@ -366,6 +408,13 @@ try {
     await rendered();
     assert.deepEqual((await tabs()).map(({ kind, label, active }) => ({ kind, label, active })), [
       { kind: "stock", label: "Proposed note.md", active: false }, { kind: "Markdown Diff Editor", label: "Proposed note.md", active: true }]);
+    // The proposal belongs to a provider that cannot be written to.
+    const page = await rendered(), before = await page.run("return now.state.doc.toString();");
+    assert.equal(await page.run("return now.state.readOnly;"), true, "the modified side is read-only");
+    await page.run("now.focus(); return true;");
+    await type("x");
+    await sleep(150);
+    assert.equal(await page.run("return now.state.doc.toString();"), before, "typing in it does nothing");
   });
 
   await section("reload: a comparison comes back after the window reloads", async () => {
@@ -381,6 +430,21 @@ try {
     const page = await rendered();
     assert.equal(await page.run("return old.state.doc.toString();"), original);
     assert.deepEqual((await tabs()).map(({ kind, label }) => ({ kind, label })), [{ kind: "Markdown Diff Editor", label: "before.md ↔ note.md" }]);
+  });
+
+  await section("missing: an original that is gone is said, and the file can still be edited", async () => {
+    await shown();
+    await rm(files.original);
+    clients.clear();
+    await api(`setTimeout(() => vscode.commands.executeCommand("workbench.action.reloadWindow"), 50);`);
+    await sleep(1500);
+    await until(() => api("return true;").catch(() => false), "the driver extension after the reload", 30000);
+    // The reload replaced the page behind the connection as well.
+    workbench = await connect(await until(async () => (await targets()).find(target => /workbench\.html/.test(target.url)), "the workbench"));
+    await until(() => evaluate(workbench, `/could not be read/.test(document.querySelector(".notifications-toasts")?.textContent ?? "")`), "the message");
+    const page = await rendered();
+    assert.equal(await page.run("return old.state.doc.length;"), 0);
+    assert.equal(await page.run("return now.state.readOnly;"), false);
   });
 } finally {
   child.kill();

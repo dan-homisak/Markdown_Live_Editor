@@ -37,6 +37,20 @@ for (const name of present) {
 
 // ---------- 2. Contracts ----------
 
+// comparison-original.md and comparison-modified.md: one text in two versions.
+{
+  const [original, modified] = ["comparison-original.md", "comparison-modified.md"].map((name) => read(name).replace(/\r\n/g, "\n"));
+  const cases = (text: string): string[] => [...text.matchAll(/^#+ (DF-[A-Z]\d?) /gm)].map((match) => match[1]);
+  const expected = ["DF-W", "DF-A", "DF-R", "DF-S", "DF-H", "DF-J", "DF-P", "DF-C", "DF-T1", "DF-T2", "DF-T3", "DF-T4", "DF-T5", "DF-Z"];
+  assert.deepEqual(cases(original), expected, "comparison-original.md keeps its cases");
+  assert.deepEqual(cases(modified), expected, "comparison-modified.md keeps the same cases in the same order");
+  const section = (text: string, id: string): string => new RegExp(`^#+ ${id} .*\\n([\\s\\S]*?)(?=^#+ |(?![\\s\\S]))`, "m").exec(text)![1];
+  for (const id of expected.filter((name) => name !== "DF-H")) {
+    assert.notEqual(section(original, id), section(modified, id), `${id} differs between the two versions`);
+  }
+  assert.ok(original.split("\n").length > 150, "long enough to scroll, with a stretch in which nothing changed");
+}
+
 // markdown-constructs.md: one section per construct, found by heading or by identifier.
 {
   const text = read("markdown-constructs.md");
