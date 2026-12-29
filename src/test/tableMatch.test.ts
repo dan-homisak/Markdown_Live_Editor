@@ -86,3 +86,29 @@ test("a long table with an edit in every row is matched by the value that names 
   assert.deepEqual(rows.filter(([a, b]) => a === null || b === null), [[null, 1500]]);
   assert.ok(rows.every(([a, b]) => a === null || b === a + (a >= 1500 ? 1 : 0)));
 });
+
+test("very wide and very long tables are matched without running out of memory", () => {
+  const wide = (name: string): TableText => ({ header: Array.from({ length: 20_000 }, (_, column) => column === 10_000 ? "renamed" + name : `${column}`), body: [] });
+  const { columns } = matchTables(wide("a"), wide("b"));
+  assert.equal(columns.filter(([old, now]) => old === now).length, 19_999);
+  const long = (name: string): TableText => ({ header: ["a"], body: Array.from({ length: 200_000 }, (_, row) => [`${name} ${row}`]) });
+  assert.equal(matchTables(long("old"), long("new")).rows.length, 400_000);
+});
+
+test("rows that all changed meet within a second or two", () => {
+  let seed = 5;
+  const number = (): string => String((seed = seed * 48271 % 2147483647) % 100_000 / 100);
+  const table = (long: number): TableText => ({ header: Array.from({ length: 10 }, (_, column) => `h${column}`),
+    body: Array.from({ length: 500 }, () => Array.from({ length: 10 }, () => Array.from({ length: long }, number).join(" "))) });
+  for (const long of [1, 25]) {
+    const started = performance.now();
+    matchTables(table(long), table(long));
+    assert.ok(performance.now() - started < 4000, `${Math.round(performance.now() - started)} ms for cells of ${long} numbers`);
+  }
+});
+
+test("matching stops when its time is over", () => {
+  const table = (name: string): TableText => ({ header: ["a", "b"], body: Array.from({ length: 200 }, (_, row) => [`${name}${row}`, `${row}`]) });
+  let asked = 0;
+  assert.equal(matchTables(table("x"), table("y"), () => ++asked > 20), null);
+});

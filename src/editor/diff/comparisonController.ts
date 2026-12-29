@@ -4,6 +4,7 @@ import { focusedElementIn } from "../editorScope";
 import { ComparisonCommandMessage, comparisonFingerprint, ComparisonState } from "../../shared/comparison";
 import { alignedLines } from "../../shared/diffModel";
 import type { TableDiff } from "../../shared/tableDiff";
+import type { ParsedTable } from "../../shared/tableModel";
 import { getRenderedTableModel, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
 import { comparisonSegments, counterpart, drawnTop, editorLines, levelSides, LineSpan, sameFillers, Segment, textTop, toFillers, unchangedOriginal } from "./alignment";
 import { ComparisonSide, ComparisonValue, Filler, SideBlock, setComparisonDiff, setComparisonFillers, setComparisonRooms } from "./comparisonField";
@@ -71,7 +72,7 @@ export class ComparisonController {
   /** `isInputSettled` says whether typed text has reached the document and the host. */
   public constructor(private readonly panes: ComparisonPanes, original: Pick<Side, "view" | "field">, modified: Pick<Side, "view" | "field">,
     private readonly setOriginalText: (text: string) => void, private readonly isInputSettled: () => boolean) {
-    const side = ({ view, field }: Pick<Side, "view" | "field">): Side => ({ view, field, tables: new ComparisonTables(view, field), measured: [], metrics: "" });
+    const side = ({ view, field }: Pick<Side, "view" | "field">): Side => ({ view, field, tables: new ComparisonTables(view, field, tables => this.cellsRedrawn(view, tables)), measured: [], metrics: "" });
     this.sides = { original: side(original), modified: side(modified) };
     const child = (className: string): HTMLElement => {
       const element = panes.overview.ownerDocument.createElement("div");
@@ -149,6 +150,12 @@ export class ComparisonController {
     }
     if (update.selectionSet && side === "modified" && this.visited?.head !== update.state.selection.main.head) this.visited = null;
     this.sides[side].tables.draw();
+  }
+
+  /** A cell shows its source or its rendering now. One row can have grown by what another one shrank. */
+  private cellsRedrawn(view: EditorView, tables: readonly HTMLElement[]): void {
+    for (const table of tables) this.leveler.forget(table);
+    view.requestMeasure();
   }
 
   /** Called when an editor knows the heights of what it has on screen. */
@@ -298,8 +305,8 @@ export class ComparisonController {
       }
       // Without a change the same table stands at the line's counterpart. It can still wrap differently.
       const place = unchangedOriginal(this.segments!, line), original = place === null ? undefined : old.get(place);
-      const model = original && getRenderedTableModel(original), rows = getRenderedTableModel(modified)!.body.length;
-      return original && model?.body.length === rows ? [{ original, modified, rows: sameRows(rows) }] : [];
+      const model = getRenderedTableModel(modified)!;
+      return original && getRenderedTableModel(original)?.body.length === model.body.length ? [{ original, modified, rows: sameRows(model) }] : [];
     });
   }
 
@@ -438,12 +445,12 @@ export class ComparisonController {
   }
 }
 
-/** One list for each number of rows, because the leveling remembers what it was given. */
-const rowsInOrder = new Map<number, DrawnPair["rows"]>();
+/** One list for each table as it stands, because the leveling remembers what it was given. */
+const rowsInOrder = new WeakMap<ParsedTable, DrawnPair["rows"]>();
 
-function sameRows(count: number): DrawnPair["rows"] {
-  let rows = rowsInOrder.get(count);
-  if (!rows) rowsInOrder.set(count, rows = Array.from({ length: count }, (_, row) => [row, row] as const));
+function sameRows(table: ParsedTable): DrawnPair["rows"] {
+  let rows = rowsInOrder.get(table);
+  if (!rows) rowsInOrder.set(table, rows = table.body.map((_, row) => [row, row] as const));
   return rows;
 }
 

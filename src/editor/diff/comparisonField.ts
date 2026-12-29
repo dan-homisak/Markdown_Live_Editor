@@ -84,6 +84,12 @@ export function sideTables(doc: Text, tables: readonly TableDiff[], side: Compar
   });
 }
 
+/** Whether a table still has rows on the other side to be level with. One without a change can only need higher rows. */
+function hasPartner({ at, above, below }: RowRoom, blocks: readonly SideBlock[], tables: readonly SideTable[]): boolean {
+  if (tables.some(({ from, to }) => at >= from && at <= to)) return true;
+  return above === 0 && below === 0 && !blockAt(blocks, at, at);
+}
+
 /** What was typed at its edges belongs to a range, and to a change inside it does not. */
 function mapWide<T extends TextRange & { inner: readonly TextRange[] }>(range: T, changes: ChangeDesc): T {
   const from = changes.mapPos(range.from, -1);
@@ -233,6 +239,7 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
         if (effect.is(setComparisonDiff)) {
           blocks = sideBlocks(transaction.state.doc, effect.value.diff, side);
           tables = sideTables(transaction.state.doc, effect.value.diff.tables ?? [], side);
+          rooms = rooms.filter(room => hasPartner(room, blocks, tables));
           indicators = effect.value.indicators;
           revealed = revealedRanges(blocks);
           rebuild = true;

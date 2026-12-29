@@ -70,14 +70,23 @@ function levelPair(old: RowHeight, now: RowHeight): [number, number] {
 
 /** A table that both sides show, with the rows that belong together. */
 export interface DrawnPair { original: HTMLElement; modified: HTMLElement; rows: readonly Match[] }
-interface Leveled { original: HTMLElement; rows: readonly Match[]; models: readonly unknown[]; size: string }
+interface Leveled { original: HTMLElement; modified: HTMLElement; rows: readonly Match[]; models: readonly unknown[]; size: string }
 
 /** More steps than heights ever take to settle. */
 const MOST_STEPS = 5;
 
 /** Makes the rows of tables that both sides show equally high. */
 export class TableLeveler {
+  /** By either table of a pair. */
   private readonly known = new WeakMap<HTMLElement, Leveled>();
+
+  /** The rows of this table have to be read again. */
+  public forget(table: HTMLElement): void {
+    const pair = this.known.get(table);
+    if (!pair) return;
+    this.known.delete(pair.original);
+    this.known.delete(pair.modified);
+  }
 
   /** `write` draws the rooms of one side at once. Answers whether any height changed. */
   public level(pairs: readonly DrawnPair[], sides: Record<ComparisonSide, { view: EditorView; rooms: () => readonly RowRoom[] }>,
@@ -102,21 +111,25 @@ export class TableLeveler {
       if (!changed) break;
       written = true;
     }
-    for (const pair of open) this.known.set(pair.modified, this.state(pair));
+    for (const pair of open) {
+      const state = this.state(pair);
+      this.known.set(pair.original, state);
+      this.known.set(pair.modified, state);
+    }
     return written;
   }
 
   /** Reading every row on every scroll would cost too much. Without another size or text nothing can have moved. */
   private isLevel(pair: DrawnPair): boolean {
     const known = this.known.get(pair.modified);
-    if (!known || known.original !== pair.original || known.rows !== pair.rows) return false;
+    if (!known || known.original !== pair.original || known.modified !== pair.modified || known.rows !== pair.rows) return false;
     const { models, size } = this.state(pair);
     return size === known.size && models.every((model, index) => model === known.models[index]);
   }
 
   private state(pair: DrawnPair): Leveled {
     const boxes = [pair.original, pair.modified].map(wrapper => wrapper.querySelector(".mlrt-table")!.getBoundingClientRect());
-    return { original: pair.original, rows: pair.rows, models: [getRenderedTableModel(pair.original), getRenderedTableModel(pair.modified)],
+    return { original: pair.original, modified: pair.modified, rows: pair.rows, models: [getRenderedTableModel(pair.original), getRenderedTableModel(pair.modified)],
       size: boxes.map(({ width, height }) => `${width.toFixed(2)} ${height.toFixed(2)}`).join() };
   }
 }

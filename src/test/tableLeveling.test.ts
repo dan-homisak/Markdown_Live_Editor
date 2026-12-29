@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { levelRows, rowPlan, RowSpace } from "../editor/diff/tableLeveling";
-import { cellDisplayOffset } from "../shared/tableModel";
+import type { EditorView } from "@codemirror/view";
+import type { RowRoom } from "../editor/diff/comparisonField";
+import { levelRows, rowPlan, RowSpace, TableLeveler } from "../editor/diff/tableLeveling";
+import { setRenderedTableModel } from "../editor/table/tableWidgetState";
+import { cellDisplayOffset, parseMarkdownTables } from "../shared/tableModel";
 
 /** A side with rows of these heights when nothing is asked of them, as a browser would lay them out. */
 function side(natural: number[]): { natural: number[]; least: number[]; gap: number; heights(): { height: number; least: number }[]; apply(spaces: RowSpace[]): void } {
@@ -77,4 +80,40 @@ test("a place in a cell's source is found in what the cell holds for editing", (
   assert.deepEqual([at(0), at(1), at(5), at(6), at(7)], [0, 1, 2, 3, 4]);
   assert.deepEqual([at(3), at(3, true)], [1, 2], "a line break is one character, taken in as a whole");
   assert.deepEqual([at(9), at(9, true), at(13), at(text.length)], [4, 5, 5, 7]);
+});
+
+/** A rendered table whose rows are as high as they need to be, or as they are told to. */
+function rendered(natural: number[]): { wrapper: HTMLElement; natural: number[]; room(rooms: readonly RowRoom[]): void; heights(): number[] } {
+  const model = parseMarkdownTables(["| a |", "| --- |", ...natural.slice(1).map((_, row) => `| ${row} |`)].join("\n"))[0];
+  const rows = natural.map(() => ({ style: { height: "" }, getBoundingClientRect: () => ({ height: 0 }) }));
+  const table = { wrapper: null as unknown as HTMLElement, natural,
+    room(rooms: readonly RowRoom[]) {
+      [model.header, ...model.body].forEach(({ from }, row) => { const least = rooms.find(({ at }) => at === from)?.least; rows[row].style.height = least ? `${least}px` : ""; });
+    },
+    heights: () => table.natural.map((height, row) => Math.max(height, parseFloat(rows[row].style.height) || 0)) };
+  rows.forEach((row, index) => { row.getBoundingClientRect = () => ({ height: table.heights()[index] }); });
+  table.wrapper = {
+    querySelector: (what: string) => what === "thead tr" ? rows[0] : { getBoundingClientRect: () => ({ width: 100, height: table.heights().reduce((sum, height) => sum + height, 0) }) },
+    querySelectorAll: () => rows.slice(1),
+  } as unknown as HTMLElement;
+  setRenderedTableModel(table.wrapper, model);
+  return table;
+}
+
+test("two rows that trade their heights are leveled again, though the table is as high as before", () => {
+  const original = rendered([20, 20, 20]), modified = rendered([20, 60, 20]), leveler = new TableLeveler(), view = { scaleY: 1 } as EditorView;
+  let rooms: Record<"original" | "modified", readonly RowRoom[]> = { original: [], modified: [] };
+  const level = (): boolean => leveler.level([{ original: original.wrapper, modified: modified.wrapper, rows }],
+    { original: { view, rooms: () => rooms.original }, modified: { view, rooms: () => rooms.modified } }, (name, next) => {
+      rooms = { ...rooms, [name]: next };
+      (name === "original" ? original : modified).room(next);
+    });
+  const rows = [[0, 0], [1, 1]] as const;
+  assert.equal(level(), true);
+  assert.deepEqual(original.heights(), [20, 60, 20]);
+  assert.equal(level(), false, "nothing to do, and no row was read");
+  modified.natural = [20, 20, 60];
+  leveler.forget(modified.wrapper);
+  assert.equal(level(), true);
+  assert.deepEqual([original.heights(), modified.heights()], [[20, 20, 60], [20, 20, 60]]);
 });

@@ -628,7 +628,7 @@ try {
 
   const long = "a cell with so many words that they take several rows in a pane as narrow as this one is, however wide the window may be on a desktop, because it goes on and on";
   const wrapping = version => ["# Title", "", "| Key | Text |", "| --- | --- |", `| wraps | ${version === "old" ? "short" : long} |`, `| link | see [the guide](${version}.md) for more |`, `| bold | a ${version === "old" ? "plain" : "**plain**"} word |`,
-    "| break | one<br>two |", "| last | same |", "", "Below the table.", "", "| Same | Table |", "| --- | --- |", `| both | ${long} |`, "", "The end.", ""].join("\n");
+    "| break | one<br>two |", "| last | same |", "", "Below the table.", "", "| Same | Table |", "| --- | --- |", `| both | ${long} |`, `| first | [link](https://example.com/${"path/".repeat(24)}) |`, `| second | [link](https://example.com/${"road/".repeat(24)}) |`, "", "The end.", ""].join("\n");
   await section("wrap: rows stay level when cells wrap and while they are edited", async () => {
     await closeAll();
     await writeFile(small.original, wrapping("old")); await writeFile(small.modified, wrapping("new"));
@@ -669,6 +669,39 @@ try {
     await sleep(400);
     const undone = await level("after Undo");
     assert.ok(find(undone.original, "last").height < 50, "and gave it back");
+    // One row grows by as much as another one shrinks: the table keeps its height.
+    const link = key => `[...now.dom.querySelectorAll("tbody tr")].find(row => row.querySelector(".mlrt-table-cell").textContent.trim() === "${key}").querySelectorAll(".mlrt-table-cell")[1]`;
+    for (const key of ["first", "second", "first"]) {
+      await page.run(`${link(key)}.focus(); return true;`);
+      await sleep(300);
+      const rows = (await level(`with the caret in ${key}`)).modified[1].rows, high = Object.fromEntries(rows.map(row => [row.key, row.height]));
+      assert.ok(high[key] > high[key === "first" ? "second" : "first"] + 15, `${key} shows its source`);
+    }
+    await page.run("doc.activeElement.blur(); return true;");
+    await sleep(300);
+    await level("without a caret");
+  });
+
+  await section("partner: room in a table goes with the rows it was made for", async () => {
+    const text = version => ["# Title", "", "| Key | Value |", "| --- | --- |", "| one | 1 |", ...(version === "new" ? ["| two | 2 |", "| three | 3 |", "| four | 4 |"] : []), "| five | 5 |", "", "Below.", ""].join("\n");
+    await closeAll();
+    const pair = { original: path.join(workspace, "partner-before.md"), modified: path.join(workspace, "partner.md") };
+    await writeFile(pair.original, text("old")); await writeFile(pair.modified, text("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "partner", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered(), gaps = () => page.run("return doc.querySelectorAll('.mlrt-table-gap').length;");
+    await until(async () => await gaps() === 1, "a gap beside the added rows");
+    // A press on it belongs to no row.
+    await page.run(`const gap = doc.querySelector(".mlrt-table-gap .mlrt-diff-gap"), box = gap.getBoundingClientRect(), at = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, clientX: box.left + 20, clientY: box.top + 5 };
+      for (const kind of ["pointerdown", "pointerup"]) gap.dispatchEvent(new win.PointerEvent(kind, { ...at, button: 0, ctrlKey: true, metaKey: true }));
+      gap.dispatchEvent(new win.MouseEvent("contextmenu", { ...at, button: 2 })); return true;`);
+    await sleep(100);
+    assert.deepEqual(await page.run("return ['.mlrt-table-cell-selected', '.mlrt-clipboard-menu'].map(name => doc.querySelectorAll(name).length);"), [0, 0], "no row beside it is selected and none has a menu");
+    await api(`const document = vscode.workspace.textDocuments.find(open => open.uri.fsPath === ${JSON.stringify(pair.modified)}), edit = new vscode.WorkspaceEdit();
+      edit.delete(document.uri, new vscode.Range(2, 0, 9, 0)); await vscode.workspace.applyEdit(edit);`);
+    await until(async () => await gaps() === 0, "no gap once the other table is gone");
+    await closeAll();
   });
 
   await section("tall: next and previous go to rows of a table higher than the window", async () => {

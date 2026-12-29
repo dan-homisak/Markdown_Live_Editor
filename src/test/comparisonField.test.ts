@@ -3,7 +3,7 @@ import test from "node:test";
 import { EditorState, Text } from "@codemirror/state";
 import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers, setComparisonRooms } from "../editor/diff/comparisonField";
 import { revealedSource } from "../editor/markdown/sourceReveal";
-import { documentDiff, TextReplacement } from "../shared/diffModel";
+import { DocumentDiff, documentDiff, TextReplacement } from "../shared/diffModel";
 
 function open(doc: string, side: "original" | "modified", original: string, modified: string, edits: TextReplacement[]) {
   const { field, extension } = createComparisonField(side);
@@ -129,4 +129,16 @@ test("changes in tables and the room in them follow typing until the next diff",
   assert.deepEqual(seen()[0].cells, ["new: new", "10!: 0"], "what is typed at the end of a cell belongs to it, and is no known change");
   assert.deepEqual(seen()[0].rows, ["| add | x | 5 |"]);
   assert.equal(state.doc.lineAt(state.field(field).rooms[0].at).text, "| add | x | 5 |");
+});
+
+test("the room in a table goes when the next diff knows no partner for it", () => {
+  const doc = "| a |\n| --- |\n| one |\n\n| b |\n| --- |\n| two |\n\n| c |\n| --- |\n| three |\n";
+  const { field, extension } = createComparisonField("original");
+  const rooms = [{ at: doc.indexOf("| one"), least: 0, above: 60, below: 0 }, { at: doc.indexOf("| two"), least: 40, above: 0, below: 0 }, { at: doc.indexOf("| three"), least: 40, above: 0, below: 20 }];
+  const state = EditorState.create({ doc, extensions: extension }).update({ effects: setComparisonRooms.of(rooms) }).state;
+  const kept = (diff: DocumentDiff): string[] => state.update({ effects: setComparisonDiff.of({ diff, indicators: true }) }).state.field(field).rooms.map(({ at }) => doc.slice(at, doc.indexOf("\n", at)));
+  const gone = { original: { start: 1, end: 4 }, modified: { start: 1, end: 1 }, inner: [] };
+  const paired = { original: { start: 9, end: 12 }, modified: { start: 6, end: 9 }, columns: [[0, 0]] as [number, number][], rows: [[0, 0]] as [number, number][], cells: [] };
+  assert.deepEqual(kept({ exact: true, blocks: [gone], tables: [paired] }), ["| two |", "| three |"], "a table without a change keeps the height of its rows");
+  assert.deepEqual(kept({ exact: true, blocks: [gone] }), ["| two |"], "a gap needs rows that only the other side has");
 });

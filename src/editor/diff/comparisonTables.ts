@@ -27,10 +27,20 @@ export class ComparisonTables {
   private readonly hidden = new WeakMap<HTMLElement, { key: string; hides: boolean }>();
   private readonly observer: MutationObserver | null;
 
-  public constructor(private readonly view: EditorView, private readonly field: StateField<ComparisonValue>) {
+  /** `redrawn` hears of tables in which a cell changed what it shows. */
+  public constructor(private readonly view: EditorView, private readonly field: StateField<ComparisonValue>, redrawn: (tables: readonly HTMLElement[]) => void) {
     const Observer = view.dom.ownerDocument.defaultView?.MutationObserver;
     // A cell changes its text without the editor when it gets or loses the caret.
-    this.observer = Observer ? new Observer(records => { if (records.some(affectsCellHighlights)) this.paint(); }) : null;
+    this.observer = Observer ? new Observer(records => {
+      const changed = records.filter(affectsCellHighlights);
+      if (changed.length === 0) return;
+      this.paint();
+      const tables = new Set(changed.flatMap(({ target }) => {
+        const cell = (target instanceof Element ? target : target.parentElement)?.closest(".mlrt-table-cell");
+        return cell?.closest<HTMLElement>(TABLE_WIDGET_SELECTOR) ?? [];
+      }));
+      if (tables.size > 0) redrawn([...tables]);
+    }) : null;
     this.observer?.observe(view.contentDOM, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style"] });
   }
 

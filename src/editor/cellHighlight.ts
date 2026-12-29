@@ -48,12 +48,13 @@ export function setCellHighlight(view: EditorView, name: string, ranges: readonl
   if (ranges.length > 0) editors.set(view, ranges);
   else editors.delete(view);
   const painted = Array.from(editors.values()).flat();
-  const win = view.dom.ownerDocument.defaultView as (Window & { Highlight?: new (...ranges: Range[]) => { priority: number } }) | null;
+  const win = view.dom.ownerDocument.defaultView as (Window & { Highlight?: new () => { priority: number; add(range: Range): void } }) | null;
   if (painted.length === 0 || !win?.Highlight) {
     registry.delete(name);
     return;
   }
-  const highlight = new win.Highlight(...painted);
+  const highlight = new win.Highlight();
+  for (const range of painted) highlight.add(range);
   highlight.priority = priority;
   registry.set(name, highlight);
 }

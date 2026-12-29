@@ -37,6 +37,7 @@ import {
   getRenderedTableModel,
   getTableWidgetId,
   getTableWidgetTable,
+  TABLE_GAP_CLASS,
 } from "./tableWidgetState";
 import { TableSelectionKind } from "../../shared/tableDeletion";
 import { rectangleCells, selectedCellsBounds, tableCellKey, toggleSelectedCells } from "../../shared/tableSelectionSet";
@@ -1652,7 +1653,7 @@ export function tableSelectionStart(
   if (
     event.target instanceof Element &&
     event.target.closest(
-      "button, input, select, textarea, a, .mlrt-table-structure-menu, .mlrt-table-scrollbar",
+      `button, input, select, textarea, a, .mlrt-table-structure-menu, .mlrt-table-scrollbar, .${TABLE_GAP_CLASS}`,
     )
   ) {
     return null;

@@ -1,5 +1,5 @@
 import { appendBlock, DiffBlock, DocumentDiff, InnerChange, LineIndex, LineRange, TextRange } from "./diffModel";
-import { align, Match, matchTables, tableLikeness, tableProfile, TableText } from "./tableMatch";
+import { alignWithin, Match, matchTables, OutOfTime, tableLikeness, TableMatch, tableProfile, TableText } from "./tableMatch";
 import { ParsedRow, ParsedTable, parseMarkdownTables } from "./tableModel";
 
 /** A cell that differs, by its text without the padding. `null`: the source of that side has no such cell. */
@@ -15,6 +15,8 @@ export interface TableDiff {
 /** Finds the changes between two texts without a look at tables. */
 export type CompareText = (original: string, modified: string) => DocumentDiff;
 
+export interface TableDiffOptions { ignoreTrimWhitespace: boolean; outOfTime: OutOfTime }
+
 type Side = "original" | "modified";
 type Point = Record<Side, number>;
 interface Table { parsed: ParsedTable; lines: LineRange; text: TableText }
@@ -27,31 +29,42 @@ const MOST_TABLE_COMPARISONS = 2500;
  * Compares tables by rows, columns and cells. The engine compares characters, so it takes an edited
  * cell and a row inserted after it for one edit. Around every pair of tables that a change touches,
  * its blocks are replaced: the text beside the tables is compared again, and the rows make the
- * blocks in them. Outside the blocks both sides must then still have the same lines. If not, the
- * engine's answer stays.
+ * blocks in them. A pair there is no time for is compared as text. Outside the blocks both sides
+ * must then still have the same lines. If not, or if anything fails, the engine's answer stays.
  */
-export function withTables(original: string, modified: string, engine: DocumentDiff, compare: CompareText,
-  options: { ignoreTrimWhitespace: boolean; outOfTime: () => boolean }): DocumentDiff {
+export function withTables(original: string, modified: string, engine: DocumentDiff, compare: CompareText, options: TableDiffOptions): DocumentDiff {
   if (!engine.exact || engine.blocks.length === 0) return engine;
+  try {
+    return tablesCompared(original, modified, engine, compare, options);
+  } catch (error) {
+    // The engine's answer is right without any of this, and says less about tables.
+    console.error("Markdown tables are compared as text:", error);
+    return engine;
+  }
+}
+
+function tablesCompared(original: string, modified: string, engine: DocumentDiff, compare: CompareText, options: TableDiffOptions): DocumentDiff {
   const text = { original, modified }, index = { original: new LineIndex(original), modified: new LineIndex(modified) };
   const end: Point = { original: index.original.count + 1, modified: index.modified.count + 1 };
-  const pairs = pairTables(engine.blocks, tablesOf(original), tablesOf(modified), end);
+  const pairs = pairTables(engine.blocks, tablesOf(original), tablesOf(modified), end, options.outOfTime);
   if (pairs.length === 0) return engine;
 
   const tables: TableDiff[] = [], blocks: DiffBlock[] = [];
   let next = 0;
   for (const region of regions(engine.blocks, pairs, end)) {
-    for (; next < engine.blocks.length && isBefore(engine.blocks[next], region.start); next++) appendBlock(blocks, engine.blocks[next]);
+    for (; next < engine.blocks.length && isBefore(engine.blocks[next], region.start); next++) appendBlock(blocks, copyOf(engine.blocks[next]));
     while (next < engine.blocks.length && isBefore(engine.blocks[next], region.end)) next++;
     let at = region.start;
     for (const pair of region.pairs) {
+      const match = matchTables(pair.original.text, pair.modified.text, options.outOfTime);
+      if (!match) continue;
       compareLines(at, { original: pair.original.lines.start, modified: pair.modified.lines.start });
-      tables.push(compareTables(pair));
+      tables.push(compareTables(pair, match));
       at = { original: pair.original.lines.end, modified: pair.modified.lines.end };
     }
     compareLines(at, region.end);
   }
-  for (; next < engine.blocks.length; next++) appendBlock(blocks, engine.blocks[next]);
+  for (; next < engine.blocks.length; next++) appendBlock(blocks, copyOf(engine.blocks[next]));
   return coversEveryDifference(text, blocks, options.ignoreTrimWhitespace) ? { blocks, exact: true, tables } : engine;
 
   function compareLines(from: Point, to: Point): void {
@@ -80,8 +93,7 @@ export function withTables(original: string, modified: string, engine: DocumentD
     return { from: at(start), to: at(last) };
   }
 
-  function compareTables(pair: Pair): TableDiff {
-    const { original: old, modified: now } = pair, { columns, rows } = matchTables(old.text, now.text);
+  function compareTables({ original: old, modified: now }: Pair, { columns, rows }: TableMatch): TableDiff {
     const cells: CellChange[] = [];
     compareRows(old.parsed.header, now.parsed.header, true);
     compareDashes();
@@ -100,7 +112,7 @@ export function withTables(original: string, modified: string, engine: DocumentD
     function compareRows(before: ParsedRow, after: ParsedRow, byCell: boolean): void {
       if (sameLine(before.text, after.text, options.ignoreTrimWhitespace)) return;
       const changed = byCell ? compareCells(before, after) : [];
-      cells.push(...changed);
+      for (const cell of changed) cells.push(cell);
       const inner = changed.flatMap(cell => cell.inner);
       appendBlock(blocks, { original: lineOf(before), modified: lineOf(after), inner: inner.length > 0 ? inner : [differingPart(before, after)] });
     }
@@ -151,7 +163,7 @@ function tablesOf(text: string): Table[] {
 }
 
 /** Pairs each table a change touches with the most similar one among those its lines went to, in order. */
-function pairTables(blocks: readonly DiffBlock[], original: readonly Table[], modified: readonly Table[], end: Point): Pair[] {
+function pairTables(blocks: readonly DiffBlock[], original: readonly Table[], modified: readonly Table[], end: Point, outOfTime: OutOfTime): Pair[] {
   const old = touched(blocks, original, "original"), now = touched(blocks, modified, "modified");
   const pairs: Pair[] = [];
   let group: { old: number[]; from: number; to: number } | null = null;
@@ -170,8 +182,8 @@ function pairTables(blocks: readonly DiffBlock[], original: readonly Table[], mo
     if (!group) return;
     const { old: members, from, to } = group;
     if (members.length * (to - from) > MOST_TABLE_COMPARISONS) return;
-    for (const [a, b] of align(members.length, to - from, (a, b) => meets(spans[members[a]], now[from + b])
-      ? tableLikeness(profiled(old[members[a]]), profiled(now[from + b])) : 0)) {
+    for (const [a, b] of alignWithin(members.length, to - from, (a, b) => meets(spans[members[a]], now[from + b])
+      ? tableLikeness(profiled(old[members[a]]), profiled(now[from + b]), outOfTime) : 0, outOfTime) ?? []) {
       if (a !== null && b !== null) pairs.push({ original: old[members[a]], modified: now[from + b] });
     }
   };
@@ -263,6 +275,9 @@ function cellText(row: ParsedRow, column: number): TextRange | null {
   return { from, to: from + text.length };
 }
 
+/** Blocks grow when the next one touches them, and the engine's have to stay as they are. */
+const copyOf = ({ original, modified, inner }: DiffBlock): DiffBlock => ({ original: { ...original }, modified: { ...modified }, inner: [...inner] });
+
 const lineOf = (row: ParsedRow): LineRange => ({ start: row.lineIndex + 1, end: row.lineIndex + 2 });
 
 const moved = ({ original, modified }: InnerChange, by: Point): InnerChange => ({
@@ -283,7 +298,14 @@ function sameLine(old: string, now: string, ignoreTrimWhitespace: boolean): bool
   return old === now || (ignoreTrimWhitespace && trimmed(old) === trimmed(now));
 }
 
-const trimmed = (line: string): string => line.replace(/^[ \t]+|[ \t]+$/gu, "");
+/** A pattern would look at a long run of spaces inside the line again from each of them. */
+function trimmed(line: string): string {
+  const blank = (at: number): boolean => line[at] === " " || line[at] === "\t";
+  let from = 0, to = line.length;
+  while (from < to && blank(from)) from++;
+  while (to > from && blank(to - 1)) to--;
+  return line.slice(from, to);
+}
 
 /** Whether both sides are the same lines once those in the blocks are left out. */
 function coversEveryDifference(text: Record<Side, string>, blocks: readonly DiffBlock[], ignoreTrimWhitespace: boolean): boolean {
