@@ -45,45 +45,59 @@
         "command": "markdownLiveRenderTables.toggleTaskCheckbox",
         "title": "Toggle Task Checkbox at Caret",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && config.markdownLiveRenderTables.markdownRendering.enabled"
+        "enablement": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
         "command": "markdownLiveRenderTables.openMarkdownLinkAtCaret",
         "title": "Open Markdown Link at Caret",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && config.markdownLiveRenderTables.markdownRendering.enabled"
+        "enablement": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
         "command": "markdownLiveRenderTables.focusTaskCheckbox",
         "title": "Focus Task Checkbox at Caret",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && config.markdownLiveRenderTables.markdownRendering.enabled"
+        "enablement": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
         "command": "markdownLiveRenderTables.find",
         "title": "Find",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor"
+        "enablement": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/"
       },
       {
         "command": "markdownLiveRenderTables.replace",
         "title": "Replace",
         "category": "Markdown Live Editor",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor"
+        "enablement": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/"
       },
       {
         "command": "markdownLiveRenderTables.undo",
         "title": "Undo",
         "category": "Markdown Live Editor",
         "icon": "$(arrow-left)",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && markdownLiveRenderTables.canUndo"
+        "enablement": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/ && markdownLiveRenderTables.canUndo"
       },
       {
         "command": "markdownLiveRenderTables.redo",
         "title": "Redo",
         "category": "Markdown Live Editor",
         "icon": "$(arrow-right)",
-        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveEditor && markdownLiveRenderTables.canRedo"
+        "enablement": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/ && markdownLiveRenderTables.canRedo"
+      },
+      {
+        "command": "markdownLiveRenderTables.previousChange",
+        "title": "Previous Change",
+        "category": "Markdown Live Editor",
+        "icon": "$(arrow-up)",
+        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveDiff"
+      },
+      {
+        "command": "markdownLiveRenderTables.nextChange",
+        "title": "Next Change",
+        "category": "Markdown Live Editor",
+        "icon": "$(arrow-down)",
+        "enablement": "activeCustomEditorId == markdownLiveRenderTables.liveDiff"
       }
     ],
     "keybindings": [
@@ -91,6 +105,16 @@
         "command": "markdownLiveRenderTables.toggleEditor",
         "key": "ctrl+alt+m",
         "mac": "cmd+ctrl+m"
+      },
+      {
+        "command": "markdownLiveRenderTables.nextChange",
+        "key": "alt+f5",
+        "when": "activeCustomEditorId == markdownLiveRenderTables.liveDiff"
+      },
+      {
+        "command": "markdownLiveRenderTables.previousChange",
+        "key": "shift+alt+f5",
+        "when": "activeCustomEditorId == markdownLiveRenderTables.liveDiff"
       }
     ],
     "configuration": {
@@ -191,6 +215,16 @@
           }
         ],
         "priority": "option"
+      },
+      {
+        "viewType": "markdownLiveRenderTables.liveDiff",
+        "displayName": "Markdown Live Comparison",
+        "selector": [
+          {
+            "filenamePattern": "*.mlrt-live-diff"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "menus": {
@@ -202,13 +236,23 @@
         },
         {
           "command": "markdownLiveRenderTables.undo",
-          "when": "activeCustomEditorId == markdownLiveRenderTables.liveEditor",
+          "when": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/",
           "group": "navigation@2"
         },
         {
           "command": "markdownLiveRenderTables.redo",
-          "when": "activeCustomEditorId == markdownLiveRenderTables.liveEditor",
+          "when": "activeCustomEditorId =~ /^markdownLiveRenderTables\\.live(Editor|Diff)$/",
           "group": "navigation@3"
+        },
+        {
+          "command": "markdownLiveRenderTables.previousChange",
+          "when": "activeCustomEditorId == markdownLiveRenderTables.liveDiff",
+          "group": "navigation@10"
+        },
+        {
+          "command": "markdownLiveRenderTables.nextChange",
+          "when": "activeCustomEditorId == markdownLiveRenderTables.liveDiff",
+          "group": "navigation@11"
         }
       ]
     }

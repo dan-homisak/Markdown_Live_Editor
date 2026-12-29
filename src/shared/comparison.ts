@@ -13,10 +13,6 @@ export interface ComparisonState {
 export interface ComparisonOptions {
   /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
   indicators: boolean;
-  /** `diffEditor.renderOverviewRuler`: the marks beside the scrollbar. */
-  overviewRuler: boolean;
-  /** `diffEditor.splitViewDefaultRatio`: the original's share of the width. */
-  splitRatio: number;
 }
 
 export interface ComparisonMessage extends ComparisonState { type: "comparison" }

@@ -1,3 +1,5 @@
+import { ComparisonSession, ComparisonStore } from "./host/comparisonSession";
+import { ComparisonCommandMessage, comparisonPlacement, ComparisonState, StoredComparison } from "./shared/comparison";
 import { DOCUMENT_ACCESS_SETTINGS, DocumentAccess, readDocumentAccess } from "./host/documentAccess";
 import { HistoryAvailability } from "./shared/historyAvailability";
 import { editorFontFeatureSettings, editorFontVariationSettings, editorLineHeight, inlineScriptJson, sanitizeCssValue } from "./shared/editorHtml";
@@ -45,6 +47,8 @@ import {
 } from "./shared/tableKeyboardNavigation";
 
 const LIVE_EDITOR_VIEW_TYPE = "markdownLiveRenderTables.liveEditor";
+/** The same editor with the original beside it. Opened on the modified file. */
+const LIVE_DIFF_VIEW_TYPE = "markdownLiveRenderTables.liveDiff";
 const DEBUG_SETTING = "debug";
 const DEFAULT_COPY_MODE_SETTING = "clipboard.defaultCopyMode";
 const DEFAULT_PASTE_MODE_SETTING = "clipboard.defaultPasteMode";
@@ -58,6 +62,8 @@ const SUGGESTION_TAG_WAIT_MS = 2000;
 /** Aliases are a bonus: the first suggestions do not wait long for them. */
 const SUGGESTION_ALIAS_WAIT_MS = 250;
 const DEFAULT_EDITOR_ID = "default";
+
+const ORIGINAL_UNAVAILABLE = "The original of this comparison could not be read. It is shown as empty.";
 
 let debugOutputChannel: vscode.OutputChannel | undefined;
 
@@ -82,6 +88,18 @@ export function activate(context: vscode.ExtensionContext): void {
         },
       },
     ),
+    vscode.window.registerCustomEditorProvider(
+      LIVE_DIFF_VIEW_TYPE,
+      { resolveCustomTextEditor: (document, panel) => provider.resolveComparison(document, panel) },
+      {
+        supportsMultipleEditorsPerDocument: false,
+        webviewOptions: {
+          retainContextWhenHidden: true,
+        },
+      },
+    ),
+    ...(["nextChange", "previousChange"] as const).map(command => vscode.commands.registerCommand(
+      `markdownLiveRenderTables.${command}`, () => provider.runComparisonCommand(command))),
     vscode.commands.registerCommand(
       "markdownLiveRenderTables.toggleEditor",
       async (uri?: vscode.Uri) => {
@@ -123,6 +141,10 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   private readonly initialHighlightingByDocument = new Map<string, Promise<InitialCodeHighlighting | undefined>>();
   private highlightingWasm: string | undefined;
   private activeLiveDocumentUri: vscode.Uri | undefined;
+  /** The active editor's key: a file can be open in the live editor and in a comparison at once. */
+  private activeEditorKey: string | undefined;
+  private readonly comparisonSessions = new Map<string, ComparisonSession>();
+  private comparisonStore: ComparisonStore | undefined;
   /** File names per workspace folder, for wikilinks. In memory only. */
   private readonly noteIndex = new WorkspaceNoteIndex();
   /** Tags and aliases of the notes in those folders, for suggestions. In memory only. */
@@ -163,6 +185,41 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     return pending;
   }
 
+  private get comparisons(): ComparisonStore {
+    return this.comparisonStore ??= new ComparisonStore(this.context.workspaceState);
+  }
+
+  public comparisonFor(modified: vscode.Uri): StoredComparison | undefined {
+    return this.comparisonSessions.get(editorKey(LIVE_DIFF_VIEW_TYPE, modified))?.source ?? this.comparisons.get(modified);
+  }
+
+  /** Opens the rendered diff, or shows the open one of the same file with this original. */
+  public async openComparison(comparison: StoredComparison, options: vscode.TextDocumentShowOptions): Promise<void> {
+    await this.comparisons.remember(comparison);
+    const modified = vscode.Uri.parse(comparison.modified, true);
+    const key = editorKey(LIVE_DIFF_VIEW_TYPE, modified);
+    const open = this.comparisonSessions.get(key);
+    const panel = this.panelsByDocument.get(key);
+    if (open && panel) {
+      panel.title = comparison.title;
+      if (!await open.compareWith(comparison)) void vscode.window.showWarningMessage(ORIGINAL_UNAVAILABLE);
+    }
+    await vscode.commands.executeCommand("vscode.openWith", modified, LIVE_DIFF_VIEW_TYPE, options);
+  }
+
+  /** The live editor or comparison whose tab is active, when its panel agrees. */
+  private activeEditor(): { key: string; uri: vscode.Uri; panel: vscode.WebviewPanel } | undefined {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    if (!(input instanceof vscode.TabInputCustom) || !isLiveEditorViewType(input.viewType)) return undefined;
+    const key = editorKey(input.viewType, input.uri);
+    const panel = this.panelsByDocument.get(key);
+    return panel?.active ? { key, uri: input.uri, panel } : undefined;
+  }
+
+  public async runComparisonCommand(command: ComparisonCommandMessage["command"]): Promise<void> {
+    await this.activeEditor()?.panel.webview.postMessage({ type: "comparisonCommand", command } satisfies ComparisonCommandMessage);
+  }
+
   public getActiveDocumentUri(): vscode.Uri | undefined {
     return this.activeLiveDocumentUri;
   }
@@ -171,19 +228,19 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     return this.panelsByDocument.get(uri.toString())?.viewColumn;
   }
 
-  public rememberSourceView(uri: vscode.Uri): void {
+  public rememberSourceView(uri: vscode.Uri, viewType = LIVE_EDITOR_VIEW_TYPE): void {
     const editor = vscode.window.activeTextEditor;
     if (editor?.document.uri.toString() !== uri.toString()) return;
     const top = editor.visibleRanges[0]?.start ?? editor.selection.active;
-    this.initialViewStates.set(uri.toString(), {
+    this.initialViewStates.set(editorKey(viewType, uri), {
       top: { line: top.line, character: top.character },
       anchor: { line: editor.selection.anchor.line, character: editor.selection.anchor.character },
       head: { line: editor.selection.active.line, character: editor.selection.active.character },
     });
   }
 
-  public captureLiveView(uri: vscode.Uri): Promise<EditorViewState | undefined> {
-    return this.viewStateReaders.get(uri.toString())?.() ?? Promise.resolve(undefined);
+  public captureLiveView(uri: vscode.Uri, viewType = LIVE_EDITOR_VIEW_TYPE): Promise<EditorViewState | undefined> {
+    return this.viewStateReaders.get(editorKey(viewType, uri))?.() ?? Promise.resolve(undefined);
   }
 
   public async runMarkdownTaskCommand(
@@ -192,21 +249,9 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     // The palette temporarily takes keyboard focus. The selected custom tab
     // and its active panel still identify the invoking editing context; a
     // previously active document alone is never enough to route an action.
-    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-    if (
-      !(input instanceof vscode.TabInputCustom) ||
-      input.viewType !== LIVE_EDITOR_VIEW_TYPE
-    ) {
-      return;
-    }
-    const panel = this.panelsByDocument.get(input.uri.toString());
-    if (
-      !panel?.active ||
-      this.activeLiveDocumentUri?.toString() !== input.uri.toString()
-    ) {
-      return;
-    }
-    await panel.webview.postMessage({
+    const editor = this.activeEditor();
+    if (!editor || this.activeEditorKey !== editor.key) return;
+    await editor.panel.webview.postMessage({
       type: "markdownTaskCommand",
       action,
     } satisfies HostMarkdownTaskCommandMessage);
@@ -214,51 +259,67 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
 
   private updateHistoryButtons(documentKey: string): void {
     const panel = this.panelsByDocument.get(documentKey);
-    if (!panel?.active || this.activeLiveDocumentUri?.toString() !== documentKey) return;
+    if (!panel?.active || this.activeEditorKey !== documentKey) return;
     const history = this.historiesByDocument.get(documentKey);
     void vscode.commands.executeCommand("setContext", "markdownLiveRenderTables.canUndo", history?.canUndo ?? false);
     void vscode.commands.executeCommand("setContext", "markdownLiveRenderTables.canRedo", history?.canRedo ?? false);
   }
 
   public async runHistoryCommand(command: "undo" | "redo"): Promise<void> {
-    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-    if (!(input instanceof vscode.TabInputCustom) || input.viewType !== LIVE_EDITOR_VIEW_TYPE) return;
-    const panel = this.panelsByDocument.get(input.uri.toString());
-    if (!panel?.active) return;
-    await panel.webview.postMessage({ type: "historyCommand", command });
+    await this.activeEditor()?.panel.webview.postMessage({ type: "historyCommand", command });
   }
 
   /** Find and replace run in the webview; the palette only asks for the widget. */
   public async runFindCommand(action: "find" | "replace"): Promise<void> {
-    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-    if (!(input instanceof vscode.TabInputCustom) || input.viewType !== LIVE_EDITOR_VIEW_TYPE) return;
-    const panel = this.panelsByDocument.get(input.uri.toString());
-    if (!panel?.active) return;
-    await panel.webview.postMessage({ type: "findCommand", action });
+    await this.activeEditor()?.panel.webview.postMessage({ type: "findCommand", action });
   }
 
   public async runMarkdownLinkCommand(): Promise<void> {
-    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-    if (!(input instanceof vscode.TabInputCustom) || input.viewType !== LIVE_EDITOR_VIEW_TYPE) return;
-    const panel = this.panelsByDocument.get(input.uri.toString());
-    if (!panel?.active || this.activeLiveDocumentUri?.toString() !== input.uri.toString()) return;
-    await panel.webview.postMessage({ type: "markdownLinkCommand", action: "open" });
+    const editor = this.activeEditor();
+    if (!editor || this.activeEditorKey !== editor.key) return;
+    await editor.panel.webview.postMessage({ type: "markdownLinkCommand", action: "open" });
   }
 
-  public async resolveCustomTextEditor(
+  public resolveCustomTextEditor(
     document: vscode.TextDocument,
     webviewPanel: vscode.WebviewPanel,
   ): Promise<void> {
+    return this.openSession(document, webviewPanel, LIVE_EDITOR_VIEW_TYPE);
+  }
+
+  public async resolveComparison(document: vscode.TextDocument, webviewPanel: vscode.WebviewPanel): Promise<void> {
+    const comparison = this.comparisons.get(document.uri);
+    if (comparison) {
+      await this.openSession(document, webviewPanel, LIVE_DIFF_VIEW_TYPE, comparison);
+      return;
+    }
+    // Nothing says what this file was compared with, so the file itself is what is left to show.
+    const viewColumn = webviewPanel.viewColumn;
+    webviewPanel.dispose();
+    void vscode.commands.executeCommand("vscode.openWith", document.uri, LIVE_EDITOR_VIEW_TYPE, { viewColumn });
+  }
+
+  /**
+   * One open editor on `document`: the live editor, or the modified side of a comparison. Both
+   * edit through the same claims, queue and acknowledgements below.
+   */
+  private async openSession(
+    document: vscode.TextDocument,
+    webviewPanel: vscode.WebviewPanel,
+    viewType: string,
+    comparisonSource?: StoredComparison,
+  ): Promise<void> {
     const webview = webviewPanel.webview;
-    const styleText = ["liveEditor.css", "markdownPresentation.css", "markdownBlocks.css"]
+    const styleText = ["liveEditor.css", "markdownPresentation.css", "markdownBlocks.css", ...(comparisonSource ? ["liveDiff.css"] : [])]
       .filter(fileName => fs.existsSync(vscode.Uri.joinPath(this.context.extensionUri, "media", fileName).fsPath))
       .map(fileName => this.readMediaText(fileName)).join("\n");
     const documentKey = document.uri.toString();
-    const history = this.historiesByDocument.get(documentKey) ?? new HistoryAvailability(normalizeDocumentText(document.getText()));
+    const sessionKey = editorKey(viewType, document.uri);
+    const history = this.historiesByDocument.get(sessionKey) ?? new HistoryAvailability(normalizeDocumentText(document.getText()));
     history.update(normalizeDocumentText(document.getText()));
-    this.historiesByDocument.set(documentKey, history);
-    const initialViewState = this.initialViewStates.get(documentKey);
-    this.initialViewStates.delete(documentKey);
+    this.historiesByDocument.set(sessionKey, history);
+    const initialViewState = this.initialViewStates.get(sessionKey);
+    this.initialViewStates.delete(sessionKey);
     const clipboardDocumentToken = randomUUID();
     const disposables: vscode.Disposable[] = [];
     const codeHighlighting = new VscodeCodeHighlighting(this.context, document.uri);
@@ -275,31 +336,44 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       readOnlyQueryGeneration++;
       this.noteIndex.release(clipboardDocumentToken);
       this.noteMetadata.release(clipboardDocumentToken);
-      if (this.panelsByDocument.get(documentKey) === webviewPanel) {
-        this.panelsByDocument.delete(documentKey);
-        this.viewStateReaders.delete(documentKey);
-        if (this.activeLiveDocumentUri?.toString() === documentKey) {
+      if (this.panelsByDocument.get(sessionKey) === webviewPanel) {
+        this.panelsByDocument.delete(sessionKey);
+        this.viewStateReaders.delete(sessionKey);
+        if (this.activeEditorKey === sessionKey) {
+          this.activeEditorKey = undefined;
           this.activeLiveDocumentUri = undefined;
         }
       }
       vscode.Disposable.from(...disposables).dispose();
     }));
-    let access = await readDocumentAccess(document);
+    const comparison = comparisonSource && new ComparisonSession(document, comparisonSource,
+      message => { if (!disposed) void webview.postMessage(message); });
+    if (comparison) disposables.push(comparison);
+    const [initialAccess, originalFound] = await Promise.all([readDocumentAccess(document), comparison?.load() ?? true]);
+    let access = initialAccess;
     if (disposed || document.isClosed) return;
+    if (comparison) {
+      this.comparisonSessions.set(sessionKey, comparison);
+      disposables.push(new vscode.Disposable(() => {
+        if (this.comparisonSessions.get(sessionKey) === comparison) this.comparisonSessions.delete(sessionKey);
+      }));
+      if (!originalFound) void vscode.window.showWarningMessage(ORIGINAL_UNAVAILABLE);
+    }
 
-    this.panelsByDocument.set(documentKey, webviewPanel);
+    this.panelsByDocument.set(sessionKey, webviewPanel);
     if (webviewPanel.active) {
+      this.activeEditorKey = sessionKey;
       this.activeLiveDocumentUri = document.uri;
     }
 
-    this.updateHistoryButtons(documentKey);
+    this.updateHistoryButtons(sessionKey);
     webview.options = {
       enableScripts: true,
       localResourceRoots: [
         vscode.Uri.joinPath(this.context.extensionUri, "media"),
       ],
     };
-    webviewPanel.title = document.fileName.split(/[\\/]/).pop() ?? "Markdown";
+    webviewPanel.title = comparisonSource?.title ?? document.fileName.split(/[\\/]/).pop() ?? "Markdown";
 
     let applyingFromWebview = false;
     let applyQueue: Promise<void> = Promise.resolve();
@@ -307,7 +381,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     let viewStateRequest = 0;
     let webviewReady = false;
     const pendingViewStates = new Map<number, (state: EditorViewState | undefined) => void>();
-    this.viewStateReaders.set(documentKey, async () => {
+    this.viewStateReaders.set(sessionKey, async () => {
       if (!webviewReady || disposed) return liveViewState;
       const requestId = ++viewStateRequest;
       return new Promise<EditorViewState | undefined>((resolve, reject) => {
@@ -347,6 +421,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           document.uri,
           clipboardDocumentToken,
           access,
+          !!comparison,
         ),
         source,
         ackId,
@@ -369,6 +444,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           document.uri,
           clipboardDocumentToken,
           access,
+          !!comparison,
         ),
       } satisfies HostSetEditorOptionsMessage);
     };
@@ -544,9 +620,9 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     const isInvokingPanelActive = (): boolean => {
       const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       return !disposed && !document.isClosed && webviewPanel.active &&
-        this.panelsByDocument.get(documentKey) === webviewPanel &&
-        this.activeLiveDocumentUri?.toString() === documentKey &&
-        input instanceof vscode.TabInputCustom && input.viewType === LIVE_EDITOR_VIEW_TYPE &&
+        this.panelsByDocument.get(sessionKey) === webviewPanel &&
+        this.activeEditorKey === sessionKey &&
+        input instanceof vscode.TabInputCustom && input.viewType === viewType &&
         input.uri.toString() === documentKey;
     };
 
@@ -726,7 +802,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         }
         history.update(normalizeDocumentText(event.document.getText()),
           event.reason === 1 ? "undo" : event.reason === 2 ? "redo" : undefined);
-        this.updateHistoryButtons(documentKey);
+        this.updateHistoryButtons(sessionKey);
         if (!applyingFromWebview) {
           postDocument();
         }
@@ -771,6 +847,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           ) ||
           event.affectsConfiguration("editor.multiCursorModifier", markdownEditorScope) ||
           event.affectsConfiguration("editor.wordWrap", markdownEditorScope) ||
+          (comparison && event.affectsConfiguration("diffEditor.wordWrap", document.uri)) ||
           event.affectsConfiguration("editor.renderWhitespace", markdownEditorScope) ||
           event.affectsConfiguration("editor.roundedSelection", markdownEditorScope) ||
           event.affectsConfiguration(
@@ -788,9 +865,11 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       }),
       webviewPanel.onDidChangeViewState((event) => {
         if (event.webviewPanel.active) {
+          this.activeEditorKey = sessionKey;
           this.activeLiveDocumentUri = document.uri;
-          this.updateHistoryButtons(documentKey);
+          this.updateHistoryButtons(sessionKey);
           void refreshReadOnly();
+          void comparison?.refresh();
         }
       }),
       webview.onDidReceiveMessage((message: unknown) => {
@@ -837,6 +916,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         if (isReadyMessage(message)) {
           webviewReady = true;
           postDocument();
+          if (comparison) void webview.postMessage({ type: "comparison", ...comparison.state() });
           // A page that loads again starts from the metrics it was made with.
           if (metricsChanged) postEditorMetrics();
           void refreshReadOnly();
@@ -925,7 +1005,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
               }
               if (
                 !webviewPanel.active ||
-                this.activeLiveDocumentUri?.toString() !== documentKey
+                this.activeEditorKey !== sessionKey
               ) {
                 logDebug(
                   `drop ${message.command}: the requesting live editor is no longer active`,
@@ -977,6 +1057,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       access,
       initialHighlighting,
       initialViewState,
+      comparison?.state(),
     );
 
   }
@@ -1004,6 +1085,16 @@ async function toggleEditor(
 ): Promise<void> {
   const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
   const activeInput = activeTab?.input;
+
+  if (activeTab && activeInput instanceof vscode.TabInputTextDiff) {
+    await openRenderedComparison(activeTab, activeInput, provider);
+    return;
+  }
+
+  if (activeTab && activeInput instanceof vscode.TabInputCustom && activeInput.viewType === LIVE_DIFF_VIEW_TYPE) {
+    await openStockComparison(activeTab, activeInput.uri, provider);
+    return;
+  }
 
   if (
     activeInput instanceof vscode.TabInputCustom &&
@@ -1036,7 +1127,61 @@ async function toggleEditor(
 }
 
 function isLiveEditorViewType(viewType: string): boolean {
-  return viewType === LIVE_EDITOR_VIEW_TYPE;
+  return viewType === LIVE_EDITOR_VIEW_TYPE || viewType === LIVE_DIFF_VIEW_TYPE;
+}
+
+/** The live editor keeps the plain address as its key. */
+function editorKey(viewType: string, uri: vscode.Uri): string {
+  return viewType === LIVE_EDITOR_VIEW_TYPE ? uri.toString() : `${viewType} ${uri.toString()}`;
+}
+
+/** Shows a stock Markdown diff rendered: in its place, or beside it when its owner needs the tab. */
+async function openRenderedComparison(
+  tab: vscode.Tab,
+  input: vscode.TabInputTextDiff,
+  provider: MarkdownLiveEditorProvider,
+): Promise<void> {
+  const placement = comparisonPlacement(input.original, input.modified);
+  if (!placement) return;
+  provider.rememberSourceView(input.modified, LIVE_DIFF_VIEW_TYPE);
+  const { viewColumn } = tab.group;
+  await provider.openComparison(
+    { original: input.original.toString(), modified: input.modified.toString(), title: tab.label },
+    { viewColumn, preserveFocus: false, preview: tab.isPreview && placement === "replace" },
+  );
+  if (placement === "replace") {
+    await closeReplacedTab(viewColumn, other => other instanceof vscode.TabInputTextDiff &&
+      other.original.toString() === input.original.toString() && other.modified.toString() === input.modified.toString());
+  }
+}
+
+async function openStockComparison(
+  tab: vscode.Tab,
+  modified: vscode.Uri,
+  provider: MarkdownLiveEditorProvider,
+): Promise<void> {
+  const comparison = provider.comparisonFor(modified);
+  if (!comparison) return;
+  const { viewColumn } = tab.group;
+  const viewState = await provider.captureLiveView(modified, LIVE_DIFF_VIEW_TYPE);
+  await vscode.commands.executeCommand("vscode.diff", vscode.Uri.parse(comparison.original, true), modified, comparison.title,
+    { viewColumn, preserveFocus: false, preview: tab.isPreview } satisfies vscode.TextDocumentShowOptions);
+  const editor = vscode.window.visibleTextEditors.find(candidate =>
+    candidate.viewColumn === viewColumn && candidate.document.uri.toString() === modified.toString());
+  if (editor && viewState) await restoreSourceView(editor, viewState);
+  await closeReplacedTab(viewColumn, other => other instanceof vscode.TabInputCustom &&
+    other.viewType === LIVE_DIFF_VIEW_TYPE && other.uri.toString() === modified.toString());
+}
+
+/**
+ * VS Code replaces a preview tab by itself; a pinned one is closed here. The tab is looked up
+ * again, because an earlier reference to it is stale by now. One with unsaved changes stays open:
+ * closing it would ask what to do with changes that the other tab goes on showing.
+ */
+async function closeReplacedTab(viewColumn: vscode.ViewColumn, matches: (input: unknown) => boolean): Promise<void> {
+  const tab = vscode.window.tabGroups.all.find(group => group.viewColumn === viewColumn)?.tabs
+    .find(candidate => matches(candidate.input));
+  if (tab && !tab.isDirty) await vscode.window.tabGroups.close(tab, true);
 }
 
 async function openLiveEditor(
@@ -1099,23 +1244,25 @@ async function openSourceEditor(
   const editor = vscode.window.activeTextEditor?.document.uri.toString() === targetUri.toString()
     ? vscode.window.activeTextEditor
     : await vscode.window.showTextDocument(targetUri, { viewColumn, preview: false, preserveFocus: false });
-  if (editor && viewState) {
-    const position = (value: { line: number; character: number }): vscode.Position =>
-      editor.document.validatePosition(new vscode.Position(value.line, value.character));
-    editor.selection = new vscode.Selection(position(viewState.anchor), position(viewState.head));
-    const top = position(viewState.top);
-    const currentTop = editor.visibleRanges[0]?.start.line;
-    if (currentTop !== undefined) {
-      // revealRange(AtTop) adds cursor/sticky-header context (usually five
-      // lines). Scroll by source lines to restore the actual reading position
-      // without pulling an offscreen caret back into view.
-      const delta = top.line - currentTop;
-      await vscode.commands.executeCommand("editorScroll", {
-        to: delta < 0 ? "up" : "down", by: "line", value: Math.abs(delta), revealCursor: false,
-      });
-    } else {
-      editor.revealRange(new vscode.Range(top, top), vscode.TextEditorRevealType.AtTop);
-    }
+  if (editor && viewState) await restoreSourceView(editor, viewState);
+}
+
+async function restoreSourceView(editor: vscode.TextEditor, viewState: EditorViewState): Promise<void> {
+  const position = (value: { line: number; character: number }): vscode.Position =>
+    editor.document.validatePosition(new vscode.Position(value.line, value.character));
+  editor.selection = new vscode.Selection(position(viewState.anchor), position(viewState.head));
+  const top = position(viewState.top);
+  const currentTop = editor.visibleRanges[0]?.start.line;
+  if (currentTop !== undefined) {
+    // revealRange(AtTop) adds cursor/sticky-header context (usually five
+    // lines). Scroll by source lines to restore the actual reading position
+    // without pulling an offscreen caret back into view.
+    const delta = top.line - currentTop;
+    await vscode.commands.executeCommand("editorScroll", {
+      to: delta < 0 ? "up" : "down", by: "line", value: Math.abs(delta), revealCursor: false,
+    });
+  } else {
+    editor.revealRange(new vscode.Range(top, top), vscode.TextEditorRevealType.AtTop);
   }
 }
 
@@ -1368,12 +1515,13 @@ function getEditorHtml(
   access: DocumentAccess,
   initialHighlighting?: InitialCodeHighlighting,
   initialViewState?: EditorViewState,
+  comparison?: ComparisonState,
 ): string {
   const nonce = getNonce();
   const initialDocumentScript = inlineScriptJson(initialText);
   const editorMetricsCss = getEditorMetricsCss(documentUri);
   const editorOptionsScript = inlineScriptJson(
-    getEditorOptions(documentUri, clipboardDocumentToken, access),
+    getEditorOptions(documentUri, clipboardDocumentToken, access, !!comparison),
   );
   const highlightingScript = inlineScriptJson(initialHighlighting);
   return `<!DOCTYPE html>
@@ -1400,6 +1548,7 @@ ${styleText}
     window.__MLRT_EDITOR_OPTIONS__ = ${editorOptionsScript};
     window.__MLRT_CODE_HIGHLIGHTING__ = ${highlightingScript};
     window.__MLRT_INITIAL_VIEW_STATE__ = ${inlineScriptJson(initialViewState)};
+    window.__MLRT_COMPARISON__ = ${inlineScriptJson(comparison)};
   </script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
@@ -1483,6 +1632,7 @@ function getEditorOptions(
   documentUri: vscode.Uri,
   clipboardDocumentToken: string,
   access: DocumentAccess,
+  isComparison: boolean,
 ): {
   lineWrapping: boolean;
   lineHighlight: boolean;
@@ -1513,7 +1663,10 @@ function getEditorOptions(
     uri: documentUri,
     languageId: "markdown",
   });
-  const wordWrap = editorConfig.get<string>("wordWrap", "on");
+  // A comparison may wrap differently from other editors, as the stock one may.
+  const comparisonWrap = isComparison
+    ? vscode.workspace.getConfiguration("diffEditor", documentUri).get<string>("wordWrap", "inherit") : "inherit";
+  const wordWrap = comparisonWrap === "inherit" ? editorConfig.get<string>("wordWrap", "on") : comparisonWrap;
   const extensionConfig = vscode.workspace.getConfiguration(
     "markdownLiveRenderTables",
     documentUri,
