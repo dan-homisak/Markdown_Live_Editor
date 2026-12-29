@@ -6,8 +6,8 @@ Status: open · Updated: 2026-12-29
 
 - Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
   collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: the inline view matches stock row for row in the window (`--only=inline`), tables included. Left for it:
-  narrow window, view commands, bringing over, selecting removed text, themes. Then regions (checkpoint 20)
+- Next step: inline is built and checked in the window (sections `inline`, `bring inline`, `inline work`, `narrow`).
+  Now collapsed regions after checkpoint 20, tests first; then all themes, review, documents, merge
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the commit that adds this journal
 - Installed: 0.1.259, with steps 1 to 3

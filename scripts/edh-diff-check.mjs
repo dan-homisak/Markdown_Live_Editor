@@ -859,7 +859,8 @@ try {
   });
   await setDiff("renderSideBySide", undefined);
 
-  await section("bring: each arrow brings its change over, in one Undo step", async () => {
+  for (const inline of [false, true]) await section(`${inline ? "bring inline" : "bring"}: each arrow brings its change over, in one Undo step`, async () => {
+    await setDiff("renderSideBySide", inline ? false : undefined);
     const version = kind => ["# Title", "", `The ${kind === "old" ? "old" : "new"} cat and the ${kind === "old" ? "old" : "new"} dog.`, "", "Same.", ...(kind === "old" ? ["Gone.", ""] : [""]), "| Key | Text | Number |", "| --- | --- | --- |",
       `| first | ${kind === "old" ? "before" : "after"} | ${kind === "old" ? 1 : 11} |`, ...(kind === "old" ? [] : ["| added | row | 5 |"]), "| last | same | 2 |", "", ...(kind === "old" ? [] : ["Added."]), "The end.", ""].join(kind === "old" ? "\n" : "\r\n");
     const pair = { original: path.join(workspace, "bring-before.md"), modified: path.join(workspace, "bring.md") }, now = version("new"), lines = text => text.replace(/\r\n/g, "\n").split("\n");
@@ -869,6 +870,7 @@ try {
     await stockChanges();
     await toggle();
     const page = await rendered();
+    assert.equal(await page.run(`return !!doc.querySelector(".mlrt-diff-inline");`), inline);
     await page.run("doc.activeElement.blur(); return true;");
     const settled = count => until(async () => await page.run("return now.state.doc.toString();") === lines(now).join("\n") && await page.run(`return doc.querySelector(".mlrt-diff-actions").ariaBusy;`) === "false" && (await arrows(page)).length === count, `${count} arrows`).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await arrows(page))}`); });
     const undo = async what => {
@@ -939,6 +941,104 @@ try {
     await page.run(`${cell("now", "11")}.focus(); win.getSelection().selectAllChildren(doc.activeElement); return true;`);
     await chosen("text in a cell");
     await press(0, "text in a cell", set(8, "| first | after | 1 |"));
+  });
+
+  await section("inline work: removed lines can be copied, menus lie above them, and typing keeps the view", async () => {
+    await closeAll();
+    await setDiff("renderSideBySide", false);
+    const pair = { original: path.join(workspace, "inline-before.md"), modified: path.join(workspace, "inline.md") };
+    const rows = ["| Key | Text |", "| --- | --- |", "| one | first |", "| two | second |"];
+    await writeFile(pair.original, ["# Title", "", "Same line.", "Removed **bold** line.", "Removed as well.", ...rows, "", "End.", ""].join("\n"));
+    await writeFile(pair.modified, ["# Title", "", "Same line.", ...rows.map(row => row.replace("second", "other")), "", "End.", ""].join("\n"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "inline", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    const place = selector => page.run(`const box = (${selector}).getBoundingClientRect(); return { x: box.left + 12, y: box.top + box.height / 2, left: box.left, right: box.right, top: box.top, bottom: box.bottom };`);
+    const line = start => place(`[...old.contentDOM.querySelectorAll(".cm-line")].find(line => line.textContent.startsWith(${JSON.stringify(start)}))`);
+    // A drag from the first removed line over the second one and past it.
+    const from = await line("Removed bold"), to = await line("Removed as");
+    const frame = await evaluate(workbench, `(() => { const box = [...document.querySelectorAll("iframe.webview")].find(frame => frame.offsetWidth > 0 && getComputedStyle(frame).visibility !== "hidden").getBoundingClientRect(); return { x: box.left, y: box.top }; })()`);
+    const send = (type, x, y, buttons) => workbench.send("Input.dispatchMouseEvent", { type, x: frame.x + x, y: frame.y + y, button: type === "mouseMoved" ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
+    await send("mouseMoved", from.left + 1, from.y, 0); await send("mousePressed", from.left + 1, from.y, 1);
+    for (let step = 1; step <= 8; step++) await send("mouseMoved", from.left + 1 + step * 20, from.y + (to.y + 60 - from.y) * step / 8, 1);
+    await send("mouseReleased", from.left + 161, to.y + 60, 0);
+    await sleep(200);
+    const selected = await page.run(`const { main } = old.state.selection; return { text: old.state.sliceDoc(main.from, main.to), focus: old.dom.contains(doc.activeElement) };`);
+    assert.deepEqual(selected, { text: "Removed **bold** line.\nRemoved as well.", focus: true }, "the drag ends with the lines that show");
+    await screenshot("rendered-inline-selection");
+    await api(`await vscode.env.clipboard.writeText("");`);
+    await api(`await vscode.commands.executeCommand("editor.action.clipboardCopyAction");`);
+    await until(async () => (await api("return vscode.env.clipboard.readText();")).replace(/\r\n/g, "\n").trimEnd() === "Removed bold line.\nRemoved as well.", "the removed lines in the clipboard, readable as in any live editor", 3000)
+      .catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await api("return vscode.env.clipboard.readText();"))}`); });
+    // Keys on a removed line change nothing and leave the caret where it can be seen.
+    for (const key of ["ArrowDown", "ArrowDown", "ArrowDown"]) for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: 40 });
+    const caret = await page.run("return old.state.selection.main.head;");
+    assert.ok(caret >= selected.text.length && caret <= "# Title\n\nSame line.\n".length + selected.text.length, `the caret stays in the removed lines: ${caret}`);
+
+    // The menu of the table's first column opens over the lines above the table.
+    const cell = await place(`now.dom.querySelector("tbody .mlrt-table-cell")`);
+    await mouse(cell);
+    await sleep(200);
+    assert.equal(await page.run(`return now.dom.contains(doc.activeElement) && doc.activeElement.classList.contains("mlrt-table-cell");`), true, "a press reaches the cell");
+    for (const key of ["ArrowDown", "ArrowDown"]) for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: 40 });
+    assert.equal(await page.run("return doc.activeElement.textContent;"), "two", "keys pass over the old row");
+    await workbench.send("Input.insertText", { text: "!" });
+    await until(async () => (await documentText(pair.modified)).includes("two!"), "typed text in the document");
+    await sleep(300);
+    const typed = await page.run(`return { inline: !!doc.querySelector(".mlrt-diff-inline"), old: [...now.dom.querySelectorAll(".mlrt-table-old-row")].map(row => [...row.cells].map(cell => cell.textContent).join("|")), focus: doc.activeElement.textContent };`);
+    assert.deepEqual(typed, { inline: true, old: ["|two|second"], focus: "two!" });
+    await page.run("doc.activeElement.blur(); return true;");
+    await screenshot("rendered-inline-work");
+    await api(`await vscode.commands.executeCommand("undo");`);
+  });
+
+  await section("narrow: a comparison without much room is inline until it gets some", async () => {
+    await closeAll();
+    await setDiff("renderSideBySide", undefined);
+    await openStock(false);
+    await stockChanges();
+    await toggle();
+    const page = await rendered(), state = () => page.run(`const root = doc.querySelector(".mlrt-diff"); return { inline: root.classList.contains("mlrt-diff-inline"), width: root.clientWidth };`);
+    const becomes = (inline, what) => until(async () => (await state()).inline === inline, what, 4000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await state())}`); });
+    assert.equal((await state()).inline, false);
+    await page.run(`now.scrollDOM.scrollTop = 900; return true;`);
+    await sleep(300);
+    const reading = () => page.run(`return now.state.doc.lineAt(now.lineBlockAtHeight(now.scrollDOM.scrollTop + 5).from).number;`);
+    const line = await reading();
+    await api(`await vscode.window.showTextDocument(${uri(files.original)}, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });`);
+    await becomes(true, "inline in half the window");
+    await sleep(400);
+    await screenshot("rendered-narrow");
+    assert.ok(Math.abs(await reading() - line) <= 2, `what was read stays: line ${line}, now ${await reading()}`);
+    // Dragged wider it stays, as in the stock diff, until something decides anew.
+    const sash = await evaluate(workbench, `(() => { const all = [...document.querySelectorAll(".part.editor .monaco-sash.vertical")].map(sash => sash.getBoundingClientRect()).filter(box => box.height > 300 && box.left > 300); const box = all.sort((a, b) => b.left - a.left)[0]; return { x: box.left + box.width / 2, y: box.top + 200 }; })()`);
+    const drag = async (from, to) => {
+      const at = x => ({ x, y: sash.y, button: "left", buttons: 1, clickCount: 1 });
+      await workbench.send("Input.dispatchMouseEvent", { ...at(from), type: "mouseMoved", button: "none", buttons: 0 });
+      await workbench.send("Input.dispatchMouseEvent", { ...at(from), type: "mousePressed" });
+      for (let step = 1; step <= 20; step++) { await workbench.send("Input.dispatchMouseEvent", { ...at(from + (to - from) * step / 20), type: "mouseMoved" }); await sleep(20); }
+      await workbench.send("Input.dispatchMouseEvent", { ...at(to), type: "mouseReleased", buttons: 0 });
+      await sleep(400);
+    };
+    await drag(sash.x, sash.x + 350);
+    const wide = await state();
+    assert.ok(wide.width > 900, `${wide.width} px`);
+    assert.equal(wide.inline, true, "dragged wider it stays inline");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.diffViewAutomatic");`);
+    await becomes(false, "side by side with Automatic");
+    for (const [command, inline] of [["toggleInlineView", true], ["toggleInlineView", false], ["diffViewInline", true], ["diffViewSideBySide", false]]) {
+      await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.${command}");`);
+      await becomes(inline, command);
+    }
+    await drag(sash.x + 350, sash.x);
+    const narrow = await state();
+    assert.ok(narrow.width < 900); assert.equal(narrow.inline, false, "side by side however narrow");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.diffViewAutomatic");`);
+    await becomes(true, "inline again");
+    assert.deepEqual(await api(`const settings = vscode.workspace.getConfiguration("diffEditor"); return ["renderSideBySide", "useInlineViewWhenSpaceIsLimited"].map(name => settings.inspect(name).globalValue ?? null);`), [null, null], "defaults are not written down");
+    await api(`await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");`);
+    await becomes(false, "side by side with room again");
   });
 
   await section("settings: a changed setting keeps the colors of the original's code", async () => {
