@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { loadState, readTail } from './lib.mjs';
+import { loadState, readTail, workingRoot } from './lib.mjs';
 import { readOnlyVerdict } from './read-only-bash.mjs';
 import {
   LIMITS,
@@ -284,6 +284,51 @@ describe('hook runs', () => {
     await run('session-start', { session_id: 'cccc3333-session', cwd: root, source: 'startup' }, { write: (t) => (printed += t) });
     assert.match(printed, /Latest open session journal: docs\/sessions\/2026-11-13-sample\.md/);
     assert.match(printed, /- Next step: tests/);
+  });
+});
+
+describe('worktrees', () => {
+  // The two files git writes for a linked worktree, without needing git.
+  function withWorktree(name) {
+    const root = project(name);
+    const worktree = join(root, '.claude', 'worktrees', 'task');
+    mkdirSync(join(root, '.git', 'worktrees', 'task'), { recursive: true });
+    mkdirSync(join(worktree, 'docs', 'sessions'), { recursive: true });
+    writeFileSync(join(worktree, '.git'), `gitdir: ${join(root, '.git', 'worktrees', 'task')}\n`);
+    return { root, worktree };
+  }
+  const inProject = async (root, action) => {
+    process.env.CLAUDE_PROJECT_DIR = root;
+    try {
+      return await action();
+    } finally {
+      delete process.env.CLAUDE_PROJECT_DIR;
+    }
+  };
+
+  it('works on the worktree the session is in, and on the project otherwise', async () => {
+    const { root, worktree } = withWorktree('worktree-root');
+    const other = project('worktree-other');
+    mkdirSync(join(other, '.git'), { recursive: true });
+    await inProject(root, () => {
+      assert.equal(workingRoot({ cwd: join(worktree, 'docs') }), worktree);
+      assert.equal(workingRoot({ cwd: join(root, 'docs') }), root);
+      assert.equal(workingRoot({ cwd: other }), root, 'another repository is not this project');
+      assert.equal(workingRoot({}), root);
+    });
+    await inProject(worktree, () => assert.equal(workingRoot({ cwd: worktree }), worktree));
+  });
+
+  it('shows the journal of the worktree and keeps one state per session', async () => {
+    const { root, worktree } = withWorktree('worktree-journal');
+    writeFileSync(join(worktree, 'docs', 'sessions', '2026-11-13-sample.md'), JOURNAL);
+    let printed = '';
+    await inProject(root, async () => {
+      await run('session-start', { session_id: 's-2', cwd: worktree, source: 'startup' }, { write: (t) => (printed += t) });
+      await run('prompt', { session_id: 's-2', cwd: worktree }, { write: () => {} });
+    });
+    assert.match(printed, /Latest open session journal: docs\/sessions\/2026-11-13-sample\.md/);
+    assert.ok(loadState(root, 's-2').turnStartMs > 0);
   });
 });
 

@@ -67,7 +67,8 @@ function walkMarkdown(dir, out = []) {
       continue;
     }
     if (stats.isDirectory()) {
-      if (name !== 'node_modules') walkMarkdown(path, out);
+      // A directory with its own .git is another checkout, such as an agent's worktree.
+      if (name !== 'node_modules' && !existsSync(join(path, '.git'))) walkMarkdown(path, out);
     } else if (name.toLowerCase().endsWith('.md')) {
       out.push(path);
     }

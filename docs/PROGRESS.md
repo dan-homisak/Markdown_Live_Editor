@@ -958,13 +958,12 @@ to the commit of the release. What it does not cover is in [TESTING](TESTING.md#
   reported.
 - `Build_and_Install`: installed 0.1.251 and verified the installed payload. The package holds the
   same files; the workflow is not among them.
-
 - The first run on GitHub, for commit edf47e3: Linux, macOS and Windows green, 21 to 45 s each.
 
 ## Milestone 13: agents manage git and work in parallel (2026-12-29)
 
 Decisions A35 and A36. The procedure is "Branches and parallel work" in
-[ENGINEERING](ENGINEERING.md#branches-and-parallel-work). Five things made any two branches or
+[ENGINEERING](ENGINEERING.md#branches-and-parallel-work). Six things made any two branches or
 worktrees collide:
 
 - The build number was stored in `package.json` and `package-lock.json` on every build. It is
@@ -975,14 +974,17 @@ worktrees collide:
 - Host checks from two worktrees took the foreground from each other. They wait for a lock now.
 - A worktree did not have the list of private names, so its privacy check knew less. The list of
   the main checkout is read as well.
+- The documentation check of the main checkout read the worktrees inside it as its own documents,
+  and the hooks checked the main checkout while the agent worked in a worktree. The check leaves
+  other checkouts alone now, and the hooks follow the session into its worktree.
 
 `scripts/record-markdown-bundle-impact.mjs` compares with its own previous record, because the
 bundle is no longer in git to compare with.
 
 ### Verification
 
-- `npm run test:agent`: 47 of 47, with new cases for the lock (`scripts/shared-lock.test.mjs`) and
-  for the private names in a worktree.
+- `npm run test:agent`: 50 of 50, with new cases for the lock (`scripts/shared-lock.test.mjs`),
+  the private names in a worktree, the nested worktree and the hooks in one.
 - `./Build_and_Install` on a branch refused and installed nothing. A package built with a counted
   version holds that version and the same files as before, and left no tracked change.
 - A fresh worktree: `npm ci` and `npm run compile` give a bundle of the same size.
