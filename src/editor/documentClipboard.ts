@@ -1098,7 +1098,7 @@ export function syncDocumentRangeSelection(
   ) {
     return;
   }
-  view.dom.ownerDocument
+  view.dom
     .querySelectorAll<HTMLElement>(".mlrt-table-widget")
     .forEach((wrapper) => {
       const from = Number(wrapper.dataset.srcFrom ?? "-1");
