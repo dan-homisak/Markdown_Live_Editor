@@ -103,6 +103,8 @@ export class ComparisonController {
   /** Unchanged stretches of the diff on screen, or null when they are not to be hidden. */
   private regions: readonly Region[] | null = null;
   private headingsComplete = true;
+  /** What to do with all regions once the next diff is there. */
+  private regionsNext: "collapseAllRegions" | "showAllRegions" | null = null;
   private revealQueued = false;
   /** What the marks beside the scrollbar were painted from. */
   private painted: readonly unknown[] = [];
@@ -270,7 +272,9 @@ export class ComparisonController {
       return;
     }
     if (command === "collapseAllRegions" || command === "showAllRegions") {
-      this.changeRegions(regions => command === "showAllRegions" ? regions.map(showAll) : findRegions(this.views, this.latest!.diff.blocks, this.latest!.options.regions, null));
+      // Right after an edit it waits for the diff of the new text.
+      if (!this.segments) this.regionsNext = command;
+      else this.changeRegions(regions => command === "showAllRegions" ? regions.map(showAll) : findRegions(this.views, this.latest!.diff.blocks, this.latest!.options.regions, null));
       return;
     }
     // Text that is being composed keeps its caret.
@@ -349,7 +353,9 @@ export class ComparisonController {
     this.showsArrows = waiting.options.arrows;
     this.chosen = null;
     this.current = { modified: text, reverts: new Reverts(old, text, waiting.diff, () => getParsedTables(modified.view.state.doc)) };
-    const regions = findRegions(this.views, diff.blocks, waiting.options.regions, this.regions && modified.view.state.field(modified.field).hidden);
+    const found = findRegions(this.views, diff.blocks, waiting.options.regions, this.regions && this.regionsNext !== "collapseAllRegions" ? modified.view.state.field(modified.field).hidden : null);
+    const regions = this.regionsNext === "showAllRegions" ? found.map(showAll) : found;
+    this.regionsNext = null;
     const collapses = !this.regions, place = untouched ? null : this.placeInView();
     this.regions = waiting.options.regions.enabled ? regions : null;
     // Whoever reads the first line below hidden ones gets the bar as well.

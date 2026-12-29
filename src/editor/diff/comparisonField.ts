@@ -1,5 +1,6 @@
 import { ChangeDesc, EditorSelection, EditorState, Extension, Prec, Range, RangeSet, SelectionRange, StateEffect, StateField, Text } from "@codemirror/state";
 import { Command, Decoration, DecorationSet, EditorView, GutterMarker, gutterLineClass, WidgetType, keymap } from "@codemirror/view";
+import { hiddenLines, joinLinesByText, keysPassHiddenLines } from "../hiddenLines";
 import { DocumentDiff, TextRange } from "../../shared/diffModel";
 import type { TableDiff } from "../../shared/tableDiff";
 import { getParsedTables } from "../../shared/tableModel";
@@ -359,6 +360,7 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
       gutterLineClass.from(self, value => value.gutter),
       revealedSource.from(self, value => value.revealed),
       changedSource.from(self, value => value.blocks),
+      hiddenLines.from(self, value => value.hidden),
     ],
   });
   const keepInView = EditorState.transactionFilter.of(transaction => {
@@ -384,7 +386,7 @@ export function createComparisonField(side: ComparisonSide): { field: StateField
     { key: "ArrowUp", run: vertical(false, false), shift: vertical(false, true) },
     { key: "ArrowDown", run: vertical(true, false), shift: vertical(true, true) },
   ]));
-  return { field, extension: [field, keepInView, keys, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
+  return { field, extension: [field, keepInView, keysPassHiddenLines(), joinLinesByText(), keys, EditorView.editorAttributes.of({ class: `mlrt-diff-side mlrt-diff-${side}` })] };
 }
 
 /** In the inline view most of the original does not show. What is selected in it stays within lines that do. */

@@ -1077,6 +1077,17 @@ try {
     assert.deepEqual(shades, [shade]);
   });
 
+  /** Reads and finds the bars of the modified side, and makes sure that those of the original stand level with them. */
+  const regionBars = (page, inline) => {
+    const read = async () => { const { original, modified } = await renderedRegions(page);
+      return { texts: modified.bars.map(({ text, inTable }) => `${parseInt(text, 10)}${inTable ? " rows" : ""}`), uneven: inline ? [] : original.bars.filter((bar, index) => bar.top !== modified.bars[index]?.top || bar.text !== modified.bars[index]?.text) }; };
+    const texts = async () => (await read()).texts;
+    /** Waits for these bars, level on both sides. */
+    const become = async (expected, what) => { let seen;
+      await until(async () => { seen = await read(); return JSON.stringify(seen.texts) === JSON.stringify(expected) && seen.uneven.length === 0; }, what, 3000).catch(error => { throw new Error(`${error.message}: ${JSON.stringify(seen)}, expected ${JSON.stringify(expected)}`); }); };
+    const spot = (index, what) => page.run(`const bar = [...now.dom.querySelectorAll(".mlrt-diff-bar")].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[${index}], box = bar.querySelector(".mlrt-diff-bar-${what}").getBoundingClientRect(); return { x: box.left + Math.min(200, box.width / 2), y: box.top + ${what === "above" ? 5 : what === "below" ? 8 : "box.height / 2"} };`);
+    return { become, texts, spot };
+  };
   for (const inline of [false, true]) await section(`regions at work${inline ? " inline" : ""}: bars open by click, drag, caret and find, also inside a table`, async () => {
     await closeAll();
     await setDiff("renderSideBySide", inline ? false : undefined);
@@ -1092,16 +1103,12 @@ try {
     await screenshot(`stock-regions-table${inline ? "-inline" : ""}`);
     await toggle();
     const page = await rendered(), sides = inline ? ["modified"] : ["original", "modified"];
-    /** The lines each bar stands for, and whether every visible line stands level with its partner. */
-    const bars = async () => { const { original, modified } = await renderedRegions(page); if (!inline) assert.deepEqual(original.bars, original.bars.map((bar, index) => ({ ...bar, top: modified.bars[index]?.top })), "bars stand level"); return modified.bars; };
-    const texts = async () => (await bars()).map(({ text, inTable }) => `${parseInt(text, 10)}${inTable ? " rows" : ""}`);
-    const become = async (expected, what) => until(async () => JSON.stringify(await texts()) === JSON.stringify(expected), what, 3000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await texts())}, expected ${JSON.stringify(expected)}`); });
+    const { become, texts, spot } = regionBars(page, inline);
     const visible = side => page.run(`const view = ${side === "original" ? "old" : "now"}; return [...view.dom.querySelectorAll(".mlrt-table-widget tbody tr:not(.mlrt-table-gap)")].filter(row => row.getBoundingClientRect().height > 0 && !row.classList.contains("mlrt-table-hidden-row")).map(row => row.cells[1].textContent);`);
     const all = ["41", "14", "26 rows", "7 rows", "32"];
     await become(all, "the bars at first");
     for (const side of sides) assert.deepEqual(await visible(side), ["27", "28", "29", "30", "31", "32", "33"], `rows on show, ${side}`);
     await screenshot(`rendered-regions-table${inline ? "-inline" : ""}`);
-    const spot = (index, what) => page.run(`const bar = [...now.dom.querySelectorAll(".mlrt-diff-bar")].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[${index}], box = bar.querySelector(".mlrt-diff-bar-${what}").getBoundingClientRect(); return { x: box.left + Math.min(200, box.width / 2), y: box.top + ${what === "above" ? 5 : what === "below" ? 8 : "box.height / 2"} };`);
     const topOf = line => page.run(`const element = [...now.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement, .mlrt-table-source-line")].find(element => element.textContent === "${line}" && element.getBoundingClientRect().height > 1 && element.style.visibility !== "hidden"); return element ? element.getBoundingClientRect().top : null;`);
 
     // A click on the upper edge shows 20 more lines above the bar, and what stands above it stays.
@@ -1139,23 +1146,30 @@ try {
     await become(["41", "22 rows", "32"], "a double click");
     await screenshot(`rendered-regions-open${inline ? "-inline" : ""}`);
 
-    // The keys lead from the last row on show into the hidden ones, which show one by one.
+    // The keys lead from the last row on show over the hidden ones, as in the text of the stock diff.
     await page.run(`[...now.dom.querySelectorAll("tbody tr")].find(row => row.cells[1]?.textContent === "2").cells[2].focus(); return true;`);
     for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
-    await become(["41", "21 rows", "32"], "a row the caret went to");
-    assert.equal(await page.run("return doc.activeElement.textContent;"), "needle 3");
+    const press = async (key, windowsVirtualKeyCode) => { for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }); };
+    const cellText = () => page.run("return doc.activeElement.textContent;");
+    assert.equal(await cellText(), "needle 25");
+    await press("ArrowUp", 38);
+    assert.equal(await cellText(), "needle 2");
+    await press("Tab", 9);
+    assert.equal(await cellText(), "25", "Tab goes to the next cell on show");
+    await press("ArrowRight", 39);
+    if (await cellText() === "25") await press("ArrowRight", 39);
+    assert.equal(await cellText(), "needle 25");
     // Typing leaves everything as it is, and the bar in the text above does not swallow it.
     await workbench.send("Input.insertText", { text: "x" });
-    await until(async () => (await documentText(pair.modified)).includes("needle 3x") || /\| 3 \| \w*x/.test(await documentText(pair.modified)), "typed text");
-    await sleep(500);
-    await become(["41", "18 rows", "32"], "the three rows below the one that is a change now");
+    await until(async () => /\| 25 \| [\w ]*x/.test(await documentText(pair.modified)), "typed text");
+    await become(["41", "19 rows", "32"], "the three rows above the one that is a change now");
     await page.run("doc.activeElement.blur(); return true;");
     await api(`await vscode.commands.executeCommand("undo");`);
     await sleep(400);
-    assert.deepEqual(await texts(), ["41", "18 rows", "32"], "what shows stays on show when the change is gone");
+    assert.deepEqual(await texts(), ["41", "19 rows", "32"], "what shows stays on show when the change is gone");
     // A caret in hidden text shows the lines up to it.
     await page.run(`now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(5).from }, scrollIntoView: true }); return true;`);
-    await become(["36", "18 rows", "32"], "lines up to the caret");
+    await become(["36", "19 rows", "32"], "lines up to the caret");
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.showAllRegions");`);
     await become([], "Show All");
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.toggleCollapseUnchangedRegions");`);
@@ -1164,6 +1178,17 @@ try {
     await become(all, "everything hidden when switched on again");
     const head = await page.run(`const { main } = now.state.selection, hidden = [...now.dom.querySelectorAll(".mlrt-diff-bar")].length; return now.state.doc.lineAt(main.head).number;`);
     assert.equal(head, 42, "the caret left the hidden lines");
+    // From the text over a bar to the header of the table and back. From its last row on show there is nowhere to go.
+    await page.run(`now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(48).from } }); return true;`);
+    const at = () => page.run("return doc.activeElement.closest('.mlrt-table-cell')?.textContent ?? now.state.doc.lineAt(now.state.selection.main.head).number;");
+    for (const [key, code, place] of [["ArrowDown", 40, "Row"], ["ArrowDown", 40, "27"], ["ArrowUp", 38, "Row"], ["ArrowUp", 38, 48]]) {
+      await press(key, code); await sleep(80);
+      assert.equal(await at(), place, `${key} to ${place}`);
+    }
+    await page.run(`[...now.dom.querySelectorAll("tbody tr")].find(row => row.cells[1]?.textContent === "33").cells[2].focus(); return true;`);
+    await press("ArrowDown", 40); await sleep(80);
+    assert.equal(await at(), "needle 33", "no place below");
+    await become(all, "nothing opened by keys");
     // Find goes to a hidden row, and to hidden text.
     await page.run("now.focus(); return true;");
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.find");`);
@@ -1177,6 +1202,123 @@ try {
     await screenshot(`rendered-regions-find${inline ? "-inline" : ""}`);
     await workbench.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   });
+
+  for (const inline of [false, true]) await section(`regions whole${inline ? " inline" : ""}: a table left out as a whole comes back for the caret, and headings open what is below them`, async () => {
+    await closeAll();
+    await setDiff("renderSideBySide", inline ? false : undefined);
+    await setDiff("hideUnchangedRegions.enabled", true);
+    const pair = { original: path.join(workspace, "whole-before.md"), modified: path.join(workspace, "whole.md") };
+    // Lines 3 and 63 differ. Hidden are lines 7 to 59, with the table in lines 20 to 31 and headings in lines 18 and 40.
+    const text = change => ["# Title", "", `First is ${change}.`, ...Array.from({ length: 14 }, (_, index) => `Line ${index + 4}.`), "## Section A", "", "| Row | Text |", "| --- | --- |",
+      ...Array.from({ length: 10 }, (_, index) => `| ${index + 1} | cell ${index + 1} |`), ...Array.from({ length: 8 }, (_, index) => index ? `Line ${index + 32}.` : ""), "## Section B",
+      ...Array.from({ length: 22 }, (_, index) => `Line ${index + 41}.`), `Last is ${change}.`, "End.", ""].join("\n");
+    await writeFile(pair.original, text("old")); await writeFile(pair.modified, text("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "whole", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered(), { become, spot } = regionBars(page, inline);
+    const press = async (key, windowsVirtualKeyCode) => { for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }); };
+    const tables = () => page.run(`return [old, now].map(view => view.dom.querySelectorAll(".mlrt-table-widget").length);`);
+    const collapse = async () => { await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.collapseAllRegions");`); await become(["53"], "one bar again"); };
+    const caret = view => page.run(`return ${view}.state.doc.lineAt(${view}.state.selection.main.head).number;`);
+    await become(["53"], "one bar for text and table");
+    assert.deepEqual(await tables(), [0, 0], "a table in hidden lines is not drawn");
+    assert.deepEqual(await page.run(`return [...now.dom.querySelectorAll(".mlrt-diff-bar-heading")].map(heading => heading.textContent.trim());`), ["## Section B"]);
+    // The heading shows its line and all below it.
+    await mouse(await page.run(`const box = now.dom.querySelector(".mlrt-diff-bar-heading").getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 };`));
+    await become(["33"], "the lines from the heading on");
+    await collapse();
+    // Keys pass over the bar in both directions, as in the stock diff.
+    await page.run(`now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(6).from } }); return true;`);
+    for (const [key, code, line] of [["ArrowDown", 40, 60], ["ArrowUp", 38, 6], ["ArrowDown", 40, 60], ["ArrowLeft", 37, 6], ["ArrowRight", 39, 60]]) {
+      await press(key, code); await sleep(80);
+      assert.equal(await caret("now"), line, `${key} to line ${line}`);
+    }
+    await become(["53"], "nothing opened by keys");
+    // A jump into them has the lines up to it show, and collapsing them moves the caret out.
+    await page.run(`now.dispatch({ selection: { anchor: now.state.doc.line(8).from } }); return true;`);
+    await become(["51"], "lines up to a caret that was put there");
+    await collapse();
+    assert.ok([6, 60].includes(await caret("now")), "collapsing moves the caret to a line on show");
+    if (!inline) {
+      await page.run(`old.focus(); old.dispatch({ selection: { anchor: old.state.doc.line(9).from } }); return true;`);
+      await become(["50"], "lines for a caret of the original");
+      await collapse();
+    }
+    // A match in the table draws it. Its rows from the nearer end show.
+    await page.run("now.focus(); return true;");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.find");`);
+    await until(() => page.run(`return doc.activeElement.matches(".mlrt-find-field");`), "find");
+    await workbench.send("Input.insertText", { text: "cell 4" });
+    await until(() => page.run(`const cell = [...now.dom.querySelectorAll(".mlrt-table-cell")].find(cell => cell.textContent === "cell 4"); return !!cell && cell.getBoundingClientRect().height > 10;`), "the cell with the match");
+    await sleep(400);
+    await screenshot(`rendered-regions-whole${inline ? "-inline" : ""}`);
+    if (!inline) assert.deepEqual(await tables(), [1, 1]);
+    await workbench.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await page.run("doc.activeElement.blur(); return true;");
+    await collapse();
+    assert.deepEqual(await tables(), [0, 0], "and is left out again");
+    // Backspace at the first line below the bar joins it with a line that then shows, and nothing hidden is lost.
+    await page.run(`now.focus(); now.dispatch({ selection: { anchor: now.state.doc.line(60).from } }); return true;`);
+    await press("Backspace", 8);
+    await until(async () => (await documentText(pair.modified)).includes("Line 59.Line 60."), "the joined lines", 2000)
+      .catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await page.run("return { focus: doc.activeElement.className, head: now.state.doc.lineAt(now.state.selection.main.head).number, text: now.state.doc.toString().slice(-90) };"))} ${(await documentText(pair.modified)).slice(-90)}`); });
+    assert.equal(await documentText(pair.modified), text("new").replace("Line 59.\nLine 60.", "Line 59.Line 60."));
+    await sleep(500);
+    await page.run(`const box = [...now.contentDOM.querySelectorAll(".cm-line")].some(line => line.textContent === "Line 59.Line 60."); if (!box) throw new Error("the joined line shows"); return true;`);
+    await api(`await vscode.commands.executeCommand("undo");`);
+    await until(async () => await documentText(pair.modified) === text("new"), "one Undo");
+  });
+  for (const inline of [false, true]) await section(`joining${inline ? " inline" : ""}: lines join over a gap and over a bar without losing what is in between`, async () => {
+    await closeAll();
+    await setDiff("renderSideBySide", inline ? false : undefined);
+    await setDiff("hideUnchangedRegions.enabled", true);
+    const pair = { original: path.join(workspace, "join-before.md"), modified: path.join(workspace, "join.md") };
+    const lines = Array.from({ length: 40 }, (_, index) => `Line ${index + 1}.`), before = [...lines.slice(0, 4), "Gone one.", "Gone two.", ...lines.slice(4), ""].join("\n");
+    const now = [...lines, ""].join("\n");
+    await writeFile(pair.original, before); await writeFile(pair.modified, now);
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, "join", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered(), { become } = regionBars(page, inline);
+    const type = async (key, windowsVirtualKeyCode, modifiers = 0) => { for (const kind of ["rawKeyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type: kind, key, code: key, windowsVirtualKeyCode, modifiers, ...(kind === "rawKeyDown" ? { commands: [{ Backspace: modifiers & 1 ? "deleteWordBackward" : "deleteBackward", Delete: "deleteForward" }[key]] } : {}) }); };
+    const joined = async (line, atEnd, key, code, modifiers, first, what) => {
+      await page.run(`now.focus(); const line = now.state.doc.line(${line}); now.dispatch({ selection: { anchor: line.${atEnd ? "to" : "from"} } }); return true;`);
+      await sleep(80);
+      await type(key, code, modifiers);
+      const expected = now.replace(`Line ${first}.\n`, `Line ${first}.`);
+      await until(async () => await documentText(pair.modified) === expected, what, 2000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await documentText(pair.modified))}`); });
+      await api(`await vscode.commands.executeCommand("undo");`);
+      await until(async () => await documentText(pair.modified) === now, `one Undo after ${what}`);
+      await until(() => page.run(`return now.state.doc.toString() === ${JSON.stringify(now)};`), "the undone text in the page");
+      await sleep(300);
+    };
+    // The gap or the removed lines are between lines 4 and 5.
+    await joined(5, false, "Backspace", 8, 0, 4, "Backspace below a gap");
+    await joined(4, true, "Delete", 46, 0, 4, "Delete above a gap");
+    // An edit further down has lines on both sides of a bar.
+    await page.run(`const line = now.state.doc.line(30); now.dispatch({ changes: { from: line.from, to: line.to, insert: "Other." } }); return true;`);
+    await until(async () => (await documentText(pair.modified)).includes("Other."), "a second change");
+    await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.collapseAllRegions");`);
+    await sleep(500);
+    const text = await documentText(pair.modified), hidden = await page.run(`return [...now.dom.querySelectorAll(".mlrt-diff-bar")].map(bar => parseInt(bar.textContent, 10));`);
+    assert.deepEqual(hidden, [19, 8], "lines 8 to 26 and 34 to 41 are left out");
+    for (const [line, atEnd, key, code, modifiers, first, what] of [[27, false, "Backspace", 8, 0, 26, "Backspace below a bar"], [27, false, "Backspace", 8, 1, 26, "Backspace for a word below a bar"], [7, true, "Delete", 46, 0, 7, "Delete above a bar"]]) {
+      await page.run(`now.focus(); const line = now.state.doc.line(${line}); now.dispatch({ selection: { anchor: line.${atEnd ? "to" : "from"} } }); return true;`);
+      await sleep(80);
+      await type(key, code, modifiers);
+      const expected = text.replace(`Line ${first}.\n`, `Line ${first}.`);
+      await until(async () => await documentText(pair.modified) === expected, what, 2000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await documentText(pair.modified))}`); });
+      await api(`await vscode.commands.executeCommand("undo");`);
+      await until(async () => await documentText(pair.modified) === text, `one Undo after ${what}`);
+      await until(() => page.run(`return now.state.doc.toString() === ${JSON.stringify(text)};`), "the undone text in the page");
+      await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.collapseAllRegions");`);
+      await become(["19", "8"], "both bars again");
+    }
+  });
+
+  await setDiff("hideUnchangedRegions.enabled", undefined);
+  await setDiff("renderSideBySide", undefined);
 
   await section("narrow: a comparison without much room is inline until it gets some", async () => {
     await closeAll();

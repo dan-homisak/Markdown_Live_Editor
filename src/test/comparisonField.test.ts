@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ChangeSpec, EditorState, Text } from "@codemirror/state";
 import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "../editor/diff/comparisonField";
+import { joinLines } from "../editor/hiddenLines";
 import { revealedSource } from "../editor/markdown/sourceReveal";
 import { DocumentDiff, documentDiff, TextReplacement } from "../shared/diffModel";
 
@@ -175,4 +176,39 @@ test("text is never left out in the middle of a line", () => {
       assert.equal(text.lineAt(range.to).to, range.to, `${from}-${to} ${JSON.stringify(insert)}`);
     }
   }
+});
+
+test("keys pass over lines that are left out, and other ways lead into them", () => {
+  const opened = hiding([1, 2], [4, 6], [7, 7], [10, 10]), { doc } = opened.state;
+  const place = (line: number, column = 0): number => doc.line(line).from + column;
+  const go = (from: number, to: number, userEvent: string | undefined = "select", anchor = to): string => {
+    const state = opened.state.update({ selection: { anchor: from } }).state.update({ selection: { anchor, head: to }, userEvent }).state, { main } = state.selection;
+    const at = (position: number): string => { const line = doc.lineAt(position); return `${line.number}:${position - line.from}`; };
+    return main.empty ? at(main.head) : `${at(main.anchor)}-${at(main.head)}`;
+  };
+  assert.equal(go(place(3, 6), place(4)), "8:0", "over two bars");
+  assert.equal(go(place(8), place(7, 6)), "3:6", "and back");
+  assert.equal(go(place(3, 2), place(5, 2), "select", place(3, 2)), "3:2-8:0", "with a selection");
+  assert.equal(go(place(9), doc.length), "9:6", "to the last line on show");
+  assert.equal(go(place(3), 0), "3:0", "to the first one");
+  assert.equal(go(place(3), doc.length, "select", 0), "1:0-10:7", "everything");
+  assert.equal(go(place(3), place(9)), "9:0", "to a line that shows");
+  for (const userEvent of ["select.search", "select.pointer", undefined]) if (userEvent) assert.equal(go(place(3), place(5), userEvent), "5:0", userEvent);
+  assert.equal(opened.state.update({ selection: { anchor: place(5) } }).state.selection.main.head, place(5), "a jump by a command");
+});
+
+test("lines join by the text, and an edit never takes lines that are left out along", () => {
+  const opened = hiding([4, 6]), { doc } = opened.state;
+  const at = (anchor: number, head = anchor): EditorState => opened.state.update({ selection: { anchor, head } }).state;
+  const joined = (state: EditorState, forward: boolean): string | null => { const join = joinLines(state, forward); return join && state.update(join).state.doc.toString(); };
+  assert.equal(joined(at(doc.line(7).from), false), tenLines.replace("6\n", "6"), "below the bar");
+  assert.equal(joined(at(doc.line(3).to), true), tenLines.replace("3\n", "3"), "above it");
+  for (const [state, forward] of [[at(doc.line(7).from + 1), false], [at(doc.line(3).from), true], [at(0), false], [at(doc.length), true], [at(doc.line(7).from, doc.line(8).to), false]] as const)
+    assert.equal(joined(state, forward), null, "no end of a line, or no line beyond it");
+
+  const change = (state: EditorState, from: number, to: number, userEvent: string): string => state.update({ changes: { from, to }, userEvent }).state.doc.toString();
+  const across = [doc.line(3).to, doc.line(7).from] as const;
+  for (const event of ["input.type", "delete.backward"]) assert.equal(change(at(doc.line(7).from), ...across, event), tenLines, `${event} over hidden lines`);
+  assert.equal(change(at(...across), ...across, "delete.selection"), "line 1\nline 2\nline 3line 7\nline 8\nline 9\nline 10", "selected lines go");
+  assert.equal(change(at(0), doc.line(5).from, doc.line(5).to, "input.replace"), tenLines.replace("line 5", ""), "find can replace in them");
 });
