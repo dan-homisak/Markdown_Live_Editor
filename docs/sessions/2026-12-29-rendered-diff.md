@@ -66,23 +66,10 @@ Status: open · Updated: 2026-12-29
 - Open, to try in the host check: closing a stock diff tab whose document has unsaved changes may
   ask to save. If so, that tab stays open and the rendered diff opens beside it.
 
-### 4. Host side and revealed source done; design of the page
+### 4. Host side and revealed source done
 
-- Done: 5e5a10c (`openSession` serves both editors, `src/host/comparisonSession.ts`, eye button both
-  ways, next and previous commands with Alt+F5), `src/editor/markdown/sourceReveal.ts`.
-- The host puts `window.__MLRT_COMPARISON__` (a `ComparisonState` with the original text) in the
-  page, then posts `comparison` messages; `comparisonCommand` carries next and previous. A diff
-  counts only when `modifiedText` is the fingerprint of the page's current text; until then the
-  blocks are mapped through the edits.
-- Design (agent): the page mounts `.mlrt-diff` with the original pane, a sash, the modified pane and
-  a 30 px overview (15 px per side). `initializeEditor` gets the modified pane instead of `#app`.
-  The original is a second `EditorView` from `createLiveEditorExtensions`, read-only, with its own
-  code highlighter that never asks the host.
-- Design (agent): one state field per editor holds the blocks and provides line, character, gutter
-  and filler decorations and `revealedSource`. Fillers are block widgets whose heights are measured
-  so that the pairs from `alignedLines` meet. Table rows get a class on the rendered row.
-- Stock title bar order: previous 10, next 11, whitespace toggle 20. Both arrows need changes to
-  exist to be enabled.
+- Done: 5e5a10c. What the page and the host exchange is in ARCHITECTURE, "Comparisons".
+- Stock title bar order: previous 10, next 11, whitespace toggle 20.
 
 ### 5. The page works; alignment is being redone
 
@@ -142,10 +129,6 @@ Status: open · Updated: 2026-12-29
   the whole page instead of one side, changes hidden in a folded callout or a row of dashes, an
   original that goes stale, lost code colors, and work that blocks or grows too fast.
 
-### 9. Failing cases for the review findings
-
-- In `scripts/edh-diff-check.mjs` and `scripts/check-markdown-host-lifecycle.mjs`, seen to fail first.
-
 ### 10. Review findings fixed; tables need to stand out more
 
 - Done: f881331 fixes all eleven findings and the smaller ones. The engine runs in a worker
@@ -184,7 +167,14 @@ Status: open · Updated: 2026-12-29
   lines, column and row pairs, and changed cells with their inner changes in offsets.
 - Inside a paired table the blocks come from its rows and not from the engine, which merges an
   edited cell with a row inserted after it. Navigation, marks, leveling and later the arrows use
-  blocks, so they follow. The result must still show every line that differs.
+  blocks, so they follow.
+- Method (agent), in `src/shared/tableDiff.ts`: only tables that a block touches matter. A table is
+  paired with the likeliest table in the lines its own lines map to, in order. For each pair, the
+  blocks that overlap it, with the equal lines up to the edges of both tables, form a region;
+  overlapping regions merge. In a region the text before, between and after the paired tables is
+  compared again on its own, and each paired table gives blocks from its rows, adjacent ones merged.
+- Property to test and to verify at run time, with the engine's blocks as the way back: without the
+  lines in blocks, both sides are the same lines (by the whitespace rule in force).
 - Colors: row with the line color; in it a changed cell; in that the changed characters through
   `setCellHighlight` (`src/editor/cellHighlight.ts`), because a cell's DOM must not change. Changed
   characters have to stand out from their cell as changed words do from their line; the section
@@ -195,4 +185,3 @@ Status: open · Updated: 2026-12-29
   rows. CodeMirror cannot put room inside a table, which is one replaced widget. Only
   `src/editor/table/TableWidget.ts` (twice) and `src/editor/table/tableStructureControls.ts` (once) count
   `tbody tr` by position; they have to skip such rows.
-
