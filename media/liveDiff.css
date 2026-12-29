@@ -282,11 +282,11 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 /* What belongs to a table of the modified side, such as its menus, can reach over lines of the original. */
 .mlrt-diff-inline:has(> .mlrt-diff-pane-modified .mlrt-table-widget:is(:hover, .mlrt-table-controls-open, .mlrt-clipboard-menu-open)) > .mlrt-diff-pane-modified { z-index: 2; }
 .mlrt-diff-inline .mlrt-diff-modified.cm-editor, .mlrt-diff-inline .mlrt-diff-modified .cm-gutters { background: transparent; }
-.mlrt-diff-inline > .mlrt-diff-pane-modified::before {
+/* Below both editors, because either can be the upper one. */
+.mlrt-diff-inline::before {
   content: "";
   position: absolute;
-  z-index: -1;
-  inset: 0 auto 0 0;
+  inset: 0 auto 0 var(--mlrt-diff-actions-width, 35px);
   width: var(--mlrt-diff-gutter);
   background: var(--vscode-editorGutter-background, transparent);
   font-family: var(--mlrt-editor-font-family);

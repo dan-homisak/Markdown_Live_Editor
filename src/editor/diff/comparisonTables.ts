@@ -6,7 +6,7 @@ import { affectsCellHighlights, CellRing, cellRingsVisible, collectCellRings, se
 import { cellRangeForOffsets } from "../table/cellSelection";
 import { cellHidesChange } from "../table/markdownCellPresentation";
 import { presentTableCell, tableCellPreviewEnabled } from "../table/tableCellPresentation";
-import { synchronizeTableLayoutNow } from "../table/tableLayout";
+import { setAdditionalSizingRows, synchronizeTableLayoutNow } from "../table/tableLayout";
 import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_WIDGET_SELECTOR, tableBodyRows } from "../table/tableWidgetState";
 import { blockAt, changeWithin, ComparisonValue, RowRoom } from "./comparisonField";
 import { changedCell, displayRanges, OldRow, WovenTable } from "./wovenTables";
@@ -79,6 +79,7 @@ export class ComparisonTables {
     let resized = toggle(wrapper, "mlrt-diff-shown", holds(inline?.shown));
     if (toggle(wrapper, "mlrt-diff-taken", holds(inline?.taken))) resized = true;
     if (removeOldRows(wrapper)) resized = true;
+    setAdditionalSizingRows(wrapper, (woven?.rows ?? []).map(({ head, cells }) => ({ rowKind: head ? "header" : "body", values: cells.map(({ value }) => value) })));
     [model.header, ...model.body].forEach((source, index) => {
       const row = rows[index];
       if (!row) return;

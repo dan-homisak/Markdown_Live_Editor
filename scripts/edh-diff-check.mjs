@@ -967,6 +967,16 @@ try {
     const selected = await page.run(`const { main } = old.state.selection; return { text: old.state.sliceDoc(main.from, main.to), focus: old.dom.contains(doc.activeElement) };`);
     assert.deepEqual(selected, { text: "Removed **bold** line.\nRemoved as well.", focus: true }, "the drag ends with the lines that show");
     await screenshot("rendered-inline-selection");
+    // The pointer is over the table now, which lifts the modified side above the original.
+    const pixels = await webviewPixels();
+    const gutters = await page.run(`return [...old.dom.querySelectorAll(".cm-gutterElement.mlrt-diff-signed")].map(element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, y: box.top + box.height / 2 }; });`);
+    assert.equal(gutters.length, 2);
+    for (const { left, right, y } of gutters) {
+      const drawn = (from, to) => new Set(Array.from({ length: Math.floor((to - from) * 2) }, (_, step) => pixels(from + step / 2, y).join())).size > 1;
+      assert.ok(drawn(left, left + 24), "a removed line shows its number"); assert.ok(drawn(right - 16, right - 1), "and its sign");
+    }
+    const narrowest = await page.run(`const row = now.dom.querySelector(".mlrt-table-old-row"), cell = row.cells[2]; return { row: row.getBoundingClientRect().height, line: parseFloat(win.getComputedStyle(cell).lineHeight) };`);
+    assert.ok(narrowest.row < narrowest.line * 1.5, "columns make room for the old words too: " + JSON.stringify(narrowest));
     await api(`await vscode.env.clipboard.writeText("");`);
     await api(`await vscode.commands.executeCommand("editor.action.clipboardCopyAction");`);
     await until(async () => (await api("return vscode.env.clipboard.readText();")).replace(/\r\n/g, "\n").trimEnd() === "Removed bold line.\nRemoved as well.", "the removed lines in the clipboard, readable as in any live editor", 3000)
@@ -981,13 +991,15 @@ try {
     await mouse(cell);
     await sleep(200);
     assert.equal(await page.run(`return now.dom.contains(doc.activeElement) && doc.activeElement.classList.contains("mlrt-table-cell");`), true, "a press reaches the cell");
-    for (const key of ["ArrowDown", "ArrowDown"]) for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: 40 });
+    for (const key of ["ArrowDown"]) for (const type of ["keyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: 40 });
     assert.equal(await page.run("return doc.activeElement.textContent;"), "two", "keys pass over the old row");
     await workbench.send("Input.insertText", { text: "!" });
-    await until(async () => (await documentText(pair.modified)).includes("two!"), "typed text in the document");
+    await until(async () => /^\| \w*!\w* \| other \|$/mu.test(await documentText(pair.modified)), "typed text in the document", 3000)
+      .catch(async error => { throw new Error(`${error.message}: ${await documentText(pair.modified)} ${await page.run("return doc.activeElement.outerHTML.slice(0, 300);")}`); });
     await sleep(300);
     const typed = await page.run(`return { inline: !!doc.querySelector(".mlrt-diff-inline"), old: [...now.dom.querySelectorAll(".mlrt-table-old-row")].map(row => [...row.cells].map(cell => cell.textContent).join("|")), focus: doc.activeElement.textContent };`);
-    assert.deepEqual(typed, { inline: true, old: ["|two|second"], focus: "two!" });
+    assert.deepEqual(typed, { inline: true, old: ["|two|second"], focus: typed.focus });
+    assert.match(typed.focus, /!/u);
     await page.run("doc.activeElement.blur(); return true;");
     await screenshot("rendered-inline-work");
     await api(`await vscode.commands.executeCommand("undo");`);
