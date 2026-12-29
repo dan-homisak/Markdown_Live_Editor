@@ -191,3 +191,9 @@ Status: open · Updated: 2026-12-29
 - Opening from the stock diff starts at the bar when the first visible line stands right below one.
 - Stock always shows the arrow beside the caret, not only under the pointer; so does the comparison now.
 - An edited row becomes a change, so the context lines beside it show and stay on show after Undo, as in stock.
+- Stock, measured: arrow keys, also left and right, pass over a bar, and Backspace below one joins the two lines
+  there. In the text and in tables the same now; only jumps, Undo and Find open hidden lines.
+- Defect found, also in 0.1.259: Backspace at the start of a line below a hatched gap joined the wrong lines, because
+  the browser deletes in ordinary text. Below a bar it would have deleted all hidden lines. `hiddenLines.ts` now joins
+  by the text and refuses typed edits over hidden lines nobody selected.
+- Collapse All and Show All right after an edit wait for the diff of the new text; before, they did nothing.

@@ -247,6 +247,8 @@ A table whose columns all have their partner in the same place takes the old row
 
 A region ends where a table begins that it would cut. The text gets a bar of its own, and the table hides its own rows, with a bar in their place, and always keeps its header. Lines of a table that only one side has stay on show. A table that lies in a region as a whole is left out with it.
 
-No caret is left in hidden lines: one that gets there, by keys, a jump, Undo or Find, shows the lines from the nearer side up to it, and collapsing moves a caret out to a line that shows. Hiding never touches the document. An edit keeps what is on show, and lines that are no longer beside a change stay until they are collapsed again.
+Keys pass over hidden lines and rows to the next place that shows, as in the stock diff. No caret is left in them: one that gets there by a jump, Undo or Find shows the lines from the nearer side up to it, and collapsing moves a caret out to a line that shows. Hiding never touches the document. An edit keeps what is on show, and lines that are no longer beside a change stay until they are collapsed again.
+
+**Joining lines.** Between two lines of a comparison there can be a gap, a bar or removed lines. Backspace at the start of a line and Delete at its end join it with its neighbor in the text, whatever stands in between. Hidden lines are deleted only when they are selected.
 
 Not provided: staging, comparisons of several files at once, and three-way merges.

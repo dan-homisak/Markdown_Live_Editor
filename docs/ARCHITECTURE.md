@@ -320,7 +320,12 @@ open in both.
   replacement of the highest precedence over whole lines, whole tables included, and maps it through
   edits to whole lines. This is the one rendering that covers the source of a table: the table is
   not drawn at all then, and a caret that gets there shows it first (A44). In a table that is only
-  partly in a region the rows keep their elements without height, so that the focus can reach them.
+  partly in a region the rows keep their elements without height, so that Find can reach them.
+- **Hidden lines and keys.** `src/editor/hiddenLines.ts` holds what both the text and the tables need to
+  know: which lines a comparison leaves out (a facet), where the keys come out beyond them, and how
+  lines join. The browser deletes in ordinary text, and beside a gap or a bar it would join whatever it
+  finds beyond, so a comparison handles deleting at the ends of a line itself, and refuses typed
+  edits that reach over hidden lines nobody selected. An ordinary live editor has none of this.
 - **Styles.** `media/liveDiff.css` is added to the page of a comparison only.
 
 ## Paste

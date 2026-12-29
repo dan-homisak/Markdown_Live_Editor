@@ -65,7 +65,9 @@
 }
 
 body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-original {
-  box-sizing: border-box;
+  /* As in the stock diff, the line is beside the pane and takes none of its width. */
+  box-sizing: content-box;
+  margin-right: -1px;
   border-right: 1px solid var(--vscode-diffEditor-border, transparent);
 }
 
