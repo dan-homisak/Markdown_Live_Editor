@@ -11,8 +11,11 @@ with coding agents.** Current state, evidence and known gaps are in [PROGRESS](d
 
 ## Standing rules
 
-These apply to every change (A01, A03, A04, A36):
+These apply to every change (A01, A03, A04, A36, A49):
 
+- Start from the remote and end on it. Before the first change of a session run `npm run sync` and act
+  on its report; in Claude Code a hook has run it already. Before finishing, commit and push all the
+  session did to its own branch, unfinished work included, until `npm run sync:check` exits 0.
 - Before finishing any code change, run the type check or compile command and resolve every
   reported error.
 - After merging to `main`, run `./Build_and_Install` at `origin/main`, so that VS Code holds the
@@ -107,6 +110,7 @@ Run from the repository root. Results of the last full run are in PROGRESS.
 
 | Command | What it does |
 | --- | --- |
+| `npm run sync`, `npm run sync:check` | Fetch, bring the checkout up to date where that is safe, report work elsewhere; exit 1 while work here is not on the remote |
 | `npm ci` | Install the pinned dependencies from the lockfile |
 | `npm run typecheck` | Strict TypeScript, no output files |
 | `npm run compile` | Type check into `dist/`, then bundle the webview to `media/liveEditor.js`, the host to `dist/extension.js` and its diff worker to `dist/diffWorker.js` |

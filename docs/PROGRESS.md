@@ -4,7 +4,8 @@ Updated: 2026-12-30.
 
 ## Actual repository state
 
-- Git: agents work on a branch and worktree per task and merge through pull requests (A35).
+- Git: agents work on a branch and worktree per task and merge through pull requests (A35). A session
+  starts from the newest remote code and ends with its work pushed (A49, milestone 23).
   `main` is the only long-lived branch. The history was rewritten on 2026-11-13 (milestone 4), so
   every commit hash cited in these documents is the one in use after that rewrite.
 - Product source differs from 047e615 in these places: the list-nesting fix of milestone 3, the
@@ -1481,6 +1482,39 @@ build without this change as well.
 
 Not exercised: Windows and Linux windows, where word left before an item without a control may lead
 elsewhere; a file without write permission in a window.
+
+## Milestone 23: working from several computers (2026-12-30)
+
+Decision A49. Until now one computer was assumed: only a document said to fetch, and nothing noticed
+work that never left the computer it was made on.
+
+- `scripts/sync.mjs`, as `npm run sync`: fetches, moves the checkout and the main checkout forward
+  where nothing can be lost, and names what needs judgment: commits on both sides, uncommitted
+  changes in the way, unmerged branches on the remote with the files they change, and work that is on
+  this computer only. As `npm run sync:check` it exits 1 while work is not on the remote.
+- In Claude Code the SessionStart hook runs the first before it shows the latest journal, so a journal
+  written on another computer is seen. The Stop hook asks for a commit and a push of what the session
+  did, in every checkout it worked in, also one it only named by path. Its privacy and documentation
+  checks cover the same checkouts now.
+- The latest open journal is found by the date in its header. After a clone or an update the file
+  times, used before, say nothing.
+- A branch from before the history rewrite (A25) shares no commit with `main`. It is recognized and
+  never offered for pushing.
+- [ENGINEERING](ENGINEERING.md#branches-and-parallel-work) has the procedure, what computers do not
+  share, and how to set up a new one. The workflow on GitHub needed no change.
+
+### Verification
+
+- `npm run test:agent`: 75 of 75. The 25 new cases use real repositories: a remote, two clones and
+  worktrees. Eight guards were taken out one at a time in a copy, and each time a case failed.
+- `npm test`, `npm run check:docs` and `npm run check:privacy`: exit 0. The privacy check covered paths
+  only, because the list of private names was not on the computer it ran on.
+- `npm run sync`, `npm run sync:check` and both hooks by hand in a worktree of this repository.
+- The three bundles are byte for byte those of a fresh build of `origin/main`. The host checks were
+  not repeated for that reason.
+
+Not exercised: the changed hooks in a live session, and the commands on Windows and Linux outside the
+tests that GitHub runs.
 
 ## Known gaps and findings
 

@@ -2,8 +2,8 @@
 
 Project skills, hooks and a subagent for working on Markdown Live Editor with Claude Code. Shared
 rules stay in [AGENTS.md](../AGENTS.md), and other agents follow the same practices by hand.
-Adopted under decision A17. Everything here runs locally and makes no network calls. None of it
-ships in the extension.
+Adopted under decision A17. Everything here runs locally; the only network call is the `git fetch`
+at the start of a session (A49). None of it ships in the extension.
 
 ## Skills
 
@@ -21,11 +21,15 @@ the model needs to know something, so they cost no tokens otherwise.
 
 | Event | Script | Effect |
 | --- | --- | --- |
-| SessionStart | `session-journal.mjs session-start` | At startup, shows the latest open journal's "State now". After compaction, shows this session's journal state, direction not yet promoted, and the transcript path |
+| SessionStart | `session-journal.mjs session-start` | At startup and on resuming, runs what `npm run sync` runs and shows its report: fetches, fast-forwards the checkout and the main checkout where that is safe, names work elsewhere. Then shows the latest open journal's "State now". After compaction, shows this session's journal state, direction not yet promoted, and the transcript path |
 | UserPromptSubmit | `session-journal.mjs prompt` | Reads context size from the local transcript; one-line nudge when a checkpoint is due (every 10% of the compaction point, at least 40k tokens, since the last journal write) |
-| PostToolUse | `session-journal.mjs post-tool` | Notes which journal this session just edited. Runs the same context check mid-turn, at most every 20 seconds; only the urgent nudge at 75% of the compaction point |
+| PostToolUse | `session-journal.mjs post-tool` | Notes which journal this session just edited and which checkouts it worked in. Runs the same context check mid-turn, at most every 20 seconds; only the urgent nudge at 75% of the compaction point |
 | PreCompact | `session-journal.mjs pre-compact` | Adds compaction instructions: keep IDs, files, commands, the installed version, commits and open tasks, and carry the conversation's own wording since the last checkpoint into the summary (up to 9,000 characters, newest kept), with a reminder that it never goes into a file |
-| Stop | `stop-gate.mjs` | Runs the privacy check on every turn, and the documentation check when an agent document changed. If one fails, Claude has to fix it before finishing; it continues at most once per turn |
+| Stop | `stop-gate.mjs` | Runs the privacy check on every turn, the documentation check when an agent document changed, and on every turn whether the session's work is committed and pushed. If one fails, Claude has to fix it before finishing; it continues at most once per turn |
+
+The Stop hook looks at every checkout the session edited a file in or ran a tool in. What was there
+when the session started is not its work, and what Claude left alone after being asked is not asked
+about again until it changes. The hook never commits or pushes by itself.
 
 In a session that moved into a worktree of this project, the hooks read and check that worktree.
 Their own state stays with the project directory the session was started in.
@@ -39,7 +43,8 @@ compaction in the same session, then from the model (about 967k tokens for 1M-co
 The repository is public (decision A18), and these tools are built around that.
 
 - Hook state lives in `.local/agent/<session>.json`, which is ignored: token counts, times, the
-  model name, and the path of the journal the session edited. No conversation text is stored.
+  model name, the paths of the journal and the checkouts the session worked in, and a hash of
+  work left uncommitted. No conversation text is stored.
 - Journals carry no session identifiers. A session is linked to its journal by that local state.
 - The exact wording of a conversation is passed only into the compaction summary, inside the
   running session. No hook writes it anywhere.
@@ -74,4 +79,5 @@ opening or the Content Security Policy.
   the next session start. Both were seen here on 2026-11-13.
 - Status on 2026-12-30: tested by unit tests, by hand, and against a real session transcript. All
   five hooks have run in live sessions; PreCompact is known from the summary that followed its
-  instructions.
+  instructions. The synchronization in SessionStart and Stop is tested by unit tests and by hand;
+  it has not run in a live session yet.

@@ -28,7 +28,7 @@ needs. Results of the last full run are in [PROGRESS](PROGRESS.md).
 | Host, code colors | `npm run test:host:highlighting` | Code colors match the stock editor | about 30 s | **Not yet**: times out on some runs, see [Suite status](#suite-status) |
 | Host, Live Preview | `npm run test:host:rendering`, `npm run test:host:release` | Marker interactions; the rendering surface: source, code, tables inside rendering, themes, links, scrolling | about 1 min each | Yes, since 2026-11-13 |
 | Host, Live Preview interactions | `npm run test:host:preview` | Concealment and reveal, lists, links, properties, callouts | about 2 min | **Not yet**: every check passes, but the run reports a console warning, see [Suite status](#suite-status) |
-| Repository | `npm run check:docs`, `npm run check:privacy`, `npm run test:agent` | Agent documents are consistent and name real commands and paths; nothing private would be committed; the hooks and checkers work | seconds | Yes |
+| Repository | `npm run check:docs`, `npm run check:privacy`, `npm run test:agent` | Agent documents are consistent and name real commands and paths; nothing private would be committed; the hooks, the checkers and the synchronization with the remote work | seconds | Yes |
 | Install | `./Build_and_Install` | The package builds, installs, and the installed files contain what the build produced | about 15 s | After a merge (decision A36) |
 | Manual | none | OS input methods, screen readers, the look on Linux | | Not automated; say so when a change touches input, focus or accessibility |
 | Performance | benchmark scripts | Typing and scrolling cost on large documents | minutes | No. These scripts last ran on version 0.1.174; for later numbers see [Known gaps](#known-gaps) |
@@ -79,7 +79,7 @@ otherwise GitHub waits for a job that never runs, and nothing can be merged.
 | What the package contains | `npm run package`, then the package listing checked against the allowlist in `.vscodeignore` |
 | A fixture | The steps in `test/fixtures/README.md` |
 | Agent documentation | `npm run check:docs` and `npm run check:privacy` |
-| Hooks and checkers | `npm run test:agent`; the changed hook run by hand with sample JSON on stdin |
+| Hooks, checkers and `scripts/sync.mjs` | `npm run test:agent`; the changed hook run by hand with sample JSON on stdin |
 | Every change, once it is merged | `./Build_and_Install` (decision A36) |
 
 ## Suites

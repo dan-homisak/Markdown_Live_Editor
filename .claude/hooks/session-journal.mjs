@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Session-continuity hooks for Markdown Live Editor. Deterministic and dependency-free: it
 // measures context use, says when a checkpoint is due, protects the owner's words at compaction
-// and re-injects the session journal afterwards. It prints only when the model needs to know
+// and re-injects the session journal afterwards. At the start of a session it first brings the
+// checkout up to date with the remote (scripts/sync.mjs), so that the journal it shows is the
+// newest one, also when another computer wrote it. It prints only when the model needs to know
 // something.
 //
 //   node .claude/hooks/session-journal.mjs <session-start|prompt|post-tool|pre-compact>
@@ -15,8 +17,9 @@
 // running conversation, never in a file.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startSync, unsavedWork } from '../../scripts/sync.mjs';
 import {
   clip,
   kTokens,
@@ -106,7 +109,18 @@ export function editedJournal(root, input) {
   return /^docs\/sessions\/(?!README\.md$)[^/]+\.md$/i.test(rel) ? rel : null;
 }
 
-export const latestOpenJournal = (journals) => journals.find((journal) => journal.status === 'open');
+// The date in the header comes first: after a clone or an update the file times say nothing.
+export const latestOpenJournal = (journals) =>
+  journals
+    .filter((journal) => journal.status === 'open')
+    .sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? '') || (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0))[0];
+
+// The checkout a tool call worked in: the one of the file it edited, or the one the session is in.
+// An agent can work in a worktree by path without ever moving into it.
+export function touchedCheckout(root, input) {
+  const file = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(input.tool_name ?? '') && input.tool_input?.file_path;
+  return workingRoot(typeof file === 'string' && file ? { ...input, cwd: dirname(resolve(root, file)) } : input);
+}
 
 // ---------- Transcript ----------
 
@@ -369,6 +383,13 @@ export async function run(event, input, { write = (text) => process.stdout.write
       const observed = tail ? observedCompactPoint(tail.entries) : 0;
       if (observed) next.observedCompactPoint = observed;
     }
+    if (input.source !== 'compact') {
+      const checkout = workingRoot(input);
+      const report = startSync(checkout);
+      if (report.length) write(`${report.join('\n')}\n\n`);
+      // What is there before the session does anything is not the session's to commit.
+      next.leftAlone = { [checkout]: unsavedWork(checkout)?.fingerprint, ...state.leftAlone };
+    }
     saveState(root, sessionId, next);
     const text = sessionStartOutput({
       source: input.source,
@@ -391,8 +412,14 @@ export async function run(event, input, { write = (text) => process.stdout.write
     const now = Date.now();
     const edited = editedJournal(workingRoot(input), input);
     let current = state;
-    if (edited && edited !== state.journal) {
-      current = { ...state, journal: edited };
+    const checkout = touchedCheckout(root, input);
+    const checkouts = state.checkouts ?? [];
+    if ((edited && edited !== state.journal) || !checkouts.includes(checkout)) {
+      current = {
+        ...state,
+        journal: edited || state.journal,
+        checkouts: checkouts.includes(checkout) ? checkouts : [...checkouts, checkout],
+      };
       saveState(root, sessionId, current);
     }
     if (now - (current.lastToolCheckMs ?? 0) < TOOL_CHECK_INTERVAL_MS) return;
