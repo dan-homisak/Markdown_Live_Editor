@@ -13,7 +13,7 @@ Status: open · Updated: 2026-12-30
 
 ## Direction
 
-- 2026-12-30, pending: everything under "Approved" in the plan.
+- 2026-12-30, pending: everything the plan lists as approved.
 - 2026-12-30, pending: both features work inside table cells as they do in text.
 - 2026-12-30, pending: dates are read and written in English only.
 - 2026-12-30, pending: the lists of titles and notes are both visible while a link is typed, titles above
