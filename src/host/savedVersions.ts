@@ -13,18 +13,7 @@ export class SavedTextProvider implements vscode.TextDocumentContentProvider, vs
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();
   public readonly onDidChange = this.changed.event;
   private readonly watchers = new Map<string, vscode.Disposable>();
-  private readonly disposables: vscode.Disposable[];
-
-  public constructor() {
-    this.disposables = [
-      this.changed,
-      vscode.workspace.registerTextDocumentContentProvider(SAVED_TEXT_SCHEME, this),
-      vscode.workspace.onDidCloseTextDocument(({ uri }) => {
-        this.watchers.get(uri.toString())?.dispose();
-        this.watchers.delete(uri.toString());
-      }),
-    ];
-  }
+  private readonly registration = vscode.workspace.registerTextDocumentContentProvider(SAVED_TEXT_SCHEME, this);
 
   public async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
     const file = vscode.Uri.parse(uri.query, true), key = uri.toString();
@@ -34,13 +23,17 @@ export class SavedTextProvider implements vscode.TextDocumentContentProvider, vs
       // A name can hold characters that mean something in a pattern, so every change in the folder is looked at.
       const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(file.with({ path: path.slice(0, slash) || "/" }), "*"));
       const fire = (other: vscode.Uri): void => { if (other.toString() === file.toString()) this.changed.fire(uri); };
-      this.watchers.set(key, vscode.Disposable.from(watcher, watcher.onDidChange(fire), watcher.onDidCreate(fire)));
+      this.watchers.set(key, vscode.Disposable.from(watcher, watcher.onDidChange(fire), watcher.onDidCreate(fire), vscode.workspace.onDidCloseTextDocument(closed => {
+        if (closed.uri.toString() !== key) return;
+        this.watchers.get(key)?.dispose();
+        this.watchers.delete(key);
+      })));
     }
     return text;
   }
 
   public dispose(): void {
-    vscode.Disposable.from(...this.disposables, ...this.watchers.values()).dispose();
+    vscode.Disposable.from(this.changed, this.registration, ...this.watchers.values()).dispose();
     this.watchers.clear();
   }
 }
