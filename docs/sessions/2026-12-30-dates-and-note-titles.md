@@ -6,12 +6,12 @@ Status: open · Updated: 2026-12-30
 
 - Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), its verification, on branch `dates-and-note-titles`.
   Everything the plan builds is there: steps 1 to 6 of its build steps are done and pushed.
-- Next step: fix what the two reviews found (checkpoint 5), each with a failing test first where the logic is pure; then
-  run the edge, sideways, composition and theme cases of `scripts/edh-titles-dates-check.mjs` and open their screenshots.
+- Next step: open the screenshots of the edge and theme cases; add a section to `scripts/edh-diff-check.mjs` that shows that a
+  comparison creates no note; then run every host suite again on the finished tree.
 - After that: `test:host:titles` in `package.json`, `test:all` and TESTING; the documents (README, spec, ARCHITECTURE, PROGRESS,
   new entries in DECISIONS, the license notice); the pull request, the merge and `./Build_and_Install`.
 - Waiting on a decision: nothing
-- Uncommitted: clean at checkpoint 5
+- Uncommitted: clean at checkpoint 6
 - Installed: unchanged by this session
 
 ## Direction
@@ -118,3 +118,16 @@ Status: open · Updated: 2026-12-30
   - `[[.]]` creates a note named after the folder. A backslash in `dates.linkFolder` writes a link that leads nowhere; a slash in
     `dates.format` makes the Markdown link and the wikilink disagree; `DD.MMM` as a date format reads as a file type.
   - With several templates that all come out empty, the Explorer command offers no way to type a name.
+
+### 6. The findings of checkpoint 5 are fixed
+
+- All of them, with unit tests that failed before, or cases in `scripts/edh-titles-dates-check.mjs`. 299 unit tests pass.
+- How: a weekday alone is always one to seven days ahead; a date is built from its parts unless a zone is named; the way back to a
+  cell holds only while the text of its table is the same; `WikiLinkAnswers` drops its oldest answers and asks about cells only
+  while there is room; `{{number}}` leaves a template out until every note is known.
+- Before a note is created the folder is searched for its name, `node_modules` aside, for 5 seconds at most. A file found that way
+  is opened, also when `files.exclude` hides it.
+- Kept from the parser: from a Sunday, "next friday" and "this friday" are the same day, and "next sunday" is not the first day of
+  "next week". The setting for the week's first day promises only the phrases about weeks.
+- `!` typed over a selection in a cell wraps it as an image; a check that types over a selection must use a letter.
+- A host check must wait for the palette's own prompt before it types a command, or the command goes into the document.

@@ -33,6 +33,7 @@ const files = {
   "Edges.md": [...Array.from({ length: 70 }, (_, index) => `Line ${index + 1}`), "", "Middle text:", "",
     `|${" A column |".repeat(14)} Last |`, `|${" --- |".repeat(15)}`, `|${" some value |".repeat(14)} Far: |`, "",
     ...Array.from({ length: 70 }, (_, index) => `After ${index + 1}`), ""].join("\n"),
+  "Ends.md": "| a | b |\n| --- | --- |\n| 1 | 2 |",
   "stock.css": "a {\n  col\n}\n",
   "Tagged.md": "---\naliases: [Roadmap]\ntags: [project]\n---\n",
 };
@@ -118,7 +119,14 @@ async function key(key, code, vk, modifiers = 0) {
   await wb.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, modifiers });
 }
 async function palette(title) {
-  await key("F1", "F1", 112); await sleep(150); await wb.send("Input.insertText", { text: title });
+  // Typed too early, the title would go into whatever still has the focus.
+  const ready = () => workbench("document.activeElement?.matches('.quick-input-widget input.input')&&document.activeElement.value==='>'");
+  for (let turn = 0; ; turn++) {
+    await key("F1", "F1", 112);
+    if (await waitFor(ready, "the command palette", 2000).catch(() => false)) break;
+    if (turn === 3) throw new Error(`the command palette did not open for ${title}`);
+  }
+  await wb.send("Input.insertText", { text: title });
   await waitFor(() => workbench(`Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row')).some(row=>row.textContent.includes(${JSON.stringify(title)}))`), `palette command ${title}`, 20000);
   await key("Enter", "Enter", 13); await sleep(250);
 }
@@ -627,6 +635,46 @@ try {
     assert.equal(await noFocusedCell(), true, "the cell was not edited");
   });
 
+  await check("a click on a cell link into the same note leaves the cell alone, and a drag from one selects text", async () => {
+    await open(PLACES.cell);
+    await type(" [[#Part one]] end");
+    await leave();
+    const link = await waitFor(() => center(LINKS.cell), "the link at rest");
+    await clickAt(link);
+    await waitFor(() => liveEval("return view.state.doc.lineAt(view.state.selection.main.head).text==='## Part one';"), "the caret is at the heading");
+    await sleep(250);
+    assert.equal(await liveEval("return root.activeElement===view.contentDOM;"), true, "the text has the focus, and the cell never took it back");
+    await leave();
+    const end = await liveEval("const cell=cellAt(0,1),range=root.createRange();range.selectNodeContents(cell);const box=range.getBoundingClientRect();return {x:frame.left+box.right-1,y:frame.top+box.top+box.height/2};");
+    await drag(await center(LINKS.cell), end);
+    const selected = await waitFor(() => liveEval("const text=win.getSelection().toString();return root.activeElement===cellAt(0,1)&&cellAt(0,1).textContent==='Cell: [[#Part one]] end'&&text;"), "text of the cell is selected");
+    assert.match(selected, /^\S.*\]\] en?d?$/u);
+    assert.equal(await liveEval("return root.querySelectorAll('.mlrt-table-cell-selected').length;"), 0, "and no cell");
+    await type("x");
+    assert.match(await PLACES.cell.source(), /^\| one \| Cell: \[\[#P[a-z ]*xd? \|$/u, "typing replaces it");
+    return { selected };
+  });
+
+  await both("a date from the picker is not written when its place is another one by then", async (place, where) => {
+    const changed = draft.replace("| one | Cell: |", "| new | Cell: |\n| one | Cell: |");
+    await palette("Markdown Live Editor: Insert Date from Picker...");
+    await waitFor(() => liveEval("return !!root.querySelector('.mlrt-date-picker');"), "the picker");
+    try {
+      await writeFile(path.join(vault, "Draft.md"), changed);
+      await waitFor(async () => await document() === changed, "the row that came from outside");
+      await press("Enter");
+      await waitFor(() => liveEval("return !root.querySelector('.mlrt-date-picker');"), "the picker closed");
+      await sleep(150);
+      // The text's caret moves with the text; a table's cell can no longer be told from another.
+      assert.equal(await document(), where === "cell" ? changed : changed.replace("Write here:", `Write here:[[${day()}]]`));
+      if (where === "cell") await waitFor(() => liveEval("return /was not written/u.test(root.querySelector('.mlrt-clipboard-status')?.textContent);"), "it says so");
+    } finally {
+      if (await document() !== changed) await palette("File: Revert File");
+      await writeFile(path.join(vault, "Draft.md"), draft);
+      await waitFor(async () => await document() === draft, "the draft as it was");
+    }
+  });
+
   const input = () => workbench("(()=>{const widget=Array.from(document.querySelectorAll('.quick-input-widget')).find(each=>each.style.display!=='none');if(!widget)return null;const box=widget.querySelector('input.input');return {title:widget.querySelector('.quick-input-title')?.textContent,value:box?.value,caret:box?.selectionStart===box?.selectionEnd?box?.selectionEnd:null,message:widget.querySelector('.quick-input-message')?.textContent,rows:Array.from(widget.querySelectorAll('.monaco-list-row')).map(row=>row.textContent)};})()");
   const inputShowing = (test, label) => waitFor(async () => { const now = await input(); return now && test(now) ? now : null; }, label);
   const enter = () => key("Enter", "Enter", 13);
@@ -699,7 +747,7 @@ try {
     await wb.send("Input.insertText", { text: name });
     await inputShowing(now => now.rows[0]?.includes(name), `${name} in Quick Open`);
     await enter();
-    await waitFor(async () => (await activeTab()).includes(name), `${name} is open`);
+    await waitFor(async () => (await activeTab()).includes(name) && !await input(), `${name} is open`);
   };
   const edgeCases = ["edge", "sideways", "composed", "theme"];
   if (!caseFilter || caseFilter.some(part => edgeCases.some(name => name.includes(part)))) {
@@ -855,6 +903,19 @@ try {
       await key("Escape", "Escape", 27);
     }
     return kinds;
+  });
+
+  await check("edge: beside a table at the text's start and end a command writes on a line of its own", async () => {
+    await openFile("Ends.md");
+    await palette("Markdown Live Editor: Toggle Markdown Live Editor");
+    await liveShowing("| 1 | 2 |", "Ends.md");
+    await liveEval("view.dispatch({selection:{anchor:view.state.doc.length}});view.focus();return true;");
+    await palette("Markdown Live Editor: Insert Current Date");
+    await waitFor(async () => await document() === `${files["Ends.md"]}\n${day()}`, "the date below the table");
+    await liveEval("view.dispatch({selection:{anchor:0}});view.focus();return true;");
+    await palette("Markdown Live Editor: Insert Current Time");
+    const text = await waitFor(async () => { const now = await document(); return now.length > files["Ends.md"].length + 12 && now; }, "the time above it");
+    assert.match(text, /^\d\d:\d\d\n\| a \| b \|\n/u);
   });
 
   await writeFile(path.join(qa, "titles-results.json"), JSON.stringify(checks, null, 2));
