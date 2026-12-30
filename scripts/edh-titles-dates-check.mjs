@@ -127,7 +127,13 @@ async function palette(title) {
     if (turn === 3) throw new Error(`the command palette did not open for ${title}`);
   }
   await wb.send("Input.insertText", { text: title });
-  await waitFor(() => workbench(`Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row')).some(row=>row.textContent.includes(${JSON.stringify(title)}))`), `palette command ${title}`, 20000);
+  // The list still holds other commands until it is filtered, and is sorted by name: the wanted one need not be first.
+  const row = selector => workbench(`(()=>{const rows=Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row')).filter(row=>row.matches(${JSON.stringify(selector)}));return rows.some(row=>row.querySelector('.label-name')?.textContent===${JSON.stringify(title)});})()`);
+  await waitFor(() => row("*"), `palette command ${title}`, 20000);
+  for (let step = 0; !await row(".focused"); step++) {
+    if (step === 20) throw new Error(`the palette did not reach ${title}`);
+    await key("ArrowDown", "ArrowDown", 40); await sleep(40);
+  }
   await key("Enter", "Enter", 13); await sleep(250);
 }
 async function screenshot(name) {

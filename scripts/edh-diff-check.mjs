@@ -2072,6 +2072,7 @@ try {
     await said("Nowhere cell");
     assert.deepEqual(await names(), start, "no file was created");
     assert.equal((await tabs()).length, 1, "and none was opened");
+    await closeAll(); // The next section takes a comparison that is open for its own.
   });
 
   await section("missing: an original that is gone is said, and the file can still be edited", async () => {

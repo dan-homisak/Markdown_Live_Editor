@@ -332,18 +332,19 @@ async function host(initialText = "[site](https://example.test)", files?: string
     return messages.find(message => message.type === "wikiLinkStatus" && message.requestId === requestId)?.statuses;
   };
   /** A second live editor of the same provider: for a note that is already open, or for this document again. */
-  const openSecond = async (uri: string, secondText: string) => {
+  const openSecond = async (uri: string, secondText: string, active = false) => {
     const secondMessages: any[] = [], revealed: unknown[] = [];
-    const secondReceived = hub(), secondClosed = hub();
+    const secondReceived = hub(), secondClosed = hub(), secondViewState = hub();
     const secondDocument = uri === document.uri.toString() ? document
       : { uri: makeUri(uri), fileName: uri, isClosed: false, isUntitled: false, eol: 1, version: 1, getText: () => secondText };
-    const secondPanel: any = { active: false, viewColumn: 2, onDidDispose: secondClosed.event, onDidChangeViewState: hub().event,
+    const secondPanel: any = { active, viewColumn: 2, onDidDispose: secondClosed.event, onDidChangeViewState: secondViewState.event,
       reveal: (...args: unknown[]) => { revealed.push(args); },
       webview: { cspSource: "test:", asWebviewUri: (value: { fsPath: string }) => value.fsPath, onDidReceiveMessage: secondReceived.event,
         postMessage: (message: unknown) => { secondMessages.push(message); return Promise.resolve(true); }, html: "" } };
     await provider.resolveCustomTextEditor(secondDocument, secondPanel);
     const html: string = secondPanel.webview.html;
     return { document: secondDocument, messages: secondMessages, revealed, html, send: secondReceived.fire,
+      leave: () => { secondPanel.active = false; secondViewState.fire({ webviewPanel: secondPanel }); },
       close: () => secondClosed.fire(undefined), token: /"clipboardDocumentToken":"([^"]+)"/.exec(html)?.[1] };
   };
   /** Asks for suggestions as the webview does; undefined when no answer came. */
@@ -629,6 +630,19 @@ async function wikiVaultChecks() {
     assert.equal(open.revealed.length, 1); assert.equal(value.liveOpened().length, 0);
     assert.deepEqual(reveals(open.messages), [{ type: "revealSourcePosition", position: { line: 2, character: 0 } }]);
     assert.equal(value.messages.at(-1).ok, true); value.close();
+  }
+  for (const how of ["leave", "close"] as const) {
+    // Another note is opened and left or closed so quickly that VS Code never says this one was hidden
+    // and shown again. Its links work all the same.
+    const value = await listed("[[Alpha]]");
+    value.panel.active = false;
+    const other = await value.openSecond("test:///work/sub/Beta.md", "# Beta\n", true);
+    value.panel.active = true;
+    other[how]();
+    value.deferTarget(async () => ({ uri: { toString: () => "test:///work/Alpha.md" }, getText: () => "# One\n" }));
+    value.send(value.request()); await flush();
+    assert.deepEqual(value.liveOpened(), ["test:///work/Alpha.md"], `a link works after another note's ${how}`);
+    value.close();
   }
   {
     // A note that was not open is told where to start: the editor that opens for it begins at the heading.

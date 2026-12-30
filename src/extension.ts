@@ -271,6 +271,18 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     return panel?.active ? { key, uri: input.uri, panel } : undefined;
   }
 
+  /**
+   * After the active editor was left or closed. An editor that was hidden and shown again at once
+   * gets no event for it, so the one that is active now is looked up.
+   */
+  private takeOverActiveEditor(): void {
+    const editor = this.activeEditor();
+    if (!editor) return;
+    this.activeEditorKey = editor.key;
+    this.activeLiveDocumentUri = editor.uri;
+    this.updateHistoryButtons(editor.key);
+  }
+
   /** The modified side of the comparison whose tab is active. */
   public activeComparison(): vscode.Uri | undefined {
     const active = this.activeEditor();
@@ -434,6 +446,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         if (this.activeEditorKey === sessionKey) {
           this.activeEditorKey = undefined;
           this.activeLiveDocumentUri = undefined;
+          this.takeOverActiveEditor();
         }
       }
       vscode.Disposable.from(...disposables).dispose();
@@ -984,6 +997,8 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           this.updateHistoryButtons(sessionKey);
           void refreshReadOnly();
           void comparison?.refresh();
+        } else if (this.activeEditorKey === sessionKey) {
+          this.takeOverActiveEditor();
         }
       }),
       webview.onDidReceiveMessage((message: unknown) => {
