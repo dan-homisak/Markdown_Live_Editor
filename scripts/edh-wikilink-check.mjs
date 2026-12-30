@@ -2,8 +2,9 @@
 // Run `npm run compile` first. The folder is written into a temporary profile.
 //
 // Every section starts from the Home note and is reported on its own. The
-// folder is compared with what was written at the end: following links,
-// dimming missing ones and listing the folder must create and change nothing.
+// folder is compared with what was written at the end: following links to
+// notes that exist, dimming missing ones and listing the folder must create and
+// change nothing. The one section that creates a note takes it away again.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
