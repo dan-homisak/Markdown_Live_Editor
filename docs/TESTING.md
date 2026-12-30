@@ -243,6 +243,7 @@ A file fails when any top-level assertion throws.
 | The transactions of a replace, judged by the table guard: one cell, several cells, prose with tables, insertions beside a table, tables at the ends of a document, a refused or stale plan; the find widget's own Undo history | `src/test/findReplace.test.ts` |
 | Mapping an edit's changes to lines and columns for the host, also with CRLF, and that 20,000 changes do not cost one pass over the text each | `src/test/documentChangeMapping.test.ts` |
 | Live Preview classification and plans | `src/test/markdownRendering.test.ts`, `src/test/markdownPresentation.test.ts`, `src/test/markdownBlocks.test.ts`, `src/test/markdownLivePreview.test.ts`, `src/test/markdownConstructs.test.ts` |
+| Work on every edit: how often the lists, the document index and the list markers look at a table, counted instead of timed, and that the table lookup agrees with looking at every table | `src/test/markdownClassificationWork.test.ts` |
 | Lists, properties, links | `src/test/markdownListStructure.test.ts`, `src/test/markdownProperties.test.ts`, `src/test/markdownLinks.test.ts` |
 | Wikilinks: every lookup rule over a listing of file names, the shape of a status request and of its answer, and the answers an editor keeps, which stay painted until replaced and stay bounded; in the bundled host with mocked VS Code APIs, which file opens, in which editor and at which position, what a missing note reports, that no text from the document can form a link in a notification, a link into the same note, a note that is already open, a link followed before the folder is listed with an edit queued behind it, a note beside the linking one opening without a listing, a file search that never answers, a listing that was cut off or failed and the notice once one works, the answers about which names exist, one listing for several file events and no notice for an unchanged one, an editor that never asked not being told, and the watcher kept for the newer of two editors of one document and released when the last closes | `src/test/wikiLinkResolution.test.ts`, `src/test/markdownLinks.test.ts` |
 | Suggestions: `[[` adding `]]`, `]` and Backspace, which link or tag the caret is typing, what a choice writes, the completion sources; what a note declares, matching and ranking, the shortest link text that opens a note, tag counts, the shape of a request and of its answer; in the bundled host, notes and aliases from the folder, tags from saved notes and from an open editor, a note over the size limit and other files left unread, one reading for many questions, a saved note read again, and nothing read outside a folder | `src/test/markdownSuggestions.test.ts`, `src/test/noteSuggestions.test.ts`, `src/test/markdownLinks.test.ts` |
@@ -301,8 +302,8 @@ focus.
 - Three rules of milestone 10 have no check: focus waits for the end of the press that brought
   it, the focus that returns to a cell after Undo yields to the find box and to composition, and a
   remembered copied line is forgotten at the next copy.
-- Large-document performance has not been measured since version 0.1.174; the spec's targets
-  are unverified for the current design.
+- Of large-document performance only typing has been measured since version 0.1.174, by hand
+  (milestones 7 and 18 in PROGRESS). No gate times it; one unit test counts the table lookups.
 - Unit tests report per file, not per assertion: a failing file names its first failed
   assertion only.
 - Nothing checks the keys held while a suggestion list waits for the host: the host answers

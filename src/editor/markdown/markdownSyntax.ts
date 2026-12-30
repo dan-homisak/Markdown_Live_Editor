@@ -78,11 +78,31 @@ export function markdownRangesOverlap(a: MarkdownRange, b: MarkdownRange): boole
   return a.from < b.to && a.to > b.from;
 }
 
+// Tables are looked up for every node of a document, on every edit, so a lookup must not look at
+// all of them. The two below take ranges in document order that do not overlap, as the table
+// parser returns them. Then a single range can be the answer, and halving the list finds it.
+function countLeading(ranges: readonly MarkdownRange[], test: (range: MarkdownRange) => boolean): number {
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (test(ranges[middle])) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** Whether one of the ordered ranges contains this one, ends included. */
+export function markdownRangeContained(range: MarkdownRange, ordered: readonly MarkdownRange[]): boolean {
+  const count = countLeading(ordered, candidate => candidate.from <= range.from);
+  return count > 0 && range.to <= ordered[count - 1].to;
+}
+
 function protectedMarker(
   marker: MarkdownRange,
-  protectedRanges: readonly MarkdownRange[],
+  ordered: readonly MarkdownRange[],
 ): boolean {
-  return protectedRanges.some((range) => markdownRangesOverlap(marker, range));
+  const count = countLeading(ordered, candidate => candidate.to <= marker.from);
+  return count < ordered.length && markdownRangesOverlap(marker, ordered[count]);
 }
 
 function protectedPosition(position: number, protectedRanges: readonly MarkdownRange[]): boolean {
@@ -132,7 +152,8 @@ function taskForItem(source: MarkdownSource, item: SyntaxNode): MarkdownTaskMark
  * Classify only the requested source windows using the configured editor tree.
  * Enclosing list nodes supply task ownership even when their starts are outside
  * a window. Callers must supply a tree for this exact document and only windows
- * whose parse is ready. No parsing, mutations, DOM reads, or history are used.
+ * whose parse is ready. Protected ranges are in document order and do not overlap.
+ * No parsing, mutations, DOM reads, or history are used.
  */
 export function classifyMarkdownMarkers(
   source: MarkdownSource,
@@ -163,30 +184,30 @@ export function classifyMarkdownMarkers(
       from: Math.max(0, window.from),
       to: Math.min(source.length, window.to),
       enter(reference) {
-        const node = reference.node;
-        if (literalNodeNames.has(node.name)) {
+        const name = reference.name;
+        if (literalNodeNames.has(name) || markdownTextBlocks.has(name)) {
           return false;
         }
-        if (node.name === "ListItem") {
-          const task = taskForItem(source, node);
+        if (name === "ListItem") {
+          const task = taskForItem(source, reference.node);
           if (task) {
             add(task, window);
           }
         } else if (
-          node.name === "ListMark" &&
-          node.parent?.parent?.name === "BulletList"
+          name === "ListMark" &&
+          reference.node.parent?.parent?.name === "BulletList"
         ) {
-          const token = slice(source, node.from, node.to);
+          const token = slice(source, reference.from, reference.to);
           if (token === "-" || token === "+" || token === "*") {
-            add({ kind: "bullet", from: node.from, to: node.to, source: token }, window);
+            add({ kind: "bullet", from: reference.from, to: reference.to, source: token }, window);
           }
-        } else if (node.name === "HorizontalRule") {
-          const token = slice(source, node.from, node.to).replace(/[\t ]+$/u, "");
+        } else if (name === "HorizontalRule") {
+          const token = slice(source, reference.from, reference.to).replace(/[\t ]+$/u, "");
           if (token && !/[\r\n]/u.test(token)) {
             add({
               kind: "rule",
-              from: node.from,
-              to: node.from + token.length,
+              from: reference.from,
+              to: reference.from + token.length,
               source: token,
             }, window);
           }
@@ -196,6 +217,11 @@ export function classifyMarkdownMarkers(
   }
   return markers.sort((a, b) => a.from - b.from || a.to - b.to);
 }
+
+/** Blocks that hold only inline text: no list, marker or rule is inside them. */
+export const markdownTextBlocks: ReadonlySet<string> = new Set(["Paragraph", "Task", "LinkReference",
+  "ATXHeading1", "ATXHeading2", "ATXHeading3", "ATXHeading4", "ATXHeading5", "ATXHeading6",
+  "SetextHeading1", "SetextHeading2"]);
 
 const literalNodeNames = new Set([
   "FencedCode", "CodeBlock", "InlineCode", "HTMLBlock", "HTMLTag", "Comment", "MarkdownFrontmatter",
@@ -232,7 +258,8 @@ function enclosingItem(tree: Tree, position: number): SyntaxNode | null {
   return null;
 }
 
-/** The nearest list item must itself be a task; never climb to a parent task. */
+/** The nearest list item must itself be a task; never climb to a parent task.
+ * Protected ranges are in document order and do not overlap. */
 export function findTaskAtCaret(
   source: MarkdownSource,
   tree: Tree,

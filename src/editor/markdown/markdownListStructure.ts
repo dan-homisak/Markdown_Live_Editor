@@ -3,7 +3,7 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetTy
 import { Tree } from "@lezer/common";
 import { getParsedTables } from "../../shared/tableModel";
 import { markdownComposing, markdownRenderTree } from "./markdownRenderTree";
-import { MarkdownRange } from "./markdownSyntax";
+import { markdownRangeContained, markdownTextBlocks, MarkdownRange } from "./markdownSyntax";
 import { markdownDocumentIndex } from "./markdownDocumentIndex";
 
 export interface MarkdownListItem {
@@ -18,16 +18,17 @@ export interface MarkdownListItem {
   renderedPrefixColumns: number;
 }
 
+const blocksWithoutLists = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "MarkdownFrontmatter", ...markdownTextBlocks]);
+
 /** Parsed ownership includes continuation paragraphs and every nested block,
  * but never mistakes literal code, HTML, or table-cell text for a list. */
 export function classifyMarkdownLists(doc: Text, tree: Tree, tabSize = 4): MarkdownListItem[] {
-  const items: MarkdownListItem[] = [], tables = getParsedTables(doc);
+  const items: MarkdownListItem[] = [], itemsByMark = new Map<number, MarkdownListItem>(), tables = getParsedTables(doc);
   const numbers = markdownDocumentIndex(doc, tree, tables).orderedNumbers;
   tree.iterate({ enter(ref) {
+    if (blocksWithoutLists.has(ref.name) || markdownRangeContained(ref, tables)) return false;
+    if (ref.name !== "ListItem") return;
     const node = ref.node;
-    if (["FencedCode", "CodeBlock", "HTMLBlock", "MarkdownFrontmatter"].includes(node.name) ||
-        tables.some(table => node.from >= table.from && node.to <= table.to)) return false;
-    if (node.name !== "ListItem") return;
     const mark = node.getChild("ListMark");
     if (!mark) return;
     let parent = node.parent;
@@ -41,16 +42,18 @@ export function classifyMarkdownLists(doc: Text, tree: Tree, tabSize = 4): Markd
     const prefix = /^[ \t]+(?:\[[ xX]\](?:[ \t]+|$))?/u.exec(doc.sliceString(mark.to, line.to))?.[0] ?? "";
     const columns = width(mark.from), contentColumns = width(mark.to + prefix.length);
     const parentFrom = parent?.getChild("ListMark")?.from ?? null;
-    const parentItem = items.find(item => item.from === parentFrom);
+    const parentItem = parentFrom === null ? undefined : itemsByMark.get(parentFrom);
     const task = /\[[ xX]\]/u.test(prefix);
     const taskEnd = task ? mark.to + prefix.indexOf("]") + 1 : mark.to;
     const number = numbers.get(node.from);
     const renderedPrefixColumns = task ? 2 + contentColumns - width(taskEnd)
       : contentColumns - columns + (mark.to - mark.from === 1 ? 1 : 0) +
         (number === undefined ? 0 : number.length - (mark.to - mark.from - 1));
-    items.push({ from: mark.from, lineFrom: line.from, foldFrom: line.to,
+    const item: MarkdownListItem = { from: mark.from, lineFrom: line.from, foldFrom: line.to,
       to: doc.lineAt(node.to).to, parent: parentFrom, columns, contentColumns, renderedPrefixColumns,
-      renderColumns: parentItem ? parentItem.renderColumns + Math.max(4, columns - parentItem.columns) : columns });
+      renderColumns: parentItem ? parentItem.renderColumns + Math.max(4, columns - parentItem.columns) : columns };
+    items.push(item);
+    itemsByMark.set(item.from, item);
   } });
   return items;
 }

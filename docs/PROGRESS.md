@@ -11,8 +11,9 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  and rendered comparisons in milestones 15 to 17, 19 and 20. The extension version counts the commits on `main` (A36). The installed version
-  is the one of the last merge.
+  rendered comparisons in milestones 15 to 17, 19 and 20, and the faster classification of milestone 18.
+  The extension version counts the commits on `main` (A36). The installed version is the one of the
+  last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
@@ -1067,7 +1068,7 @@ macOS, VS Code 1.150, Node.js 24, on the final code unless stated.
   page did not follow a changed settings file in time. The same build passed 17 of 17 right after.
 - A document of 18,338 lines with 416 changes, `--measure`: shown after 2.3 s, against 1.0 s for the
   live editor alone; scrolling 15.5 ms a frame in the median and 31.3 ms at worst; typing 262 ms a
-  key, against 254 ms in the live editor alone. See the finding on lists below. 5,000 lines with
+  key, against 254 ms in the live editor alone. Milestone 18 made both faster. 5,000 lines with
   small edits everywhere: scrolling 8.5 ms in the median, 24 ms at worst.
 - The webview bundle grew by 53,457 bytes (12,509 compressed) and the host bundle by 19,513
   (4,766 compressed); the worker bundle has 85,258 (16,853 compressed).
@@ -1170,6 +1171,71 @@ that changes code decides which arrows are measured. What ran on it, and what on
 
 Not exercised: Windows and Linux windows; a window with the real focus; GitLens itself; a screen reader;
 input methods.
+
+## Milestone 18: typing in long documents with lists and tables (2026-12-29)
+
+Every edit classifies the lists, the document index (headings, footnotes, numbers) and the list
+markers of the whole document. For each syntax node, and for each marker, all three looked at
+every table, so the work grew with nodes times tables. The table parser returns tables in
+document order and never overlapping, so one table can be the answer, and a binary search finds
+it: `markdownRangeContained` and `protectedMarker` in `src/editor/markdown/markdownSyntax.ts`. The
+lists and markers no longer enter blocks that hold only inline text, a list item finds its parent
+in a map instead of a search through all items, and node objects are made only where a node is
+looked into. A link by reference, `[text][label]`, had the same fault: looking for its definition
+compared every node with every table before it looked at the node's name. No rule changed.
+
+Lists are still classified over the whole document. Doing it only around an edit was left out:
+in a CPU profile of the result the lists and the index take about 8 of 30 ms a key, so it could
+not reach the target by itself, and it would need its own proof of equal results.
+
+### Verification
+
+Typing, in a real window on macOS with VS Code 1.150: 60 letters into a paragraph, each timed in
+the page from the dispatch to the end of the layout measurement. The document repeats a heading,
+a paragraph with strong text, code and a link, a list of two items and a table of one row.
+
+| Document | Before, median of each run | After, median of each run |
+| --- | --- | --- |
+| 18,338 lines, 1,667 lists and tables | 259.9 and 263.0 ms (95%: 707 and 737) | 30.5, 30.8 and 29.8 ms (95%: 37, 39 and 37) |
+| The same with one numbered list and one link by reference | 381.3 ms (95%: 833), one run | 58.1 ms (95%: 81), one run |
+| 100,002 lines, 9,091 lists and tables | not measured | 169.5 ms (95%: 185), one run |
+
+The builds ran alternately, without a profiler, before milestone 15 was merged in; the third run
+and the second row include the change to reference links. In plain Node, on 18,337 lines of such
+blocks, the index went from 116 to 4 ms and the lists from 204 to 4 ms, and both now grow in
+proportion to the length. With milestones 15 to 17, 19 and 20 merged in,
+`node scripts/edh-diff-check.mjs --only=measure --measure` gives 34.6 ms a key in the live editor
+alone and 37.9 ms in a comparison, against the 254 and 262 ms of milestone 15.
+
+- Red first: `src/test/markdownClassificationWork.test.ts` counts how often a table's position is
+  read. The old code failed it for the index, the markers and the reference link, for example
+  84,550 reads for 1,151 nodes and 50 tables. It also compares both lookups with looking at every
+  range.
+- Same results: lists, index and markers of the old and the new build were compared on every
+  fixture, on the generated document and on 91,000 distinct documents shuffled from lines of
+  the fixtures, with the plain parser and the editor's language, at two tab sizes; links and the
+  whole preview and presentation as well, except the two whole projections on the documents over
+  200,000 characters. No difference.
+- With milestones 15 to 17, 19 and 20 merged in: `npm test` exit 0, 222 of 222 and both bundle
+  checks; `npm run test:agent` 50 of 50. In a real window, exit 0 each: the visual check with both
+  screenshots opened, the structure-control, toggle, save-and-typing, editing-surface,
+  editor-state (12 sections), find (22) and wikilink (18) checks, the comparisons (39 sections,
+  default theme), the rendering check (25 of 25) and the whole-surface release check (17 of 17).
+- The preview-only run failed three of its 15 checks there, and the same three on `main` without
+  this change. The first counted inline code on the whole page, where the hidden sample that
+  measures rows (milestone 20) has the same class, and stopped with its own document loaded; the
+  two after it looked for text that document does not have. The check now counts in the document's
+  text. On the commit with that correction, which changes no code of the extension: 15 of 15, and
+  exit 1 on the console warning of Q10 only; `npm run test:agent` 50 of 50.
+- In a window without the focus the first of these checks fails for another reason, as source at
+  the caret shows only with it. The preview-only run does not emulate the focus.
+
+An independent review of the change found no input that alters a result. It found that no test
+gave the marker lookup more than one table, and the reference link; both are in this milestone.
+
+Not exercised: the code-highlighting host check; the comparisons in the light and high contrast
+themes on the merged tree; Windows and Linux outside GitHub's checks; typing at 100,000 lines on
+the old build.
 
 ## Milestone 19: inline view and unchanged regions in rendered comparisons (2026-12-29)
 
@@ -1311,13 +1377,6 @@ real focus; a screen reader; input methods; the fading of a scrollbar when the p
 
 ## Known gaps and findings
 
-- **Typing is slow in a long document full of lists.** 254 ms a key at 18,338 lines with 1,667
-  short lists and tables, measured on 2026-12-29 in the ordinary live editor; a comparison adds
-  nothing to it. A profile puts 90% of the time in `classifyMarkdownLists` and
-  `markdownDocumentIndex`: on every edit they walk the whole syntax tree, and
-  `classifyMarkdownLists` compares each node with every table of the document. Milestone 7 measured
-  28 ms at 100,000 lines on another document.
-
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
   `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written
   without the quotes Obsidian expects there; an open note other than the one being edited
@@ -1334,8 +1393,15 @@ real focus; a screen reader; input methods; the fading of a scrollbar when the p
   the right end of the first two lines there (milestone 7).
 - **A current match inside syntax that a table cell's preview hides has no mark** until the
   cell takes the caret, which shows the cell's source (milestone 7).
-- **Typing costs 28 ms a keystroke at 100,000 lines**, measured in milestone 7 with find
-  closed. The spec's target at that size is 16 ms.
+- **Typing is slower than the target in long documents.** The spec wants rendering to add at most
+  8 ms a key at 10,000 lines and 16 ms at 100,000, in 95% of cases. The whole time a key takes was
+  measured: a median of 28 ms at 100,000 mostly plain lines (milestone 7, find closed), and with a
+  list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 18).
+  It now grows with the length of the document and is spread over several passes over all of it:
+  the lists and the index, the list markers, the preview parts, and CodeMirror's comparison of
+  decorations and table heights. A numbered list or a footnote anywhere in the document makes
+  each key project the preview of the whole document again; that is about half of the 58 ms
+  measured with one.
 - **A replacement rewrites the whole of each cell it changes**, as an edit typed into the cell
   does: elsewhere in that cell `<br/>` becomes `<br>`, `&vert;` the numeric entity, and a
   non-breaking space a space. Replace All does this in every cell it touches. The README says
@@ -1377,8 +1443,8 @@ real focus; a screen reader; input methods; the fading of a scrollbar when the p
 - **No linter** (Q06).
 - **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
   `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.
-- **Performance targets are unmeasured for the current design.** The spec's large-file targets
-  were last measured on version 0.1.174.
+- **Most performance targets are unmeasured for the current design.** Apart from typing
+  (milestones 7 and 18), the spec's large-file targets were last measured on version 0.1.174.
 - **Manual coverage never recorded:** OS input method sessions and a screen reader.
 - **`scripts/` is flat**, and some case modules are named for when they were written (P08).
 - **The README screenshot is the only image.** It shows the dark theme.
