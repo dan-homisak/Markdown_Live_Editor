@@ -255,7 +255,7 @@
   .cm-editor .mlrt-property-suggestions li[aria-selected] .cm-completionDetail { color: HighlightText; }
 }
 
-/* Notes after `[[` and tags in properties use the stock editor's suggest
+/* The lists around the caret and the tags in properties use the stock editor's suggest
    widget: its colors, the editor's font and line height, twelve rows, a kind
    icon, matched characters in bold, and the detail quiet on the right. */
 .cm-editor .cm-tooltip.cm-tooltip-autocomplete.mlrt-suggest-widget {
@@ -296,6 +296,8 @@
   padding: 0;
   font: inherit;
 }
+/* The lists the shared controller places itself, at the caret. */
+.cm-editor .cm-tooltip.mlrt-suggest-list { position: fixed; }
 .cm-editor .cm-tooltip.mlrt-suggest-widget > ul > li.mlrt-suggest-option {
   display: flex;
   align-items: center;

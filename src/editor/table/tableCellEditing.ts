@@ -49,6 +49,7 @@ import {
 import { holdTableColumnSizingWhileTyping } from "./tableLayout";
 import { tableEditorScope } from "../editorScope";
 import { TABLE_CELL_COMMIT_EVENT, writeCellValue } from "./tableSourceWrite";
+import { registerCellEditor } from "./cellEditors";
 
 export { TABLE_CELL_COMMIT_EVENT };
 
@@ -90,6 +91,10 @@ export function bindTableEditing(
     writeCellValue(view, wrapper, cell, { scrollSnapshot });
     restoreFocusAfterWrite(view, wrapper, cell, caretOffset);
   };
+
+  registerCellEditor(wrapper, (cell, snapshot) => {
+    if (!view.state.readOnly) applyCellEditSnapshotChange(view, cell, snapshot, write, scheduleTableLayout);
+  });
 
   const wrapCellSelection = (cell: HTMLElement, character: string): boolean => {
     if (view.state.readOnly || view.state.facet(markdownRenderingOptionsFacet).readOnly) return false;

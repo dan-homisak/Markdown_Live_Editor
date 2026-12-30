@@ -41,7 +41,7 @@ import {
 import {
   applyWikiLinkStatus, createWikiLinkStatusExtension, invalidateWikiLinkStatus,
 } from "../editor/markdown/markdownWikiLinkStatus";
-import { markdownSuggestionProvider } from "../editor/markdown/markdownSuggestions";
+import { markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
 import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighlighting";

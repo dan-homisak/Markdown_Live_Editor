@@ -1,0 +1,41 @@
+/** What a row of a list stands for; it picks the icon. */
+export type SuggestRowType = "note" | "file" | "alias" | "tag";
+
+const SVG = "http://www.w3.org/2000/svg";
+/** A page with a folded corner. */
+const PAGE = "M4 1.5h5.5L12.5 4.5v10h-8.5z M9.5 1.5v3h3";
+
+interface IconPath { readonly d: string; readonly filled?: boolean }
+const PATHS: Record<Exclude<SuggestRowType, "tag">, readonly IconPath[]> = {
+  note: [{ d: PAGE }],
+  // An alias adds an arrow, another file a filled corner.
+  alias: [{ d: PAGE }, { d: "M6 10.5h4.5 M8.5 8.5l2 2-2 2" }],
+  file: [{ d: PAGE }, { d: "M9.5 1.5v3h3z", filled: true }],
+};
+
+/** A small glyph before each suggestion, as the stock widget shows a kind icon. */
+export function suggestIcon(document: Document, type: SuggestRowType): HTMLElement {
+  const icon = document.createElement("span");
+  icon.className = `mlrt-suggest-icon mlrt-suggest-${type}`;
+  icon.setAttribute("aria-hidden", "true");
+  if (type === "tag") {
+    icon.textContent = "#";
+    return icon;
+  }
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  for (const { d, filled } of PATHS[type]) {
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("fill", filled ? "currentColor" : "none");
+    if (!filled) {
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-linejoin", "round");
+    }
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  icon.append(svg);
+  return icon;
+}
