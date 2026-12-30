@@ -14,8 +14,9 @@ can type into, select and paste across. Your file stays plain Markdown the whole
   table cells alike.
 - **Multiple cursors.** `Ctrl+D`, `Ctrl+Shift+L`, `Alt+click` and the other multi-cursor
   commands of VS Code, for typing in many places at once.
-- **Compare versions.** Any Markdown comparison in VS Code can be shown rendered, side by side or
-  inline, with the colors, alignment and shortcuts of VS Code's own diff editor.
+- **Compare versions.** Pick an earlier save, a commit, a branch or another file from the title bar.
+  Any Markdown comparison in VS Code is shown rendered, side by side or inline, with the colors,
+  alignment and shortcuts of VS Code's own diff editor.
 - **Note titles and dates.** After `[[`, your own title templates fill in a new note's name.
   After `@`, `@next friday` becomes a date. Both work in text and in table cells.
 - **Nothing proprietary.** Every edit is written straight to the `.md` file through VS Code's own
@@ -449,7 +450,21 @@ puts it back as a line above the one with the caret.
 
 ## Comparing versions
 
-Open a comparison of a Markdown file as you always do: from Source Control, with **Compare
+**Choose what to compare with** by the compare icon in the title bar, which every Markdown file has at
+all times, or by the command **Compare with...**. One list has everything, and typing searches all of
+it:
+
+- **Last Save**, while the file has changes you have not saved, **Staged Changes**, **Last Commit**, and
+  **Start of This Branch**: where the branch you are on left the one it was made from.
+- Earlier saves of the file, as VS Code keeps them for its Timeline, with what made them.
+- Commits that changed the file, all branches, on your computer and on the remote, and tags. Type a
+  hash or something like `HEAD~3` for a commit that is not in the list.
+- Another Markdown file.
+
+The branch or the like you chose last stands first, so `Enter` takes it again. The file keeps its own
+tab. In a comparison that is open the icon changes what it compares with, in the same tab.
+
+A comparison can also be opened as you always do: from Source Control or the Timeline, with **Compare
 Selected**, or from an extension such as GitLens. It opens rendered, with the original on the left
 and the changed file on the right. The eye icon in the title bar, or `Ctrl+Alt+M` (`Cmd+Ctrl+M` on
 macOS), switches to the raw comparison and back. One you switched to raw stays raw until you close it.
@@ -565,6 +580,7 @@ Available from the Command Palette under **Markdown Live Editor**.
 | Find | `Ctrl+F` (`Cmd+F` on macOS) |
 | Replace | `Ctrl+H` (`Cmd+Option+F` on macOS) |
 | Undo, Redo | VS Code's own shortcuts |
+| Compare with... | The compare icon in the title bar |
 | Next Change, Previous Change | `Alt+F5`, `Shift+Alt+F5` in a rendered comparison |
 | Toggle Inline View, Toggle Collapse Unchanged Regions | |
 | Collapse All Unchanged Regions, Show All Unchanged Regions | |
@@ -597,6 +613,9 @@ Available from the Command Palette under **Markdown Live Editor**.
 - For a rendered comparison, VS Code's workspace storage keeps the address and the title of the
   original, so that the tab survives a restart. It keeps no content, and it forgets closed
   comparisons when VS Code starts again.
+- **Compare with...** reads VS Code's list of the file's earlier saves from your user data folder, and
+  asks VS Code's Git extension for commits and branches. It changes neither, and remembers only the
+  name of the branch or tag you chose last. In a remote window the saves are not listed.
 - Documents are never executed: HTML is inert, code blocks only display, and images are not
   fetched.
 - A new note is created only when you follow a link to it, name it from a template or open a day's

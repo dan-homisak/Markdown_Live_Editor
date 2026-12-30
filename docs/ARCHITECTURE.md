@@ -45,7 +45,7 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | Path | Role |
 | --- | --- |
 | `src/extension.ts` | The host side: activation, commands, the editor provider, the edit queue, link opening, settings, and the HTML shell with its Content Security Policy |
-| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), the titles written from templates (`src/host/noteTitles.ts`), the creation of notes (`src/host/noteCreation.ts`), which stock comparisons open rendered by themselves (`src/host/automaticComparisons.ts`), the view commands that write the stock diff settings (`src/host/diffSettings.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), the wrapper around the diff engine (`src/host/diffComputer.ts`), and the worker thread it runs in (`src/host/diffService.ts`, `src/host/diffWorker.ts`) |
+| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), the titles written from templates (`src/host/noteTitles.ts`), the creation of notes (`src/host/noteCreation.ts`), the list of what to compare with (`src/host/compareWith.ts`), the saves and the text on disk it offers (`src/host/savedVersions.ts`) and what Git has (`src/host/gitVersions.ts`), which stock comparisons open rendered by themselves (`src/host/automaticComparisons.ts`), the view commands that write the stock diff settings (`src/host/diffSettings.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), the wrapper around the diff engine (`src/host/diffComputer.ts`), and the worker thread it runs in (`src/host/diffService.ts`, `src/host/diffWorker.ts`) |
 | `src/webview/liveEditor.ts` | Webview entry: creates the editor, talks to the host, tracks pending edits and acknowledgements |
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
@@ -328,6 +328,13 @@ open in both.
   file; with unsaved changes the toggle therefore opens the plain file, closes the diff, and turns
   the plain tab into the comparison. That last step takes the focus and works on the active editor, so
   where the focus has to stay elsewhere the comparison opens beside the plain tab instead.
+- **Choosing the original.** `compareWith` in the entry file asks `chooseComparison`, which fills one quick pick
+  from several sources, each as it answers. What the rows are and in which order is decided in
+  `src/shared/comparisonChoices.ts`, without VS Code. Commits and branches come from the API of the built-in
+  Git extension, and their texts through its `git:` documents. VS Code has no API for the saves it keeps: the
+  listing is read from the user data folder, checked, and left out when it does not have the known form. The
+  texts come through VS Code's own `vscode-local-history` documents. The text on disk is a document of this
+  extension (`SavedTextProvider`), which follows the file.
 - **Opening by itself.** `onDidChangeTabs` reports stock diffs that open or come to the front, and
   `AutomaticComparisons` (`src/host/automaticComparisons.ts`) says which of them to replace. A tab is
   marked while it is replaced, so that events of its own swap start nothing, and when it is read raw;
