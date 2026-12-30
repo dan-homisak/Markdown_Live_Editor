@@ -71,6 +71,6 @@ opening or the Content Security Policy.
   create `settings.local.json` in this folder (ignored).
 - New skills are picked up on the next turn of the same session; a new `agents` folder loads at
   the next session start. Both were seen here on 2026-11-13.
-- Status on 2026-11-13: tested by unit tests, by hand, and against a real session transcript.
-  PostToolUse and UserPromptSubmit were seen firing in a live session. SessionStart, PreCompact
-  and Stop have not been observed live yet; update this line when they are.
+- Status on 2026-12-30: tested by unit tests, by hand, and against a real session transcript. All
+  five hooks have run in live sessions; PreCompact is known from the summary that followed its
+  instructions.

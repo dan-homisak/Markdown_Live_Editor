@@ -1,16 +1,16 @@
 # Session 2026-12-30: keeping the preview of untouched blocks
 
-Status: open · Updated: 2026-12-30
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
-- Working on: branch `numbered-list-preview`. A numbered list, a footnote or a contents list no
-  longer makes every key project the preview of the whole document again.
-- Next step: merge the pull request and install; the installed version loses text typed after a
-  code fence on the last line.
+- Working on: nothing. Milestone 21 in [PROGRESS](../PROGRESS.md) is merged: a numbered list, a
+  footnote or a contents list no longer makes every key project the whole preview again, and text
+  typed after a code fence on the last line reaches the file.
+- Next step: the next steps in PROGRESS.
 - Waiting on a decision: nothing
-- Uncommitted: see git
-- Installed: 0.1.263, without this change
+- Uncommitted: clean
+- Installed: 0.1.264, with this change
 
 ## Direction
 

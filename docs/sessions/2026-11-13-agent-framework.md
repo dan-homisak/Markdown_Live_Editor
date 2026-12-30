@@ -1,14 +1,13 @@
 # Session 2026-11-13: agent framework and repository cleanup
 
-Status: open · Updated: 2026-11-13
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
 - Working on: nothing in flight. All four milestones in [PROGRESS](../PROGRESS.md) are done:
   the framework, the cleanup, the purpose-built fixtures and repairs, and the history cleanup.
-- Next step: run the code-highlighting check against its new fixture, then investigate Q10.
-- Waiting on a decision: Q02, Q03 and Q08 remain open. Whether the dated reports stay is
-  undecided; they were kept.
+- Next step: none here. The code-highlighting check on Windows and Q10 are in PROGRESS.
+- Waiting on a decision: nothing. Q08 stays open in the register.
 - Uncommitted: nothing. `main` was rewritten and force-pushed on 2026-11-13.
 - Installed: 0.1.233.
 
@@ -131,3 +130,9 @@ Status: open · Updated: 2026-11-13
   old pull-request reference on the hosting service still reaches 69 early commits; they were
   searched and hold no local path.
 - Decided (agent): commits carry no tool attribution line, under the public-repository rules.
+
+### 7. Closed
+
+- Learned: Q02 and Q03 were answered on 2026-12-29 by A36 and A35, and Q05 by A34. The dated reports
+  stay; deleting one needs approval.
+- Open: Q06, Q07, Q08 and Q10, in [DECISIONS](../DECISIONS.md).

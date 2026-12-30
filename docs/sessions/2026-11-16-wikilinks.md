@@ -1,15 +1,15 @@
 # Session 2026-11-16: wikilinks in a workspace folder
 
-Status: open · Updated: 2026-11-16
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
 - Working on: step 1 of wikilink support (A31) is built, reviewed twice and verified:
   milestone 8 in [PROGRESS](../PROGRESS.md).
-- Next step: the later steps in P12, each after its own approval. Before any of them, the two
-  facts about Obsidian in Q12 and Q13 are worth checking in the application.
+- Next step: none here. Suggestions, the first of the later steps in P12, came with milestone 9; the
+  others each need approval.
 - Waiting on a decision: nothing blocks. P12 is proposed, Q12 and Q13 are open.
-- Uncommitted: nothing. Milestone 8 is committed on `main` and not pushed.
+- Uncommitted: nothing. Milestone 8 is on `main` and pushed.
 - Installed: 0.1.246, the committed tree.
 
 ## Direction
@@ -67,3 +67,7 @@ Status: open · Updated: 2026-11-16
   passed all 15 checks and three failed between 2 and 6, different ones each time, one of
   those on the commit before this milestone. Not explained.
 - Checks: the results of the final tree are in the Verification section of milestone 8.
+
+### 4. Closed
+
+- Open: Q12 and Q13, in [DECISIONS](../DECISIONS.md).
