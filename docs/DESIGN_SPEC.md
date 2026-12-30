@@ -71,7 +71,8 @@ Apply these controls only to an intentional non-table source selection in a pars
 | Key | Behavior |
 | --- | --- |
 | Up/Down | Preserve normal visual-column movement, but clamp a destination in a list's indentation/marker area to the start of item text. Respect wrapped visual lines. Table-boundary navigation has first refusal. |
-| Home | Go to item text start; pressing it there goes to the literal source-line start. |
+| Home / Shift+Home | In a list item, go to item text start; pressing it there goes to the literal source-line start. |
+| Home / End, elsewhere | The edge of the visible row, and at the start of an indented line its text first, as in the stock editor. In a table cell the edge of the visible row; with whole cells selected, the first or last cell of the row. Neither key ever scrolls the document away from the caret, also where the system binds them to scrolling. |
 | Enter | Continue the current bullet, increment an ordered number, or create a new unchecked task. Keep quote/nesting context. |
 | Enter on an empty item | Outdent a nested item once; exit an empty top-level list item. |
 | Tab / Shift+Tab | Nest/unnest the current item and its descendants, or a supported selected group of list items. |

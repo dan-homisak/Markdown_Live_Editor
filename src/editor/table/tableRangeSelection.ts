@@ -954,7 +954,8 @@ export function bindTableRangeSelection(
       event.key === "ArrowDown" ||
       event.key === "ArrowLeft" ||
       event.key === "ArrowRight" ||
-      event.key === "Tab"
+      event.key === "Tab" ||
+      isRowBoundaryKey(event)
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -998,7 +999,7 @@ export function bindTableRangeSelection(
         );
         return;
       }
-      const delta = keyDelta(event);
+      const delta = keyDelta(event, latestTable.columnCount);
       const nextHead = clampAddress(
         {
           row: selection.head.row + delta.row,
@@ -1756,7 +1757,16 @@ function clampAddress(
   };
 }
 
-function keyDelta(event: KeyboardEvent): TableCellAddress {
+/** Home and End go to the first and the last cell of the row. */
+function isRowBoundaryKey(event: KeyboardEvent): boolean {
+  return (event.key === "Home" || event.key === "End") && !event.altKey && !event.ctrlKey && !event.metaKey;
+}
+
+/** How far a key moves; the table's edges stop it. */
+function keyDelta(event: KeyboardEvent, columnCount: number): TableCellAddress {
+  if (event.key === "Home" || event.key === "End") {
+    return { row: 0, column: event.key === "Home" ? -columnCount : columnCount };
+  }
   if (event.key === "ArrowUp") {
     return { row: -1, column: 0 };
   }
