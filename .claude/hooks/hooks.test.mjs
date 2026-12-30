@@ -2,10 +2,12 @@
 //   node --test .claude/hooks/hooks.test.mjs
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { loadState, readTail, workingRoot } from './lib.mjs';
 import { readOnlyVerdict } from './read-only-bash.mjs';
 import {
@@ -14,6 +16,7 @@ import {
   decideNudge,
   editedJournal,
   lastUsage,
+  latestOpenJournal,
   listJournals,
   ownerMessages,
   parseJournal,
@@ -23,13 +26,13 @@ import {
   run,
   sessionStartOutput,
 } from './session-journal.mjs';
-import { docsGate, privacyGate, stopGate } from './stop-gate.mjs';
+import { docsGate, privacyGate, remoteGate, rememberLeft, stopGate, unsavedIn } from './stop-gate.mjs';
 
 // Hooks prefer CLAUDE_PROJECT_DIR; tests pass their own project folder through `cwd`.
 delete process.env.CLAUDE_PROJECT_DIR;
 delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 
-const temp = mkdtempSync(join(tmpdir(), 'mlrt-hooks-'));
+const temp = realpathSync.native(mkdtempSync(join(tmpdir(), 'mlrt-hooks-')));
 after(() => rmSync(temp, { recursive: true, force: true }));
 
 function project(name) {
@@ -389,5 +392,119 @@ describe('stop gate', () => {
     assert.match(decision.reason, /Docs check failed[\s\S]*docs\/X\.md[\s\S]*broken relative link/);
     assert.equal(stopGate({ input: { stop_hook_active: true }, root, turnStartMs: 1, checks }), null);
     assert.equal(stopGate({ input: {}, root, turnStartMs: 1, checks: { privacy: pass, docs: pass, list } }), null);
+  });
+});
+
+describe('the remote', () => {
+  writeFileSync(join(temp, 'gitconfig'), '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: join(temp, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (cwd, ...args) => {
+    const result = spawnSync('git', args, { cwd, encoding: 'utf8', env });
+    assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  // Runs a hook as Claude Code does: its own process, the input on stdin, the project in the environment.
+  const hook = (root, name, args, input) => {
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL(`./${name}`, import.meta.url)), ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...env, CLAUDE_PROJECT_DIR: root },
+      input: JSON.stringify({ session_id: 's', cwd: root, ...input }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const stop = (root, input = {}) => {
+    const printed = hook(root, 'stop-gate.mjs', [], input);
+    return printed ? JSON.parse(printed).reason : '';
+  };
+
+  function clones(name) {
+    const dir = join(temp, name);
+    mkdirSync(dir);
+    git(dir, 'init', '-q', '--bare', 'remote.git');
+    git(dir, 'clone', '-q', 'remote.git', 'a');
+    const a = join(dir, 'a');
+    mkdirSync(join(a, 'scripts'));
+    // Checkers that always pass: these tests are about the remote.
+    for (const file of ['check-docs.mjs', 'check-privacy.mjs']) writeFileSync(join(a, 'scripts', file), '');
+    writeFileSync(join(a, '.gitignore'), '.local/\n.claude/worktrees/\n');
+    git(a, 'add', '-A');
+    git(a, 'commit', '-qm', 'Start');
+    git(a, 'push', '-q', '-u', 'origin', 'main');
+    git(dir, 'clone', '-q', 'remote.git', 'b');
+    return { a, b: join(dir, 'b') };
+  }
+
+  it('starts a session on the newest code and shows the journal that came with it', () => {
+    const { a, b } = clones('remote-start');
+    mkdirSync(join(a, 'docs', 'sessions'), { recursive: true });
+    writeFileSync(join(a, 'docs', 'sessions', '2026-11-13-sample.md'), JOURNAL);
+    git(a, 'add', '-A');
+    git(a, 'commit', '-qm', 'Add a journal');
+    git(a, 'push', '-q');
+    const printed = hook(b, 'session-journal.mjs', ['session-start'], { source: 'startup' });
+    assert.match(printed, /`main`: brought up to date with origin\/main, 1 new commit/);
+    assert.match(printed, /Latest open session journal: docs\/sessions\/2026-11-13-sample\.md/);
+    assert.equal(git(b, 'rev-parse', 'HEAD'), git(a, 'rev-parse', 'HEAD'));
+  });
+
+  it('does not move the checkout after a compaction', () => {
+    const { a, b } = clones('remote-compact');
+    git(a, 'commit', '-q', '--allow-empty', '-m', 'Newer');
+    git(a, 'push', '-q');
+    const before = git(b, 'rev-parse', 'HEAD');
+    assert.doesNotMatch(hook(b, 'session-journal.mjs', ['session-start'], { source: 'compact' }), /brought up to date/);
+    assert.equal(git(b, 'rev-parse', 'HEAD'), before);
+  });
+
+  it('asks for a push of what the session did in a worktree it only named by path', () => {
+    const { b } = clones('remote-stop');
+    writeFileSync(join(b, 'before.txt'), 'was here before\n');
+    hook(b, 'session-journal.mjs', ['session-start'], { source: 'startup' });
+    assert.equal(stop(b), '', 'what was there before the session is not its work');
+
+    const worktree = join(b, '.claude', 'worktrees', 'task');
+    git(b, 'worktree', 'add', '-q', '--no-track', '-b', 'task', worktree, 'origin/main');
+    writeFileSync(join(worktree, 'new.txt'), 'new\n');
+    hook(b, 'session-journal.mjs', ['post-tool'], { tool_name: 'Write', tool_input: { file_path: join(worktree, 'new.txt') } });
+    const reason = stop(b);
+    assert.match(reason, /not on the remote yet[\s\S]*in \.claude\/worktrees\/task, `task`: 1 uncommitted file \(new\.txt\)/);
+    assert.doesNotMatch(reason, /before\.txt/);
+
+    git(worktree, 'add', '-A');
+    git(worktree, 'commit', '-qm', 'Add new');
+    assert.equal(stop(b, { stop_hook_active: true }), '', 'it asks once per turn');
+    assert.match(stop(b), /`task`: 1 commit not pushed/, 'a commit made in answer still misses its push');
+    git(worktree, 'push', '-q', '-u', 'origin', 'task');
+    assert.equal(stop(b), '');
+  });
+
+  it('does not ask again about what was left alone knowingly, until it changes', () => {
+    const { b } = clones('remote-left');
+    hook(b, 'session-journal.mjs', ['session-start'], { source: 'startup' });
+    writeFileSync(join(b, 'theirs.txt'), 'made by someone else\n');
+    assert.match(stop(b), /theirs\.txt/);
+    assert.equal(stop(b, { stop_hook_active: true }), '');
+    assert.equal(stop(b), '');
+    writeFileSync(join(b, 'theirs.txt'), 'made by someone else, then changed\n');
+    assert.match(stop(b), /theirs\.txt/);
+  });
+
+  it('puts the failed checks before the push', () => {
+    const work = { root: temp, branch: 'task', files: [], commits: 1, fingerprint: 'f' };
+    const checks = { privacy: () => ({ ok: false, output: 'leak' }), docs: () => ({ ok: true, output: '' }), list: () => [] };
+    const { reason } = stopGate({ input: {}, root: temp, unsaved: [work], turnStartMs: 1, checks });
+    assert.ok(reason.indexOf('Privacy check failed') < reason.indexOf('not on the remote yet'));
+    assert.equal(remoteGate({ project: temp, unsaved: [] }), null);
+    assert.deepEqual(unsavedIn([temp], { [temp]: 'f' }, () => work), []);
+    assert.deepEqual(rememberLeft([work], {}), {});
+    assert.deepEqual(rememberLeft([work], { [temp]: 'f' }), { [temp]: 'f' });
+  });
+
+  it('takes the newest open journal by its date, not by the time of the file', () => {
+    const open = (rel, updated, mtimeMs) => ({ rel, status: 'open', updated, mtimeMs });
+    const journals = [open('old', '2026-11-13', 9), open('new', '2026-12-30', 5), { ...open('closed', '2026-12-31', 9), status: 'closed' }];
+    assert.equal(latestOpenJournal(journals).rel, 'new');
   });
 });

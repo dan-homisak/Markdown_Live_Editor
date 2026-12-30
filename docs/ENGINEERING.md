@@ -44,26 +44,39 @@ escalate a concrete blocker or design change.
 
 ## Branches and parallel work
 
-Agents do all of this themselves (A35). The main checkout stays on `main` and clean; nobody works
-in it. Each task has its own branch in its own worktree, so agents never share files.
+Agents do all of this themselves (A35), several at a time and on more than one computer. The
+computers share nothing but the remote, so every session starts from it and leaves its work on it
+(A49). The main checkout stays on `main` and clean; nobody works in it. Each task has its own branch
+in its own worktree, so agents never share files. A branch has one agent at a time.
 
-1. **Start** from the newest `main`:
-   `git fetch origin`, then `git worktree add .claude/worktrees/<task> -b <task> origin/main`, then
-   `npm ci` and `npm run compile` in it. A worktree the agent's own tool made serves as well. Look
-   at the open pull requests first (`gh pr list`): when one changes the same files, either wait
-   for it or start from its branch and say so.
-2. **Work.** Commit at milestones and push the branch. Open the pull request with `gh pr create`
-   when the work is complete; its text follows the "Public repository" rules.
-3. **Bring in `main`** before merging: `git fetch origin`, `git merge origin/main`. Merge, do not
+1. **Synchronize** with `npm run sync`, at the start of a session and again before the next task of a
+   long one. In Claude Code the SessionStart hook runs it and its report is already in the
+   conversation. It fetches, moves the checkout and the main checkout forward where nothing can be
+   lost, and names the rest: commits on both sides, uncommitted changes in the way, unmerged branches
+   on the remote with the files they change, and work that is on this computer only. When the remote
+   cannot be reached, say so, and do not merge until a fetch has succeeded.
+2. **Start** from the newest `main`:
+   `git worktree add .claude/worktrees/<task> --no-track -b <task> origin/main`, then `npm ci` and
+   `npm run compile` in it. A worktree the agent's own tool made serves as well. When an unmerged
+   branch changes the same files, either wait for it or start from it and say so. To continue a
+   branch that another computer pushed, when that is the task:
+   `git worktree add .claude/worktrees/<task> <task>`.
+3. **Work.** Commit at milestones and push each time, from the first commit on
+   (`git push -u origin <task>`): a pushed branch is how the others see what is being changed. Every
+   turn ends with the work pushed, finished or not. When a push is refused because the branch moved,
+   fetch, merge `origin/<task>` and push again. Open the pull request with `gh pr create` when the
+   work is complete; its text follows the "Public repository" rules.
+4. **Bring in `main`** before merging: `git fetch origin`, `git merge origin/main`. Merge, do not
    rebase: a pushed branch is never rewritten. In a conflict keep what both sides meant. In
    DECISIONS and PROGRESS keep both entries; when an ID or a milestone number was taken on `main`
    meanwhile, the branch renumbers its own. Run the checks again when code came in.
-4. **Merge** with `gh pr merge <number> --merge --match-head-commit <commit>` when all of this
+5. **Merge** with `gh pr merge <number> --merge --match-head-commit <commit>` when all of this
    holds: it is what was asked for; nothing in it still needs approval; the checks TESTING names
    passed locally, host checks included; the run on GitHub is green for that commit; and
-   `origin/main` is contained in it. If `main` moved, go back to step 3. GitHub enforces the last two
-   and accepts no direct push to `main` (A37); the others are the agent's to check.
-5. **Install and clean up.** Fetch, `git switch --detach origin/main` in the same worktree,
+   `origin/main` is contained in it. If `main` moved, go back to step 4: pull requests that are
+   ready together go in one after another. GitHub enforces the last two and accepts no direct push
+   to `main` (A37); the others are the agent's to check.
+6. **Install and clean up.** Fetch, `git switch --detach origin/main` in the same worktree,
    `./Build_and_Install`. Bring the main checkout along with `git pull --ff-only` if it is on `main`
    and clean. Delete the merged branch on the remote. Remove the worktree with
    `git worktree remove`, without `--force`: a refusal means that something in it is not saved.
@@ -76,6 +89,20 @@ What the worktrees of one computer still share:
 | The extension installed in VS Code | Finished work only (A36). Installing takes a lock too, and an older `main` is refused |
 | The stash | Do not use it; commit on the branch instead |
 | The list of private names | Read from the main checkout, because git ignores it |
+
+What computers do not share, because git does not carry it:
+
+| Only on its own computer | What to do |
+| --- | --- |
+| Commits that were not pushed, uncommitted files, the stash | Push at the end of every turn. `npm run sync` names what is left over from earlier sessions |
+| The extension installed in VS Code | When `npm run sync` brought in commits from another computer, the build installed here is older. `./Build_and_Install` in the main checkout installs the newest |
+| `node_modules/` and the build outputs | `npm ci` when the report says that the locked packages changed, then `npm run compile` |
+| The list of private names, `.local/private-terms.txt` | Copy it by hand to the main checkout of each computer. Without it `npm run check:privacy` covers paths only, and says so |
+
+A new computer needs git, Node.js 24, VS Code and a signed-in `gh`; then a clone, `npm ci`,
+`npm run compile` and the list of private names. Use a fresh clone, never one made before 2026-11-13:
+the history was rewritten then to remove files (A25), and a branch from before it shares no commit
+with `main`. Such a branch is never pushed or merged; the sync commands recognize it and say so.
 
 Split work for several agents by feature or by area of the code, not by layer: two agents that
 both edit `src/webview/liveEditor.ts` or `src/extension.ts` will conflict. When a piece needs another
