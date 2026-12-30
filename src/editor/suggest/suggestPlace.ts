@@ -30,6 +30,8 @@ export interface SuggestPlace {
   documentLine(): number;
   /** Names a place in the text: the same for as long as nothing before it changes. */
   key(offset: number): string;
+  /** Remembers the selection of this place, and gives a way back to it: false when it is gone. */
+  leave(): (() => boolean) | null;
   /** Whether `offset` of the line is in code or markup, where nothing is suggested. */
   inCode(offset: number): boolean;
   /** Writes a plan for the line as one Undo step. */
@@ -78,6 +80,9 @@ export class TextPlace implements SuggestPlace {
 
   key(offset: number): string { return `text:${this.from + offset}`; }
 
+  /** The editor keeps the text's selection while something else has the focus. */
+  leave(): () => boolean { return () => { this.view.focus(); return true; }; }
+
   inCode(offset: number): boolean { return codeAt(markdownRenderTree(this.view.state), this.from + offset); }
 
   write(plan: InlinePlan, userEvent = "input"): void {
@@ -105,13 +110,15 @@ export class CellPlace implements SuggestPlace {
     return cell && cellAddress(cell) === this.address ? cell : null;
   }
 
-  /** Gives the cell the focus back with the selection it had; false when it is gone. */
-  focus(anchor: number, head: number): boolean {
-    const cell = Array.from(this.view.dom.querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR)).find(each => cellAddress(each) === this.address);
-    if (!cell) return false;
-    cell.focus({ preventScroll: true });
-    setCellSelectionOffsets(cell, anchor, head);
-    return true;
+  leave(leaving = this.element()): (() => boolean) | null {
+    const selection = leaving && getCellSelectionOffsets(leaving);
+    return selection && (() => {
+      const cell = Array.from(this.view.dom.querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR)).find(each => cellAddress(each) === this.address);
+      if (!cell) return false;
+      cell.focus({ preventScroll: true });
+      setCellSelectionOffsets(cell, selection.anchor, selection.head);
+      return true;
+    });
   }
 
   /** A cell can have several lines, and a link or a date is on one of them. */

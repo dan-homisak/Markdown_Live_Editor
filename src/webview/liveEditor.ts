@@ -42,7 +42,7 @@ import {
   applyWikiLinkStatus, createWikiLinkStatusExtension, invalidateWikiLinkStatus,
 } from "../editor/markdown/markdownWikiLinkStatus";
 import { isSuggestEvent } from "../editor/suggest/suggestEvents";
-import { insertNoteTitle } from "../editor/suggest/suggestController";
+import { insertDate, insertNoteTitle } from "../editor/suggest/suggestController";
 import { inlineSuggestionOptions, markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
@@ -684,7 +684,8 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
   if (isInlineSuggestionCommandMessage(message)) {
     if (refusedInOriginal()) return;
     if (editorCompositionActive || view.compositionStarted || deferredHostDocumentDuringEditorComposition) return;
-    insertNoteTitle(view, message.template);
+    if (message.command === "insertTitle") insertNoteTitle(view, message.template);
+    else insertDate(view, message.date);
     return;
   }
   if (isHostMarkdownTaskCommandMessage(message)) {
@@ -927,7 +928,8 @@ function installEditorCommandBridge(root: HTMLElement): void {
     "keydown",
     (event) => {
       // The find widget handles Undo for its own boxes, from its own history.
-      if (isFindWidgetEvent(event)) {
+      // The date picker's boxes have none.
+      if (isFindWidgetEvent(event) || isSuggestEvent(event)) {
         return;
       }
       const command = getUndoRedoCommand(event);
@@ -948,9 +950,9 @@ function installEditorCommandBridge(root: HTMLElement): void {
       if (!(event instanceof InputEvent)) {
         return;
       }
-      if (isFindWidgetEvent(event)) {
+      if (isFindWidgetEvent(event) || isSuggestEvent(event)) {
         // The browser keeps one history for the whole page. Run from the find
-        // widget, its Undo could take back text typed into the document.
+        // widget or the date picker, its Undo could take back text typed into the document.
         if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
           event.preventDefault();
           event.stopImmediatePropagation();

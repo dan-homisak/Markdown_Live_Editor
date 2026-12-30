@@ -443,6 +443,99 @@ try {
     await waitFor(async () => /\[\[\d{12}‸\]\]$/u.test(await place.read()), "the time stamp");
   });
 
+  const inDays = days => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days); };
+  await both("@ lists dates, and Enter writes one over the trigger", async (place, where) => {
+    await type(" @");
+    const { Dates } = await listsShowing(lists => lists.Dates?.labels.length === 7, "the usual dates");
+    assert.deepEqual(Dates.labels, ["Now", "Today", "Yesterday", "Tomorrow", "In 1 hour", "1 hour ago", "Pick a date…"]);
+    assert.equal(Dates.details[3], day(inDays(1)));
+    await screenshot(`dates-${where}`);
+    await type("tom");
+    await listsShowing(lists => lists.Dates?.labels.join() === "Tomorrow", "tomorrow alone");
+    await press("Enter");
+    await closed();
+    assert.equal(await place.read(), `${place.before} [[${day(inDays(1))}]]‸`);
+    await key("z", "KeyZ", 90, process.platform === "darwin" ? 4 : 2);
+    await waitFor(async () => await place.source() === place.written(" @tom"), "one Undo takes the date back");
+  });
+
+  await both("Shift+Enter keeps the words, and a phrase of several words is one date", async (place, where) => {
+    await type(" @in 5 days");
+    await listsShowing(lists => lists.Dates?.labels[0].toLowerCase() === "in 5 days", "the phrase");
+    await press(["Enter", SHIFT]);
+    const bar = where === "cell" ? "\\|" : "|";
+    assert.equal(await place.read(), `${place.before} [[${day(inDays(5))}${bar}in 5 days]]‸`);
+    assert.equal(await liveEval("return cellAt(0,2);"), null, "the table has no new column");
+  });
+
+  await both("names, addresses and times", async place => {
+    await type(" @bob");
+    await sleep(150);
+    assert.deepEqual(await lists(), [], "a name is left alone");
+    await type(" me@to");
+    await sleep(150);
+    assert.deepEqual(await lists(), [], "and so is an address");
+    await type(" @time:n");
+    const { Dates } = await listsShowing(lists => lists.Dates?.labels[0] === "time:now", "the time");
+    await press("Tab");
+    assert.equal(await place.read(), `${place.before} @bob me@to ${Dates.details[0]}‸`);
+    assert.match(Dates.details[0], /^\d\d:\d\d$/u);
+  });
+
+  const picker = () => liveEval("const dom=root.querySelector('.mlrt-date-picker');if(!dom)return null;const box=dom.getBoundingClientRect(),day=root.activeElement?.dataset?.day;return {text:dom.querySelector('.mlrt-date-box').value,preview:dom.querySelector('.mlrt-date-preview').textContent,title:dom.querySelector('.mlrt-date-title').textContent,picked:dom.querySelector('[aria-selected=true]')?.dataset.day,focus:day??root.activeElement?.className,box:{left:box.left,top:box.top,bottom:box.bottom}};");
+  const pickerShowing = (test, label) => waitFor(async () => { const now = await picker(); return now && test(now) ? now : null; }, label);
+  await both("the picker reads words, moves by keys and writes where the caret was", async (place, where) => {
+    await type(" @");
+    await listsShowing(lists => lists.Dates, "the dates");
+    await press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "Enter");
+    const first = await pickerShowing(now => now.focus === "mlrt-date-box", "the picker with its box in focus");
+    assert.deepEqual([first.preview, first.picked], [`[[${day()}]]`, day()], "empty is today");
+    await type("2027-02-26");
+    const typed = await pickerShowing(now => now.picked === "2027-02-26", "the typed day");
+    assert.deepEqual([typed.preview, typed.title], ["[[2027-02-26]]", "February 2027"]);
+    await screenshot(`picker-${where}`);
+    await press("ArrowDown");
+    await pickerShowing(now => now.focus === "2027-02-26", "the grid");
+    await press("ArrowDown", "ArrowRight");
+    await pickerShowing(now => now.focus === "2027-03-06" && now.title === "March 2027", "a week and a day on");
+    await press("Enter");
+    await waitFor(async () => await picker() === null, "the picker closed");
+    assert.equal(await place.read(), `${place.before} [[2027-03-06]]‸`);
+    assert.equal(await place.source(), place.written(" [[2027-03-06]]"));
+  });
+
+  await both("the picker writes a label and another format, and Escape writes nothing", async (place, where) => {
+    await type(" @pick");
+    await listsShowing(lists => lists.Dates?.labels[0] === "Pick a date…", "the picker's row");
+    await press("Enter");
+    await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+    await press("Escape");
+    await waitFor(async () => await picker() === null, "the picker closed");
+    assert.equal(await place.read(), `${place.before} @pick‸`, "the text and the caret are as they were");
+    await press([" ", CONTROL]);
+    await listsShowing(lists => lists.Dates, "the list again");
+    await press("Enter");
+    await pickerShowing(now => now.focus === "mlrt-date-box", "the picker again");
+    await type("2027-02-26|the deadline");
+    await clickAt(await liveEval("const box=root.querySelector('.mlrt-date-insert').getBoundingClientRect();return {x:frame.left+box.left+box.width/2,y:frame.top+box.top+box.height/2};"));
+    await waitFor(async () => await picker() === null, "the picker closed by its button");
+    assert.equal(await place.read(), `${place.before} [[2027-02-26${where === "cell" ? "\\|" : "|"}the deadline]]‸`);
+  });
+
+  await both("commands write dates at the caret and over selected words", async place => {
+    await type(" tomorrow");
+    await palette("Markdown Live Editor: Parse Date in Selection as Wikilink");
+    await waitFor(async () => await place.read() === `${place.before} [[${day(inDays(1))}]]‸`, "the word at the caret as a link");
+    await type(" ");
+    await palette("Markdown Live Editor: Insert Current Date");
+    await waitFor(async () => (await place.read()).endsWith(` ${day()}‸`), "today");
+    await type(" ");
+    await palette("Markdown Live Editor: Insert Date from Picker...");
+    await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+    await press("Enter");
+    await waitFor(async () => (await place.read()).endsWith(`${day()} [[${day()}]]‸`), "the picked day");
+  });
+
   await palette("File: Revert File");
   await check("the folder holds the files it started with, unchanged", async () => { assert.deepEqual(await snapshot(), before); });
 

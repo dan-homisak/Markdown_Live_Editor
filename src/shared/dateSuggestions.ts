@@ -173,3 +173,57 @@ export function parseDateInput(input: string, settings: DateSettings, now: Date)
   const value = parseNaturalDate(phrase, { now, weekStart: settings.weekStart });
   return value && (bar < 0 ? value : { ...value, alias: input.slice(bar + 1).trim() || phrase });
 }
+
+/** Whether a format writes a time of its own, outside its text in brackets. */
+const writesTime = (format: string): boolean => /[HhksSmaAxX]|LT|L{3,4}/u.test(format.replace(/\[[^\]\n]*\]/gu, ""));
+
+/** What the picker writes: a date in its own format, linked or not. */
+export function pickedDateText(value: NaturalDate & { readonly alias?: string }, settings: DateSettings,
+    choice: { readonly format: string; readonly link: boolean }, cell: boolean): string {
+  const format = choice.format.trim() || settings.format;
+  return dateText(value, { ...settings, format, link: choice.link, appendTime: settings.appendTime && !writesTime(format) }, { alias: value.alias, cell });
+}
+
+/** The words a chosen suggestion keeps as its link's label: as typed when they were typed in full. */
+export function keptWords(label: string, typed: string): string {
+  const words = typed.trim().replace(/\s+/gu, " ");
+  return words.toLowerCase() === label.toLowerCase() ? words : label;
+}
+
+/** The six weeks a calendar shows for a month, from the first day of the week the month starts in. */
+export function monthDays(year: number, month: number, weekStart: number): Date[] {
+  const before = (new Date(year, month, 1).getDay() - weekStart + 7) % 7;
+  return Array.from({ length: 42 }, (_, index) => new Date(year, month, 1 - before + index));
+}
+
+/** What a date command writes at the caret or over the selected words. */
+export type DateCommand = "wikilink" | "markdownLink" | "plain" | "parsedTime" | "now" | "today" | "time" | "pick";
+export const DATE_COMMANDS: readonly DateCommand[] = ["wikilink", "markdownLink", "plain", "parsedTime", "now", "today", "time", "pick"];
+
+/** The text a command writes for `words`, or null when they are not the date or time it needs. */
+export function dateCommandText(command: Exclude<DateCommand, "pick">, words: string, settings: DateSettings, now: Date,
+    options: { readonly cell: boolean; readonly notePath: string }): string | null {
+  const time = (date: Date): string => formatDate(date, settings.timeFormat, settings.weekStart);
+  switch (command) {
+    case "now": return `${formatDate(now, settings.format, settings.weekStart)}${settings.separator}${time(now)}`;
+    case "today": return formatDate(now, settings.format, settings.weekStart);
+    case "time": return time(now);
+  }
+  const value = parseNaturalDate(words, { now, weekStart: settings.weekStart });
+  if (!value) return null;
+  switch (command) {
+    case "wikilink": return dateText(value, { ...settings, link: true }, { cell: options.cell });
+    case "markdownLink": return markdownDateLink(value, words.trim(), settings, options.notePath);
+    case "plain": return dateText(value, settings, { plain: true });
+    case "parsedTime": return value.hasTime ? time(value.date) : null;
+  }
+}
+
+/** The word at `offset`, as a range: letters, digits and what joins them in a date such as 2026-12-30 or 5:30. */
+export function wordRange(text: string, offset: number): { from: number; to: number } {
+  const joined = /[\p{L}\p{N}\p{M}_:/+-]/u;
+  let from = offset, to = offset;
+  while (from > 0 && joined.test(text[from - 1])) from--;
+  while (to < text.length && joined.test(text[to])) to++;
+  return { from, to };
+}

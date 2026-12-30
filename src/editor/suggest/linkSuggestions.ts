@@ -58,7 +58,7 @@ function noteRow(item: Suggestion): SuggestRow {
     choose(place) {
       const line = place.line(), plan = line && planLinkCompletion(line.text, line.caret, item.insert, place.cell);
       if (plan) place.write(plan, "input.complete");
-      return false;
+      return "close";
     } };
 }
 
@@ -68,7 +68,7 @@ function newNoteRow(name: string): SuggestRow {
     choose(place) {
       const line = place.line(), plan = line && planLinkFinish(line.text, line.caret, place.cell);
       if (plan) place.write(plan, "input.complete");
-      return false;
+      return "close";
     } };
 }
 
@@ -77,9 +77,9 @@ function titleRow(view: EditorView, item: Suggestion): SuggestRow {
   return { type: "title", label: item.label, detail: item.insert.trim(), matches: [],
     choose(place) {
       const line = place.line(), plan = line && planTitleInsert(line.text, line.caret, line.caret, item.insert);
-      if (!plan) return false;
+      if (!plan) return "close";
       place.write(plan, "input.complete");
       linkTitled(view, place);
-      return true;
+      return "more";
     } };
 }

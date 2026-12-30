@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DateSettings, dateText, DEFAULT_DATE_SETTINGS, markdownDateLink, normalizeDateSettings, parseDateInput, suggestDates } from "../shared/dateSuggestions";
+import {
+  DateCommand, dateCommandText, DateSettings, dateText, DEFAULT_DATE_SETTINGS, keptWords, markdownDateLink, monthDays, normalizeDateSettings,
+  parseDateInput, pickedDateText, suggestDates, wordRange,
+} from "../shared/dateSuggestions";
 
 const now = new Date(2026, 11, 30, 14, 5);
 const settings: DateSettings = DEFAULT_DATE_SETTINGS;
@@ -87,4 +90,45 @@ test("settings that make no sense fall back", () => {
   assert.equal(read.separator, " ");
   assert.equal(read.timeFormat, "HH:mm");
   assert.equal(normalizeDateSettings(null).weekStart, 0);
+});
+
+test("the picker writes its own format, once with a time", () => {
+  const at = (hasTime: boolean, alias?: string) => ({ date: now, hasTime, alias }), choice = (format: string, link = true) => ({ format, link });
+  assert.equal(pickedDateText(at(false), settings, choice("YYYY-MM-DD"), false), "[[2026-12-30]]");
+  assert.equal(pickedDateText(at(true), settings, choice("YYYY-MM-DD", false), false), "2026-12-30 14:05");
+  assert.equal(pickedDateText(at(true), settings, choice("D MMM HH:mm", false), false), "30 Dec 14:05", "not a second time");
+  assert.equal(pickedDateText(at(true), settings, choice("[Homework] DDDD", false), false), "Homework 364 14:05", "letters in brackets are no time");
+  assert.equal(pickedDateText(at(false, "then"), settings, choice("YYYY-MM-DD"), true), "[[2026-12-30\\|then]]");
+  assert.equal(pickedDateText(at(false), settings, choice("  "), false), "[[2026-12-30]]", "an empty format is the usual one");
+});
+
+test("Shift keeps the words that stand for the date", () => {
+  assert.equal(keptWords("Next Friday", "next  friday "), "next friday");
+  assert.equal(keptWords("Tomorrow", "tom"), "Tomorrow");
+});
+
+test("a month is shown in whole weeks", () => {
+  const shown = (weekStart: number): string[] => [monthDays(2026, 11, weekStart)[0], monthDays(2026, 11, weekStart)[41]].map(date => dateText({ date, hasTime: false }, settings, { plain: true }));
+  assert.deepEqual(shown(0), ["2026-11-29", "2027-01-09"]);
+  assert.deepEqual(shown(1), ["2026-11-30", "2027-01-10"]);
+  assert.equal(monthDays(2026, 1, 0)[0].getDate(), 1, "February 2026 starts on a Sunday");
+});
+
+test("commands write the selected words as a date", () => {
+  const run = (command: Exclude<DateCommand, "pick">, words = "", cell = false) => dateCommandText(command, words, settings, now, { cell, notePath: "projects/Plan.md" });
+  assert.equal(run("wikilink", "tomorrow"), "[[2026-12-31]]");
+  assert.equal(run("wikilink", "today at 5pm", true), "[[2026-12-30\\|2026-12-30 17:00]]");
+  assert.equal(run("markdownLink", "Tomorrow"), "[Tomorrow](2026-12-31.md)");
+  assert.equal(run("plain", "today at 5pm"), "2026-12-30 17:00");
+  assert.equal(run("parsedTime", "in 15 minutes"), "14:20");
+  assert.equal(run("parsedTime", "tomorrow"), null, "a day has no time");
+  assert.equal(run("wikilink", "meeting"), null);
+  assert.deepEqual([run("now"), run("today"), run("time")], ["2026-12-30 14:05", "2026-12-30", "14:05"]);
+});
+
+test("without a selection a command takes the word at the caret", () => {
+  const word = (text: string, offset: number): string => { const { from, to } = wordRange(text, offset); return text.slice(from, to); };
+  assert.equal(word("Due tomorrow.", 6), "tomorrow");
+  assert.equal(word("Due 2026-12-30, ok", 4), "2026-12-30");
+  assert.equal(word("Due  ok", 4), "");
 });

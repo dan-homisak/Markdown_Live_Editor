@@ -1,14 +1,17 @@
 import { closeCompletion, completionStatus } from "@codemirror/autocomplete";
 import { Extension, Prec, StateEffect } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import { InlinePlan, linkContext, planLateTitle, planLinkBackspace, planLinkCloseOvertype, planLinkOpen, planTitleInsert } from "../../shared/inlineSuggestions";
+import { dateCommandText, DateCommand, wordRange } from "../../shared/dateSuggestions";
+import { dateTriggerContext, InlinePlan, linkContext, planLateTitle, planLinkBackspace, planLinkCloseOvertype, planLinkOpen, planTitleInsert } from "../../shared/inlineSuggestions";
 import { keyboardBindingMatches } from "../../shared/keyboardBinding";
 import { noteTitleShortcutMatches } from "../../shared/noteTitles";
 import { ListArrangement, ListLayout, placeLists } from "../../shared/suggestionLayout";
 import { editorScope, focusedElementIn } from "../editorScope";
 import { announceEditorStatus } from "../editorStatus";
-import { findCell, getCellSelectionOffsets } from "../table/cellSelection";
+import { findCell } from "../table/cellSelection";
 import { isTableNavigationModifierHeld, tableNavigationModifierFacet, tableShortcutsFacet } from "../tableNavigation";
+import { DatePicker, DatePickerChoice, pickerChoice } from "./datePicker";
+import { dateSuggestions } from "./dateSuggestions";
 import { linkSuggestions, linkTitled, titleRequest } from "./linkSuggestions";
 import { inlineSuggestionOptions, suggestionProviderFacet } from "./suggestionProvider";
 import { SuggestList, SuggestRow } from "./suggestList";
@@ -23,7 +26,7 @@ import { SuggestContext, SuggestLists, SuggestSource } from "./suggestSource";
  * the caret. Tags and property names, which only occur in the properties at the
  * top of a note, stay on CodeMirror's own completion.
  */
-const SOURCES: readonly SuggestSource[] = [linkSuggestions];
+const SOURCES: readonly SuggestSource[] = [linkSuggestions, dateSuggestions];
 
 /** Rows a Page key moves by: what a full list shows. */
 const PAGE = 12;
@@ -73,8 +76,10 @@ class SuggestController {
   private cellInput: Change | null = null;
   private cellInputTimer: number | undefined;
   private focusTimer: number | undefined;
-  /** The cell that had the focus last, and its selection, until something else has had it or a key or press is made. */
-  private left: { readonly place: CellPlace; readonly anchor: number; readonly head: number } | null = null;
+  /** The way back to the cell that had the focus last, until something else has had it or a key or press is made. */
+  private left: (() => boolean) | null = null;
+  private picker: DatePicker | null = null;
+  private pickerChoice: DatePickerChoice | null = null;
   private readonly cellObserver: ResizeObserver;
   private destroyed = false;
   private readonly win: Window & typeof globalThis;
@@ -100,6 +105,7 @@ class SuggestController {
     this.destroyed = true;
     const { view, win } = this, document = view.dom.ownerDocument;
     if (this.session) this.clear(this.session);
+    this.picker?.destroy();
     win.clearTimeout(this.cellInputTimer);
     win.clearTimeout(this.focusTimer);
     this.cellObserver.disconnect();
@@ -177,7 +183,7 @@ class SuggestController {
     }
     await new Promise(resolve => win.setTimeout(resolve, 0));
     if (this.destroyed) return null;
-    if (!(left && this.left === left && left.place.focus(left.anchor, left.head)) && !focusedElementIn(view)) view.focus();
+    if (!(left && this.left === left && left()) && !focusedElementIn(view)) view.focus();
     this.left = null;
     return focusedPlace(view);
   }
@@ -185,7 +191,7 @@ class SuggestController {
   /** Writes a template's title at the caret, in the link being typed or in a new one. Without a name the list of them opens. */
   async insertTitle(place: SuggestPlace | null, template?: string): Promise<void> {
     const { view } = this, provider = view.state.facet(suggestionProviderFacet), asked = place?.selected();
-    const refuse = (reason: string): void => announceEditorStatus(view.dom.ownerDocument, reason);
+    const refuse = (reason: string): void => this.refuse(reason);
     if (!provider) { refuse("Note titles need a saved document and Markdown rendering."); return; }
     if (!place || !asked) { refuse("Place a single caret in the text or in a cell to insert a note title."); return; }
     if (place.inCode(asked.from) || !planTitleInsert(asked.text, asked.from, asked.to, "")) { refuse("A note title cannot be inserted here."); return; }
@@ -203,6 +209,49 @@ class SuggestController {
     place.write(plan, "input.complete");
     linkTitled(view, place);
     this.open();
+  }
+
+  private refuse(reason: string): void { announceEditorStatus(this.view.dom.ownerDocument, reason); }
+
+  /** Writes a date or a time at the caret, or over the selected words that name it. */
+  insertDate(place: SuggestPlace | null, command: DateCommand): void {
+    const options = this.view.state.facet(inlineSuggestionOptions), selected = place?.selected();
+    if (!options) { this.refuse("Dates need Markdown rendering."); return; }
+    if (!place || !selected) { this.refuse("Place a single caret in the text or in a cell, or select words on one line."); return; }
+    this.close();
+    if (command === "pick") { this.pickDate(place); return; }
+    const parses = command !== "now" && command !== "today" && command !== "time";
+    const range = parses && selected.from === selected.to ? wordRange(selected.text, selected.from) : selected;
+    const words = selected.text.slice(range.from, range.to);
+    const text = dateCommandText(command, words, options.dates, new Date(), { cell: place.cell, notePath: options.notePath });
+    if (text === null) {
+      this.refuse(words.trim() ? `“${words.trim().slice(0, 60)}” is not a ${command === "parsedTime" ? "time" : "date"}.` : "Select the words that name a date.");
+      return;
+    }
+    place.write({ edits: [{ from: range.from, to: range.to, insert: text }], caret: range.from + text.length }, "input.complete");
+  }
+
+  /** Opens the picker for a date at the caret: over the trigger and what was typed after it, or over the selection. */
+  private pickDate(place: SuggestPlace): void {
+    const { view } = this, dates = view.state.facet(inlineSuggestionOptions)?.dates, asked = place.selected(), back = place.leave();
+    if (!dates || !asked || !back) return;
+    const typed = asked.from === asked.to ? dateTriggerContext(asked.text, asked.from, dates.trigger) : null, range = typed ?? asked;
+    const box = place.coords(range.from) ?? place.coords(asked.to);
+    if (!box) { this.refuse("Scroll to the caret to pick a date there."); return; }
+    this.picker?.destroy();
+    this.picker = new DatePicker(view.dom.ownerDocument, view.dom.closest<HTMLElement>(".mlrt-editor-shell") ?? view.dom, {
+      settings: dates, choice: this.pickerChoice ?? pickerChoice(dates), cell: place.cell, caret: box,
+      done: (text, choice, returns) => {
+        this.picker = null;
+        if (!returns || !back() || text === null) return;
+        this.pickerChoice = choice;
+        // The text may have changed from outside since; then the date goes to the caret alone.
+        const now = place.selected();
+        if (!now) { this.refuse("The text changed, so the date was not written."); return; }
+        const { from, to } = now.text === asked.text ? range : { from: now.to, to: now.to };
+        place.write({ edits: [{ from, to, insert: text }], caret: from + text.length }, "input.complete");
+      },
+    });
   }
 
   private ask(place: SuggestPlace | null, line: TypedLine | null): void {
@@ -368,7 +417,9 @@ class SuggestController {
     if (!row) return;
     const { place } = session;
     this.close();
-    if (row.choose(place, keepWords)) this.open();
+    const next = row.choose(place, keepWords);
+    if (next === "more") this.open();
+    else if (next === "pick") this.pickDate(place);
   }
 
   /** Brackets typed in a cell. In the text CodeMirror's input handler and key map do this. */
@@ -401,8 +452,8 @@ class SuggestController {
   };
 
   private readonly onFocusOut = (event: FocusEvent): void => {
-    const cell = findCell(event.target), selection = cell && getCellSelectionOffsets(cell);
-    this.left = cell && selection ? { place: new CellPlace(this.view, cell), ...selection } : null;
+    const cell = findCell(event.target);
+    this.left = cell && new CellPlace(this.view, cell).leave(cell);
     if (!this.session) return;
     this.win.clearTimeout(this.focusTimer);
     this.focusTimer = this.win.setTimeout(() => {
@@ -443,6 +494,12 @@ const suggestController = ViewPlugin.fromClass(SuggestController);
 export function insertNoteTitle(view: EditorView, template?: string): void {
   const controller = view.plugin(suggestController);
   void controller?.commandPlace().then(place => controller.insertTitle(place, template));
+}
+
+/** Writes a date at the caret for a command, or opens the date picker there. */
+export function insertDate(view: EditorView, date: DateCommand): void {
+  const controller = view.plugin(suggestController);
+  void controller?.commandPlace().then(place => controller.insertDate(place, date));
 }
 
 export function createInlineSuggestions(): Extension {

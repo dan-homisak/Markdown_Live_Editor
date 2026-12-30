@@ -3,6 +3,9 @@ import { SUGGEST_LAYER_CLASS } from "./suggestEvents";
 import { SuggestPlace } from "./suggestPlace";
 import { suggestIcon, SuggestRowType } from "./suggestIcon";
 
+/** After a row was chosen: the lists close, they ask again for more to be typed, or the date picker opens. */
+export type SuggestNext = "close" | "more" | "pick";
+
 export interface SuggestRow {
   readonly type: SuggestRowType;
   readonly label: string;
@@ -10,11 +13,8 @@ export interface SuggestRow {
   readonly detail: string;
   /** Where the label matched what was typed, as pairs of offsets. */
   readonly matches: readonly number[];
-  /**
-   * Writes the row where the caret is. `keepWords` is set for Shift+Enter and
-   * Shift+click. True when more is to be typed there, which keeps the lists open.
-   */
-  choose(place: SuggestPlace, keepWords: boolean): boolean;
+  /** Writes the row where the caret is. `keepWords` is set for Shift+Enter and Shift+click. */
+  choose(place: SuggestPlace, keepWords: boolean): SuggestNext;
 }
 
 let nextId = 1;

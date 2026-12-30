@@ -69,6 +69,7 @@ import {
 } from "./tableRangeSelection";
 import { getRenderedTableModel, getTableWidgetTable } from "./tableWidgetState";
 import { isFindWidgetEvent } from "../find/findWidget";
+import { isSuggestEvent } from "../suggest/suggestEvents";
 import { dispatchTableSourceEdit, isCurrentTable, refuseTableEdit } from "./tableSourceWrite";
 import { escapeMarkdownText } from "../../shared/markdownEscape";
 import { deleteTableSelection } from "./tableDeletion";
@@ -149,7 +150,7 @@ export function bindTableClipboard(
     getTableWidgetTable(wrapper) ?? getRenderedTableModel(wrapper) ?? initialTable;
 
   const onCopy = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
+    if (isFindWidgetEvent(event) || isSuggestEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     const selection = getTableRangeSelection(scope);
     const requested = requestedMenuCopies.get(doc);
     const requestedForWrapper = requested?.wrapper === wrapper
@@ -195,7 +196,7 @@ export function bindTableClipboard(
   };
 
   const onCut = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
+    if (isFindWidgetEvent(event) || isSuggestEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     if (view.state.readOnly) {
       onCopy(event);
       return;
@@ -245,7 +246,7 @@ export function bindTableClipboard(
   };
 
   const onPaste = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
+    if (isFindWidgetEvent(event) || isSuggestEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     if (!event.clipboardData) {
       return;
     }

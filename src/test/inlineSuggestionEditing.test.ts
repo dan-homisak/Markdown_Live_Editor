@@ -112,7 +112,7 @@ test("a link asks the provider for what has been typed of it", async () => {
 test("a chosen note is written in one step, with the caret after ]]", async () => {
   const choose = async (marked: string, insert: string): Promise<string> => {
     const page = new Page(marked, async kind => kind === "title" ? [] : [note("Plan", insert)]);
-    assert.equal((await page.lists())!.lower[0].choose(page.place, false), false, "the lists close");
+    assert.equal((await page.lists())!.lower[0].choose(page.place, false), "close", "the lists close");
     assert.equal(page.steps, 1);
     return page.marked;
   };
@@ -134,7 +134,7 @@ test("titles are offered above the notes, the first one nearest the caret", asyn
   const asked: unknown[] = [], page = new Page("# Part\n\nSee [[‸]]", titlesAnd([note("Plan")], asked)), lists = await page.lists();
   assert.deepEqual(lists?.upper?.map(row => [row.label, row.detail]), [["Date", "2026-12-30"], ["Stamp", "202612301405"]]);
   assert.deepEqual(asked, [{ line: 2, selection: "", template: undefined }]);
-  assert.equal(lists!.upper![0].choose(page.place, false), true, "the lists stay open for more to be typed");
+  assert.equal(lists!.upper![0].choose(page.place, false), "more", "the lists stay open for more to be typed");
   assert.equal(page.steps, 1);
   assert.equal(page.marked, "# Part\n\nSee [[2026-12-30 ‸]]");
 });
@@ -148,7 +148,7 @@ test("a link with a title from a template is finished by the first row, and so i
   page.dispatch({ changes: { from: 13, insert: "Standup" }, selection: { anchor: 20 } });
   const lists = await page.lists();
   assert.equal(rows(lists)[0], "new 2026-12-30 Standup");
-  assert.equal(lists!.lower[0].choose(page.place, false), false);
+  assert.equal(lists!.lower[0].choose(page.place, false), "close");
   assert.equal(page.marked, "[[2026-12-30 Standup]]‸");
 
   assert.deepEqual(rows(await new Page("[[Nothing like it‸]]", titlesAnd([])).lists()), ["new Nothing like it"]);

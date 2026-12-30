@@ -19,11 +19,12 @@ import {
 } from "./shared/documentChangeMapping";
 import { validateDocumentChangeClaim } from "./shared/documentChangeValidation";
 import { EditorSourcePosition, EditorViewState, isEditorViewState } from "./shared/editorViewState";
-import { WorkspaceNoteIndex } from "./host/workspaceNoteIndex";
+import { pathInFolder, WorkspaceNoteIndex } from "./host/workspaceNoteIndex";
 import { extractNoteMetadata } from "./shared/noteMetadata";
 import { isSuggestionRequest, replaceNoteTags, Suggestion, SuggestionResult, suggestNotes, suggestTags } from "./shared/noteSuggestions";
 import { MAX_NOTE_BYTES, WorkspaceNoteMetadata } from "./host/workspaceNoteMetadata";
 import { configuredDates, configuredNoteTitles, countsNotes, noteTitleContext, writeNoteTitles } from "./host/noteTitles";
+import { DateCommand } from "./shared/dateSuggestions";
 import { InlineSuggestionCommandMessage, InlineSuggestionOptions } from "./shared/inlineSuggestionOptions";
 import { resolveWikiLinkPath, splitWikiDestination, wikiLinkExists } from "./shared/wikiLinkResolution";
 import {
@@ -79,6 +80,11 @@ let debugOutputChannel: vscode.OutputChannel | undefined;
 function debugOutput(): vscode.OutputChannel {
   return debugOutputChannel ??= vscode.window.createOutputChannel("Markdown Live Editor");
 }
+
+const dateCommands: Readonly<Record<string, DateCommand>> = {
+  parseDateAsWikilink: "wikilink", parseDateAsMarkdownLink: "markdownLink", parseDateAsText: "plain", parseTime: "parsedTime",
+  insertDateAndTime: "now", insertDate: "today", insertTime: "time", insertDateFromPicker: "pick",
+};
 
 export function activate(context: vscode.ExtensionContext): void {
   const provider = new MarkdownLiveEditorProvider(context);
@@ -159,6 +165,8 @@ export function activate(context: vscode.ExtensionContext): void {
       `markdownLiveRenderTables.${action}`, () => provider.runFindCommand(action))),
     vscode.commands.registerCommand("markdownLiveRenderTables.insertNoteTitle", (template?: unknown) =>
       provider.insertNoteTitle(typeof template === "string" ? template : undefined)),
+    ...Object.entries(dateCommands).map(([command, date]) => vscode.commands.registerCommand(`markdownLiveRenderTables.${command}`,
+      () => provider.runSuggestionCommand({ type: "inlineSuggestionCommand", command: "insertDate", date }))),
   );
 }
 
@@ -331,7 +339,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     await this.runSuggestionCommand({ type: "inlineSuggestionCommand", command: "insertTitle", template });
   }
 
-  private async runSuggestionCommand(message: InlineSuggestionCommandMessage): Promise<void> {
+  public async runSuggestionCommand(message: InlineSuggestionCommandMessage): Promise<void> {
     await this.activeEditor()?.panel.webview.postMessage(message);
   }
 
@@ -1862,6 +1870,7 @@ function getEditorOptions(
     "markdownLiveRenderTables",
     documentUri,
   );
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri);
   return {
     lineWrapping: wordWrap !== "off",
     // A comparison marks the caret's line as the stock one does, by VS Code's own setting (caretLine.ts).
@@ -1886,6 +1895,7 @@ function getEditorOptions(
     inlineSuggestions: {
       titles: configuredNoteTitles(documentUri).map(({ name, shortcut }) => ({ name, shortcut })),
       dates: configuredDates(documentUri),
+      notePath: workspaceFolder ? pathInFolder(workspaceFolder, documentUri) ?? "" : "",
     },
     markdownRendering: {
       showHeadingMarkers: extensionConfig.get<boolean>("markdownRendering.showHeadingMarkers", true),
