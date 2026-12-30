@@ -332,7 +332,8 @@ open in both.
   from several sources, each as it answers. What the rows are and in which order is decided in
   `src/shared/comparisonChoices.ts`, without VS Code. Commits and branches come from the API of the built-in
   Git extension, and their texts through its `git:` documents. VS Code has no API for the saves it keeps: the
-  listing is read from the user data folder, checked, and left out when it does not have the known form. The
+  folder it has for each file is read from the user data folder, with the listing in it for times and reasons, which
+  can be minutes old. The
   texts come through VS Code's own `vscode-local-history` documents. The text on disk is a document of this
   extension (`SavedTextProvider`), which follows the file.
 - **Opening by itself.** `onDidChangeTabs` reports stock diffs that open or come to the front, and

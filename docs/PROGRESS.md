@@ -1612,8 +1612,9 @@ rendered comparison and a stock diff. It opens one list, which the README descri
 - The rows and their order are in `src/shared/comparisonChoices.ts`. The host fills them from VS Code's list of saves, the API of its
   Git extension and the file on disk (`src/host/compareWith.ts`, `src/host/savedVersions.ts`, `src/host/gitVersions.ts`).
 - A comparison opens in a tab of its own; one that is open changes in place.
-- VS Code has no API for the saves it keeps. Its listing is read and checked; the rule for the name of a file's folder agreed with all
-  115 folders of a real history on VS Code 1.150. When a later version changes the form, the saves are missing from the list, nothing else.
+- VS Code has no API for the saves it keeps, so its folder is read, as VS Code reads it itself: it writes the listing in that folder only
+  every five minutes, and the newest saves are not in it until then. The rule for the name of a file's folder agreed with all 115 folders of
+  a real history on VS Code 1.150. When a later version changes the form, the saves are missing from the list, nothing else.
 - Comparisons opened from the Timeline are shown rendered as well.
 - Git leaves out the date of a repository's first commit, so a branch or tag that stands on it shows no age.
 - Without a remote Git names no origin for a branch. The start of the branch is then where it left `main` or `master`.

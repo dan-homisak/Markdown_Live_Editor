@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Choice, comparisonChoices, NO_VERSIONS, readRememberedChoice, readSavedEntries, relativeTime, rememberedChoice, savedAt,
+import { Choice, comparisonChoices, NO_VERSIONS, readRememberedChoice, relativeTime, rememberedChoice, savedAt, savedEntries,
   savedVersionsFolder, Version, Versions, versionTitle } from "../shared/comparisonChoices";
 
 const now = new Date(2026, 5, 15, 14, 30).getTime(), minute = 60_000, hour = 60 * minute, day = 24 * hour;
@@ -94,15 +94,20 @@ test("times read as a clock today and as a date before", () => {
     ["now", "now", "1 minute ago", "1 hour ago", "1 day ago", "1 week ago", "1 month ago", "2 years ago"]);
 });
 
-test("the listing of saved versions is read with care", () => {
-  const address = "file:///notes/a.md";
-  const listing = (value: object): string => JSON.stringify({ version: 1, resource: address, entries: [], ...value });
-  assert.deepEqual(readSavedEntries(listing({ entries: [{ id: "aB3d.md", timestamp: 1 }, { id: "Zz9y.md", timestamp: 5, source: "Undo" }] }), address),
-    [{ id: "Zz9y.md", time: 5, source: "Undo" }, { id: "aB3d.md", time: 1, source: undefined }]);
-  assert.deepEqual(readSavedEntries(listing({ entries: [{ id: "../../x", timestamp: 1 }, { id: "aB3d.md" }, null, 3] }), address), []);
-  assert.deepEqual(readSavedEntries(listing({ version: 2, entries: [{ id: "aB3d.md", timestamp: 1 }] }), address), []);
-  assert.deepEqual(readSavedEntries(listing({ resource: "file:///notes/b.md", entries: [{ id: "aB3d.md", timestamp: 1 }] }), address), []);
-  for (const damaged of ["", "null", "[]", "{"]) assert.deepEqual(readSavedEntries(damaged, address), []);
+test("the folder says which saves there are, and the listing when and why they were made", () => {
+  const address = "file:///notes/a.md", files = [{ name: "aB3d.md", modified: 100 }, { name: "Zz9y.md", modified: 200 }, { name: "entries.json", modified: 300 }];
+  const listing = (value: object, modified = 300) => ({ json: JSON.stringify({ version: 1, resource: address, entries: [], ...value }), modified });
+  assert.deepEqual(savedEntries(files, address, listing({ entries: [{ id: "aB3d.md", timestamp: 110 }, { id: "Zz9y.md", timestamp: 90, source: "Undo" }, { id: "gone.md", timestamp: 5 }] })),
+    [{ id: "aB3d.md", time: 110, source: undefined }, { id: "Zz9y.md", time: 90, source: "Undo" }]);
+  // The newest is not listed yet, or was replaced after the listing was written.
+  assert.deepEqual(savedEntries(files, address, listing({ entries: [{ id: "aB3d.md", timestamp: 110 }] }, 150)).map(({ id, time }) => [id, time]), [["Zz9y.md", 200], ["aB3d.md", 110]]);
+  assert.deepEqual(savedEntries(files, address, listing({ entries: [{ id: "Zz9y.md", timestamp: 90 }] }, 150)).map(({ time }) => time), [200, 100]);
+  // Without a listing, or with one of another form, the files remain.
+  for (const json of [undefined, "", "null", "[]", "{", "3", JSON.stringify({ version: 2, resource: address, entries: [{ id: "aB3d.md", timestamp: 1 }] }), JSON.stringify({ version: 1, resource: address, entries: [null, 3, { id: "aB3d.md" }] })]) {
+    assert.deepEqual(savedEntries(files, address, json === undefined ? undefined : { json, modified: 300 }).map(({ time }) => time), [200, 100], json);
+  }
+  assert.deepEqual(savedEntries(files, address, listing({ resource: "file:///notes/b.md" })), [], "the folder of another file");
+  assert.deepEqual(savedEntries([{ name: "../../x", modified: 1 }, { name: ".DS_Store", modified: 1 }, { name: "a longer name.md", modified: 1 }], address), []);
 });
 
 test("the folder of a file's saves is named as VS Code names it", () => {

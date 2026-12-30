@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { readSavedEntries, savedVersionsFolder, Version } from "../shared/comparisonChoices";
+import { savedEntries, savedVersionsFolder, Version } from "../shared/comparisonChoices";
 
 export const SAVED_TEXT_SCHEME = "markdown-live-saved";
 export const LOCAL_HISTORY_SCHEME = "vscode-local-history";
@@ -49,18 +49,19 @@ function sourceName(source: string | undefined): string {
 
 interface SavedVersion { version: Version; uri: vscode.Uri }
 
-/**
- * The saves VS Code keeps of a file, the ones its Timeline shows. No API lists them, so its own listing is read.
- * Where there is none, as in a remote window or after a change of its form, the file has no saves to offer.
- */
+/** The saves VS Code keeps of a file, the ones its Timeline shows. No API lists them, so its folder is read. In a remote window it is out of reach. */
 export async function savedVersions(storage: vscode.Uri, file: vscode.Uri, text: string): Promise<SavedVersion[]> {
-  const address = file.toString(), folder = savedVersionsFolder(address);
+  const address = file.toString(), folder = savedVersionsFolder(address), { fs } = vscode.workspace;
   // The storage of an extension is in the user's folder, or in the folder of a profile within it.
   for (const up of [["..", ".."], ["..", "..", "..", ".."]]) {
     const home = vscode.Uri.joinPath(storage, ...up, "History", folder);
     let entries;
     try {
-      entries = readSavedEntries(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(home, "entries.json"))), address);
+      const names = (await fs.readDirectory(home)).map(([name]) => name);
+      const files = await Promise.all(names.map(async name => ({ name, modified: (await fs.stat(vscode.Uri.joinPath(home, name))).mtime })));
+      const listing = files.find(({ name }) => name === "entries.json");
+      const json = listing && new TextDecoder().decode(await fs.readFile(vscode.Uri.joinPath(home, listing.name)));
+      entries = savedEntries(files, address, listing && { json: json!, modified: listing.modified });
     } catch { continue; }
     const saves = entries.map(({ id, time, source }): SavedVersion => {
       const location = vscode.Uri.joinPath(home, id);

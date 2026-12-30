@@ -2107,6 +2107,7 @@ try {
 
     await show("default");
     await hasButton("the text editor");
+    await closeAll();
     await show("markdownLiveRenderTables.liveEditor");
     await livePage();
     await hasButton("the live editor");

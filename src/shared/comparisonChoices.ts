@@ -151,17 +151,25 @@ export function savedVersionsFolder(address: string): string {
 const step = (value: number, hash: number): number => (((hash << 5) - hash) + value) | 0;
 
 export interface SavedEntry { id: string; time: number; source?: string }
+export interface SavedFile { name: string; modified: number }
 
-/** VS Code's own list of the saves of a file, newest first. Nothing in it is taken for granted: it is not an API. */
-export function readSavedEntries(json: string, address: string): SavedEntry[] {
-  let listing: unknown;
-  try { listing = JSON.parse(json); } catch { return []; }
-  const { version, resource, entries } = (listing ?? {}) as Record<string, unknown>;
-  if (version !== 1 || resource !== address || !Array.isArray(entries)) return [];
-  return entries.flatMap((entry): SavedEntry[] => {
-    const { id, timestamp, source } = (entry ?? {}) as Record<string, unknown>;
-    // The name becomes part of a path.
-    if (typeof id !== "string" || !/^[A-Za-z0-9]{4}(?:\.[^./\\]*)?$/u.test(id) || typeof timestamp !== "number") return [];
-    return [{ id, time: timestamp, source: typeof source === "string" ? source : undefined }];
+/**
+ * The saves of a file, newest first, put together as VS Code does it. The folder says which there are. The listing in it
+ * says when and why each was made, but VS Code writes that only every few minutes, so the newest saves are not in it. It
+ * is not an API: nothing in it is taken for granted, and a form that is not known leaves the times of the files.
+ */
+export function savedEntries(files: readonly SavedFile[], address: string, listing?: { json: string; modified: number }): SavedEntry[] {
+  let known: Record<string, unknown> = {};
+  try { known = Object(listing && JSON.parse(listing.json)) as Record<string, unknown>; } catch { /* As if there were none. */ }
+  // The folder of another file whose address has the same hash.
+  if (typeof known.resource === "string" && known.resource !== address) return [];
+  const details = new Map<unknown, { timestamp?: unknown; source?: unknown }>();
+  if (known.version === 1 && Array.isArray(known.entries)) for (const entry of known.entries) if (entry && typeof entry === "object") details.set((entry as { id?: unknown }).id, entry as object);
+  return files.flatMap(({ name, modified }): SavedEntry[] => {
+    if (!/^[A-Za-z0-9]{4}(?:\.[^.]*)?$/u.test(name)) return [];
+    const { timestamp, source } = details.get(name) ?? {};
+    // A save soon after another one takes its place, and then the listing has the time of the first.
+    const listed = typeof timestamp === "number" && modified <= listing!.modified;
+    return [{ id: name, time: listed ? timestamp : modified, source: typeof source === "string" ? source : undefined }];
   }).sort((a, b) => b.time - a.time);
 }
