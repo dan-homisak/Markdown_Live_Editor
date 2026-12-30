@@ -16,6 +16,8 @@ can type into, select and paste across. Your file stays plain Markdown the whole
   commands of VS Code, for typing in many places at once.
 - **Compare versions.** Any Markdown comparison in VS Code can be shown rendered, side by side or
   inline, with the colors, alignment and shortcuts of VS Code's own diff editor.
+- **Note titles and dates.** After `[[`, your own title templates fill in a new note's name.
+  After `@`, `@next friday` becomes a date. Both work in text and in table cells.
 - **Nothing proprietary.** Every edit is written straight to the `.md` file through VS Code's own
   document and Undo history. Switch back to the standard editor at any time.
 - **Feels like VS Code.** Your font, theme, line numbers and selection colors carry over.
@@ -24,6 +26,8 @@ can type into, select and paste across. Your file stays plain Markdown the whole
 
 - [Getting started](#getting-started)
 - [Live preview](#live-preview)
+- [Note titles](#note-titles)
+- [Dates](#dates)
 - [Tables](#tables)
 - [Find and replace](#find-and-replace)
 - [Multiple cursors](#multiple-cursors)
@@ -127,6 +131,9 @@ links and wikilinks open in VS Code at the heading or `^block` they point to. A 
 Markdown file opens it in the live editor. A link to a heading of the note you are in moves the
 caret there.
 
+Links in table cells open the same way. A click beside the link edits the cell, and
+`Ctrl+click` (`Cmd+click` on macOS) selects the cell.
+
 ### Wikilinks
 
 A wikilink reaches any note in the folder you have open in VS Code. That folder is the vault,
@@ -145,19 +152,24 @@ in Obsidian's terms.
 When several notes share a name, the one at the folder's root opens, then the one beside the
 current note, then the one nearest the root. You are never asked to choose.
 
-Type `[[` and the closing `]]` appears after the caret, with a list of the folder's notes below
-it. Keep typing to narrow the list: a note matches by its name, by a folder in its path, or by
+Type `[[`, in text or in a table cell, and the closing `]]` appears after the caret, with a list
+of the folder's notes below it and your [title templates](#note-titles) above it. Keep typing to narrow the list: a note matches by its name, by a folder in its path, or by
 one of its aliases. Use Up and Down to move, `Enter` or a click to choose, `Escape` to close,
 `Ctrl+Space` to bring the list back. The note is written with the shortest name that opens it,
 `[[Plan]]`, or `[[projects/Plan]]` when another note shares the name, and the caret moves past
-`]]`. An alias writes `[[Plan|Roadmap]]`. Images, PDFs and other attachments are offered by
+`]]`. An alias writes `[[Plan|Roadmap]]`; in a table cell, where a plain `|` would end the cell,
+`[[Plan\|Roadmap]]`. Images, PDFs and other attachments are offered by
 their full name; other files are not. Typing `]` steps over the closing brackets, and
 Backspace right after `[[` takes the `]]` away again. The list looks like VS Code's own
 suggestions, in your color theme.
 
-A wikilink to a note that does not exist is dimmed. Following it tells you the note is missing
-and creates nothing. A followed link opens in VS Code's preview tab, as a file you click in the
-Explorer does.
+A wikilink to a note that does not exist is dimmed. Following it creates the empty note and
+opens it: at the path the link gives, or beside the note you are in unless
+`newNotes.folder` names another folder. Only `.md` files inside the workspace folder are created,
+and never over a file that is there. The folder is searched for the name first, hidden files
+included. A folder too large to list in full gets no new notes this way, and neither does a link
+followed from a rendered comparison. A followed link opens in VS Code's preview tab, as a file
+you click in the Explorer does.
 
 Nothing is stored for this. The editor lists the file names in the folder when a document first
 needs them, keeps them in memory, and lists them again after files are created or deleted. For
@@ -204,6 +216,61 @@ case and include `note`, `tip`, `important`, `warning` and `caution`, plus the u
 such as `info`, `todo`, `success`, `question`, `danger` and `bug`. Text after the type becomes
 the title. Add `+` or `-` after the brackets to make the callout foldable; folding changes only
 what you see, never the file.
+
+## Note titles
+
+Title templates write the name of a new note for you, and leave the caret after it so that you
+can go on typing. Define as many as you like in the setting `noteTitles.templates`: a name, and a
+title with dynamic text. Two are there from the start, a timestamp and a date.
+
+After `[[` they are listed above the caret, and the notes below it. Up goes from the first note to
+the templates, Down comes back. `Enter` or a click inserts the title inside the link; type the
+rest of the name, and `Enter` finishes the link. Nothing is created until you follow the link.
+
+- **With a shortcut.** Give a template a key in `noteTitles.shortcuts`. It inserts the title in the
+  link you are typing, or starts a new link with it anywhere else, table cells included. In a cell
+  a [table shortcut](#settings) with the same key comes first.
+- **From the Explorer.** Right-click a folder or a file and choose **New Note from Title
+  Template...**. Pick a template, finish the name in the box and press `Enter`. The box says while
+  you type if the name is taken or not allowed. In VS Code's Keyboard Shortcuts the command can be
+  bound with a template's name as its argument.
+
+| In a title | It writes |
+| --- | --- |
+| `{{date}}`, `{{date:YYYY-MM-DD}}` | Today, in the format of `dates.format` or in its own |
+| `{{date(next monday):MMM D}}` | The day the words name |
+| `{{time}}`, `{{time:HHmm}}` | The time |
+| `{{title}}`, `{{folder}}`, `{{workspace}}` | The current note, its folder, the workspace folder |
+| `{{heading}}` | The nearest heading above the caret |
+| `{{property:status}}` | A property of the current note |
+| `{{selection}}` | The selected text |
+| `{{number}}`, `{{number:000}}` | The next number not in use after the same beginning, in the whole folder |
+| `{{random}}`, `{{random:6}}` | Random letters and digits |
+
+A value that is not there is left out. Characters that a link or a file name cannot hold are
+replaced or left out. A template that counts notes is offered once the whole folder is listed.
+VS Code cannot remove a default entry from a settings table; give it an empty title to hide it.
+
+## Dates
+
+Type `@` and a date in words, in text or in a table cell: `@tomorrow`, `@next friday`,
+`@in 5 days`, `@3 weeks ago`, `@mid june`, `@end of march`, `@today at 5pm`, `@time:+15 minutes`.
+A list shows the date each entry writes. `Enter` writes `[[2026-12-30]]`; `Shift+Enter` keeps your
+words as the link's text, `[[2026-12-30|tomorrow]]`. An `@` alone lists the dates in
+`dates.suggestions`. Text that is not a date, such as `@anna` or a mail address, shows no list and
+stays as it is, and so does everything in code.
+
+**Pick a date…** at the end of the list, or the command **Insert Date from Picker...**, opens a
+small calendar at the caret. Type a date in words or use the arrow keys and `Page Up` and `Page
+Down`; `Enter` inserts it. The format and the link can be changed there for the dates you pick.
+
+The **Parse Date in Selection** commands turn words that are already in the text into a wikilink,
+a Markdown link or a plain date. Without a selection they take the word at the caret. **Open Daily
+Note...** asks for a day in words and opens its note, creating it if needed.
+
+Dates are read in English, and `5/3` is May 3. A weekday alone is the next one to come. The
+settings under `dates.` change the trigger, the formats, the first day of the week, and whether a
+date is written as a link.
 
 ## Tables
 
@@ -452,6 +519,23 @@ All settings start with `markdownLiveRenderTables.`.
 | `tableShortcuts.insertColumnLeft` | `Alt+Shift+Enter` | |
 | `clipboard.defaultCopyMode` | `smart` | `smart`, `rich`, `plain` or `markdown` |
 | `clipboard.defaultPasteMode` | `auto` | `auto`, `rich`, `plain` or `markdown` |
+| `noteTitles.templates` | `Timestamp`, `Date` | [Titles for new notes](#note-titles), by name |
+| `noteTitles.shortcuts` | none | A key for a template, by the template's name, for example `Ctrl+Alt+T` |
+| `newNotes.folder` | empty | Where a note goes that a link names without a folder. Empty is beside the note you are in, `/` the workspace folder's root |
+| `dates.enabled` | `true` | Offer [dates](#dates) after the trigger |
+| `dates.trigger` | `@` | What opens the list of dates |
+| `dates.format` | `YYYY-MM-DD` | How a date is written, in the tokens of Obsidian's date settings. Text in `[brackets]` is kept |
+| `dates.timeFormat` | `HH:mm` | How a time is written |
+| `dates.separator` | a space | What stands between a date and its time |
+| `dates.appendTime` | `true` | Write the time as well when the words name one |
+| `dates.weekStart` | `sunday` | The first day of the week, for phrases such as `next week` and for the picker |
+| `dates.link` | `true` | Write dates as wikilinks |
+| `dates.linkFolder` | empty | The folder a date's link names |
+| `dates.linkAlias` | empty | The format of the text a date's link shows, for example `MMM D` |
+| `dates.suggestions` | six dates | What `@` alone lists |
+| `dates.showDatePicker` | `true` | Offer **Pick a date…** at the end of the list |
+| `dailyNotes.folder` | empty | The folder of daily notes. Empty is the workspace folder's root |
+| `dailyNotes.format` | `YYYY-MM-DD` | The name of a daily note. A `/` names a folder |
 | `diff.openAutomatically` | `true` | Show comparisons of Markdown files rendered when they open. Turn it off to have them open raw; the eye icon switches either way |
 | `debug` | `false` | Write diagnostics to the **Markdown Live Editor** output channel |
 
@@ -470,6 +554,13 @@ Available from the Command Palette under **Markdown Live Editor**.
 | Toggle Task Checkbox at Caret | |
 | Focus Task Checkbox at Caret | |
 | Open Markdown Link at Caret | |
+| Insert Note Title... | |
+| New Note from Title Template... | In the Explorer's context menu |
+| Open Daily Note... | |
+| Insert Date from Picker... | |
+| Insert Current Date, Insert Current Time, Insert Current Date and Time | |
+| Parse Date in Selection as Wikilink, as Markdown Link, as Plain Text | |
+| Parse Time in Selection | |
 | Find | `Ctrl+F` (`Cmd+F` on macOS) |
 | Replace | `Ctrl+H` (`Cmd+Option+F` on macOS) |
 | Undo, Redo | VS Code's own shortcuts |
@@ -483,11 +574,11 @@ Available from the Command Palette under **Markdown Live Editor**.
 - HTML is shown as text, not rendered.
 - Images and embedded notes are not displayed; their source stays editable.
 - Math and diagrams are not rendered.
-- It is an editor, not a vault: there is no graph, backlinks panel or note creation, and
-  renaming a note does not update the links to it. Suggestions after `[[` offer notes and their
-  aliases, not a note's headings or blocks.
-- Links inside table cells cannot be opened from the cell, and typing in a cell offers no
-  suggestions.
+- It is an editor, not a vault: there is no graph and no backlinks panel, and renaming a note
+  does not update the links to it. Suggestions after `[[` offer notes and their aliases, not a
+  note's headings or blocks. A new note is empty: templates write titles, not contents.
+- Titles and dates are offered in the live editor, not in VS Code's standard editor, and dates are
+  read in English only.
 - A file can be open in one live editor at a time, and in one rendered comparison.
 - `code --wait --diff` can stop waiting when its comparison is shown rendered. If a script uses it on
   Markdown files, turn `diff.openAutomatically` off.
@@ -507,6 +598,8 @@ Available from the Command Palette under **Markdown Live Editor**.
   comparisons when VS Code starts again.
 - Documents are never executed: HTML is inert, code blocks only display, and images are not
   fetched.
+- A new note is created only when you follow a link to it, name it from a template or open a day's
+  note: an empty `.md` file inside your workspace folder, never over a file that is there.
 - Links open through VS Code. Script, command and data links are refused.
 - Pasted rich content is sanitized before it becomes Markdown.
 
