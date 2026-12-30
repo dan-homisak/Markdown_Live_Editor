@@ -59,7 +59,7 @@ export function markCellLinks(view: EditorView, drawn: ParentNode): void {
     link.classList.toggle("mlrt-markdown-link-unresolved", enabled && answers.missing(note));
     unanswered ||= note.length <= MAX_WIKI_TARGET_LENGTH && answers.unanswered(note);
   }
-  if (enabled && unanswered) view.plugin(statusPlugin)?.schedule();
+  if (enabled && unanswered && answers.room) view.plugin(statusPlugin)?.schedule();
 }
 
 class WikiLinkStatus {
@@ -109,7 +109,7 @@ class WikiLinkStatus {
       if (targets.size >= MAX_WIKI_STATUS_TARGETS) break;
       if (answers.unanswered(link.path)) targets.add(link.path);
     }
-    for (const { dataset } of Array.from(this.view.dom.querySelectorAll<HTMLElement>(CELL_WIKI_LINKS))) {
+    for (const { dataset } of answers.room ? Array.from(this.view.dom.querySelectorAll<HTMLElement>(CELL_WIKI_LINKS)) : []) {
       if (targets.size >= MAX_WIKI_STATUS_TARGETS) break;
       if (dataset.note!.length <= MAX_WIKI_TARGET_LENGTH && answers.unanswered(dataset.note!)) targets.add(dataset.note!);
     }

@@ -60,6 +60,7 @@ test("a date is written as the settings say", () => {
   assert.equal(text(time), "[[2026-12-31|2026-12-31 09:00]]", "a note is named by the day, the time shows");
   assert.equal(text(time, { appendTime: false }), "[[2026-12-31]]");
   assert.equal(text(day, { linkFolder: "/Daily/" }), "[[Daily/2026-12-31]]");
+  assert.equal(text(day, { linkFolder: "journal\\days\\" }), "[[journal/days/2026-12-31]]");
   assert.equal(text(day, { linkAlias: "MMM D" }), "[[2026-12-31|Dec 31]]");
   assert.equal(text(day, { link: false }), "2026-12-31");
   assert.equal(text(time, { link: false }), "2026-12-31 09:00");
@@ -72,6 +73,7 @@ test("a Markdown link keeps the words and points at the day's file", () => {
   const day = { date: new Date(2026, 11, 31, 12), hasTime: false };
   assert.equal(markdownDateLink(day, "tomorrow", settings, "Home.md"), "[tomorrow](2026-12-31.md)");
   assert.equal(markdownDateLink(day, "to[m]", { ...settings, linkFolder: "My days" }, "a/b/Home.md"), "[to\\[m\\]](../../My%20days/2026-12-31.md)");
+  assert.equal(markdownDateLink(day, "tomorrow", { ...settings, format: "YYYY/MM-DD" }, "a/Home.md"), "[tomorrow](../2026/12-31.md)", "the same file as the wikilink's");
 });
 
 test("the picker's box reads a date, with | for an alias", () => {

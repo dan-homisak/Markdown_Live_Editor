@@ -139,7 +139,7 @@ export function suggestDates(typed: string, settings: DateSettings, now: Date): 
 /** A path a link can name: no character that ends the link or that a file name cannot hold. */
 function linkTarget(value: NaturalDate, settings: DateSettings): string {
   const name = formatDate(value.date, settings.format, settings.weekStart).replace(/[:\\|]/gu, "-").replace(/[[\]#^*?"<>\r\n]/gu, "").trim();
-  const folder = settings.linkFolder.replace(/^[\\/]+|[\\/]+$/gu, "").replace(/[[\]|#^\r\n]/gu, "");
+  const folder = settings.linkFolder.replace(/\\/gu, "/").replace(/^\/+|\/+$/gu, "").replace(/[[\]|#^\r\n]/gu, "");
   return folder ? `${folder}/${name}` : name;
 }
 
@@ -162,7 +162,8 @@ export function dateText(value: NaturalDate, settings: DateSettings, options: { 
 /** The words as a Markdown link to the day's file, from the note at `notePath` in the workspace folder. */
 export function markdownDateLink(value: NaturalDate, words: string, settings: DateSettings, notePath: string): string {
   const target = linkTarget(value, settings);
-  const up = settings.linkFolder ? "../".repeat(notePath.split("/").length - 1) : "";
+  // A wikilink with a folder in it is read from the root of the workspace folder.
+  const up = target.includes("/") ? "../".repeat(notePath.split("/").length - 1) : "";
   const path = target.split("/").map(part => encodeURIComponent(part).replace(/[()]/gu, char => `%${char.charCodeAt(0).toString(16)}`)).join("/");
   return `[${words.replace(/\\?([[\]])/gu, "\\$1")}](${up}${path}.md)`;
 }

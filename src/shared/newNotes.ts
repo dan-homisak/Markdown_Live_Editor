@@ -1,3 +1,4 @@
+import { MONTHS, WEEKDAYS } from "./dateFormat";
 import { cleanNotePath, notePathProblem } from "./noteTitles";
 import { normalizeSegments } from "./wikiLinkResolution";
 
@@ -15,8 +16,11 @@ export function newNoteFolder(sourcePath: string, setting: string): string[] | n
   return setting.trim() ? folderSegments(setting) : sourcePath.split("/").slice(0, -1);
 }
 
-/** An extension other than `.md`. A dot in a note's name is none: `v1.2 notes` and `2026.12.30` are notes. */
-const OTHER_EXTENSION = /\.(?=[^.]*[a-z])(?!md$)[a-z\d]+$/iu;
+/**
+ * An extension other than `.md`. A dot in a note's name is none: `v1.2 notes`,
+ * `2026.12.30` and `30.Dec` are notes.
+ */
+const OTHER_EXTENSION = new RegExp(`\\.(?=[^.]*[a-z])(?!(?:md|${[...MONTHS, ...WEEKDAYS].map(name => `${name}|${name.slice(0, 3)}`).join("|")})$)[a-z\\d]+$`, "iu");
 
 /**
  * The note that following a link to a missing one creates. A path in the link
@@ -26,6 +30,7 @@ const OTHER_EXTENSION = /\.(?=[^.]*[a-z])(?!md$)[a-z\d]+$/iu;
 export function newNotePath(linkPath: string, sourcePath: string, folderSetting: string, windows: boolean): NewNotePath {
   const wanted = linkPath.trim(), name = cleanNotePath(wanted);
   if (OTHER_EXTENSION.test(wanted)) return { problem: "Only notes, whose names end in .md, are created from a link." };
+  if (/(?:^|\/)\.{0,2}$/u.test(name)) return { problem: "It names a folder and no note." };
   const relative = /^\.\.?\//u.test(name), folder = newNoteFolder(sourcePath, folderSetting);
   if (!name.includes("/") && !folder) return { problem: "The setting for the folder of new notes names no folder in this workspace folder." };
   const from = relative ? sourcePath.split("/").slice(0, -1) : name.includes("/") ? [] : folder!;

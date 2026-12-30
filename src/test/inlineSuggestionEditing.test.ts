@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { markdown } from "@codemirror/lang-markdown";
-import { EditorState, TransactionSpec } from "@codemirror/state";
+import { EditorState, Extension, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdownRenderTreeField } from "../editor/markdown/markdownRenderTree";
 import { markdownParserExtensions } from "../editor/markdown/markdownSyntax";
@@ -12,17 +12,18 @@ import { SuggestLists } from "../editor/suggest/suggestSource";
 import { TextPlace } from "../editor/suggest/suggestPlace";
 import { InlinePlan } from "../shared/inlineSuggestions";
 import { Suggestion } from "../shared/noteSuggestions";
+import { createTableSourceChangeFilter } from "../shared/tableSourceProtection";
 
 /** An editor without a page: a state that takes transactions. `‸` marks the caret in its text. */
 class Page {
   state: EditorState;
   steps = 0;
-  constructor(marked: string, provider: MarkdownSuggestionProvider | null = null, readOnly = false) {
+  constructor(marked: string, provider: MarkdownSuggestionProvider | null = null, readOnly = false, extra: Extension = []) {
     const anchor = marked.indexOf("‸");
     assert.ok(anchor >= 0);
     this.state = EditorState.create({ doc: marked.slice(0, anchor) + marked.slice(anchor + 1), selection: { anchor },
       extensions: [markdown({ extensions: [...markdownParserExtensions] }), markdownRenderTreeField,
-        markdownSuggestionProvider(provider), EditorState.readOnly.of(readOnly)] });
+        markdownSuggestionProvider(provider), EditorState.readOnly.of(readOnly), extra] });
   }
   dispatch(spec: TransactionSpec): void { this.state = this.state.update(spec).state; this.steps++; }
   get view(): EditorView { return this as unknown as EditorView; }
@@ -160,4 +161,17 @@ test("a title that names an existing note links it", async () => {
   const page = new Page("[[‸]]", titlesAnd([note("2026-12-30")]));
   (await page.lists())!.upper![0].choose(page.place, false);
   assert.deepEqual((await page.lists())!.lower.map(row => row.type), ["note"]);
+});
+
+test("beside a table at the text's start or end a command writes on a line of its own", () => {
+  const table = "| a | b |\n| --- | --- |\n| x | [[y |", write = (marked: string): string => {
+    const page = new Page(marked, null, false, [createTableSourceChangeFilter()]);
+    assert.deepEqual(page.place.selected(), { text: "", from: 0, to: 0 });
+    page.place.write({ edits: [{ from: 0, to: 0, insert: "[[2026-12-30]]" }], caret: 14 }, "input.complete");
+    assert.equal(page.steps, 1);
+    return page.marked;
+  };
+  assert.equal(write(`${table}‸`), `${table}\n[[2026-12-30]]‸`);
+  assert.equal(write(`‸${table}`), `[[2026-12-30]]‸\n${table}`);
+  assert.equal(new Page(`${table}\n\nmore‸`).place.selected()!.text, "more");
 });

@@ -1,4 +1,5 @@
 import { casual } from "chrono-node/en";
+import type { ParsedComponents } from "chrono-node";
 import { MONTHS, WEEKDAYS } from "./dateFormat";
 
 /**
@@ -100,19 +101,56 @@ function namedDay(text: string, { now }: NaturalDateOptions): Date | null {
 }
 
 const COUNTS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const MONTH_STEP = new RegExp(`^(in )?(\\d{1,4}|an?|${COUNTS.slice(1).join("|")}) (month|quarter|year)s?( ago| from now| from today)?$`, "u");
+/** "A few" is what the parser makes of it, so that "in a few months" agrees with "in a few days". */
+const LOOSE_COUNTS: Record<string, number> = { couple: 2, few: 3, several: 7 };
+const MONTH_STEP = new RegExp(`^(in )?(?:(\\d{1,4}|an?|${COUNTS.slice(1).join("|")})|(?:an? )?(couple|few|several)(?: of)?) ` +
+  "(mo|month|qtr|quarter|yr|year)s?( ago| from now| from today)?$", "u");
 
 /** "in 2 months": the same day of that month, or its last day when the month is shorter. */
 function monthStep(text: string, { now }: NaturalDateOptions): Date | null {
   const match = MONTH_STEP.exec(text);
-  if (!match || !match[1] === !match[4]) return null;
-  const count = /^\d/u.test(match[2]) ? Number(match[2]) : Math.max(1, COUNTS.indexOf(match[2]));
-  const months = count * (match[3] === "year" ? 12 : match[3] === "quarter" ? 3 : 1) * (match[4] === " ago" ? -1 : 1);
+  if (!match || !match[1] === !match[5]) return null;
+  const count = match[3] ? LOOSE_COUNTS[match[3]] : /^\d/u.test(match[2]) ? Number(match[2]) : Math.max(1, COUNTS.indexOf(match[2]));
+  const months = count * (match[4].startsWith("y") ? 12 : match[4].startsWith("q") ? 3 : 1) * (match[5] === " ago" ? -1 : 1);
   const last = day(now.getFullYear(), now.getMonth() + months + 1, 0);
   return day(last.getFullYear(), last.getMonth(), Math.min(now.getDate(), last.getDate()));
 }
 
-const BARE_WEEKDAY = new RegExp(`^(?:on )?(?:${WEEKDAYS.map(name => `${name}|${name.slice(0, 3)}`).join("|")}|tues|weds|thur|thurs)\\b`, "iu");
+/** A weekday alone, or one of a week: "friday", "on friday at 5pm", "friday last week", "monday of next week". */
+const WEEKDAY = new RegExp(`^(?:on )?(${WEEKDAYS.map(name => `${name}|${name.slice(0, 3)}`).join("|")}|tues|weds|thur|thurs)\\.?` +
+  "(?:,? (?:of )?(this|next|last|previous) week)?(?=$|,? )(.*)$", "iu");
+
+/** The day such a phrase names, and what it says after it, which can only be a time. */
+function weekdayPhrase(text: string, options: NaturalDateOptions): { day: Date; week: boolean; rest: string } | null {
+  const match = WEEKDAY.exec(text);
+  if (!match) return null;
+  const { now, weekStart } = options, weekday = WEEKDAYS.findIndex(name => name.slice(0, 3).toLowerCase() === match[1].slice(0, 3).toLowerCase());
+  const week = match[2] && periodStart("week", OFFSETS[match[2].toLowerCase()], options);
+  // Without a week it lies ahead: on a Wednesday, "wednesday" is a week away at any time of the day.
+  const named = week ? day(week.getFullYear(), week.getMonth(), week.getDate() + (weekday - weekStart + 7) % 7)
+    : day(now.getFullYear(), now.getMonth(), now.getDate() + ((weekday - now.getDay() + 6) % 7) + 1);
+  return { day: named, week: !!week, rest: match[3].replace(/^,? /u, "") };
+}
+
+/** What the parser makes of a text, when all of it is one date or time. */
+function parsed(text: string, now: Date): ParsedComponents | null {
+  const results = casual.parse(text, now);
+  if (results.length !== 1 || results[0].end) return null;
+  const [result] = results;
+  // Only filler may be left over: "meeting tomorrow" is not a date.
+  const rest = `${text.slice(0, result.index)}${text.slice(result.index + result.text.length)}`.trim().toLowerCase();
+  return !rest || rest === "the" || rest === "on" || rest === "at" ? result.start : null;
+}
+
+/** Days and times as they were named. The parser itself would use today's distance from UTC for a day after the clocks change. */
+function dateOf(components: ParsedComponents): Date {
+  // A named zone, and hours counted from now, are moments and not a day and a time.
+  if (components.isCertain("timezoneOffset")) return components.date();
+  const [year, month, date, hour, minute, second] = (["year", "month", "day", "hour", "minute", "second"] as const).map(each => components.get(each) ?? 0);
+  const result = new Date(year, month - 1, date, hour, minute, second);
+  result.setFullYear(year);
+  return result;
+}
 
 /**
  * The date a phrase names, or null when the text, all of it, is not one.
@@ -128,12 +166,13 @@ export function parseNaturalDate(phrase: string, options: NaturalDateOptions): N
   const lower = written.toLowerCase().replace(/^mid-(?=[a-z])/u, "mid ");
   const own = periodPhrase(lower, options) ?? namedDay(lower, options) ?? monthStep(lower, options);
   if (own) return { date: own, hasTime: false };
-  const results = casual.parse(written, options.now, { forwardDate: BARE_WEEKDAY.test(written) });
-  if (results.length !== 1 || results[0].end) return null;
-  const [result] = results;
-  // Only filler may be left over: "meeting tomorrow" is not a date.
-  const rest = `${written.slice(0, result.index)}${written.slice(result.index + result.text.length)}`.trim().toLowerCase();
-  if (rest && rest !== "the" && rest !== "on" && rest !== "at") return null;
-  const date = result.start.date();
-  return Number.isNaN(date.getTime()) ? null : { date, hasTime: result.start.isCertain("hour") };
+  const weekday = weekdayPhrase(written, options);
+  if (weekday && !weekday.rest) return { date: weekday.day, hasTime: false };
+  const time = weekday && parsed(weekday.rest, weekday.day);
+  // "Friday, Dec 25" is a date of its own, but nothing after "friday last week" is.
+  const onlyTime = time && !(["year", "month", "day", "weekday"] as const).some(each => time.isCertain(each));
+  const components = onlyTime ? time : weekday?.week ? null : parsed(written, options.now);
+  if (!components) return null;
+  const date = dateOf(components);
+  return Number.isNaN(date.getTime()) ? null : { date, hasTime: components.isCertain("hour") };
 }

@@ -31,6 +31,12 @@ test("weeks of the year follow ISO and the week's first day at a year's end", ()
   assert.equal(formatDate(new Date(2026, 11, 26), "gggg-ww", 0), "2026-52");
 });
 
+/** The date and time of a phrase, with a T when it names a time. */
+function time(text: string): string | null {
+  const parsed = parseNaturalDate(text, { now, weekStart: 0 });
+  return parsed && formatDate(parsed.date, "YYYY-MM-DD HH:mm") + (parsed.hasTime ? " T" : "");
+}
+
 function dates(cases: Record<string, string | null>, at = now, weekStart = 0): void {
   for (const [text, expected] of Object.entries(cases)) {
     const parsed = parseNaturalDate(text, { now: at, weekStart });
@@ -82,10 +88,6 @@ test("what is not wholly a date is none", () => dates({
 }));
 
 test("a time of day is told apart from a day", () => {
-  const time = (text: string): string | null => {
-    const parsed = parseNaturalDate(text, { now, weekStart: 0 });
-    return parsed && formatDate(parsed.date, "YYYY-MM-DD HH:mm") + (parsed.hasTime ? " T" : "");
-  };
   assert.equal(time("now"), "2026-12-30 14:05 T");
   assert.equal(time("in 1 hour"), "2026-12-30 15:05 T");
   assert.equal(time("1 hour ago"), "2026-12-30 13:05 T");
@@ -111,3 +113,21 @@ test("days stay days across a change to daylight saving time", () => {
     }
   }
 });
+
+test("a weekday alone lies ahead at any time of the day", () => {
+  for (const hour of [0, 9, 12, 14, 23]) dates({ wednesday: "2027-01-06", thursday: "2026-12-31", "on fri": "2027-01-01", tuesday: "2027-01-05" }, new Date(2026, 11, 30, hour, 5));
+  assert.equal(time("wednesday at 9am"), "2027-01-06 09:00 T");
+});
+
+test("a weekday with a date or a week is that day, past or coming", () => {
+  dates({ "Friday, Dec 25": "2026-12-25", "Wednesday, Dec 30": "2026-12-30", "fri jan 1 2027": "2027-01-01",
+    "friday last week": "2026-12-25", "friday this week": "2027-01-01", "monday this week": "2026-12-28", "sunday this week": "2026-12-27",
+    "monday next week": "2027-01-04", "friday of next week": "2027-01-08" });
+  dates({ "sunday this week": "2027-01-03", "monday this week": "2026-12-28", "monday next week": "2027-01-04" }, now, 1);
+  assert.equal(time("friday last week at 5pm"), "2026-12-25 17:00 T");
+  dates({ "friday last week tomorrow": null, "friday last week bob": null });
+});
+
+test("a step of months ends in that month, however it is worded", () => dates({
+  "in 2 mos": "2027-02-28", "in a couple of months": "2027-02-28", "a couple months ago": "2026-10-30", "in a few months": "2027-03-30", "2 yrs ago": "2024-12-30",
+}));

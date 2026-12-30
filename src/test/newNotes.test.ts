@@ -35,3 +35,11 @@ test("only a Markdown note inside the folder is created", () => {
   assert.equal(path("What?"), "projects/What?");
   assert.equal(path("What?", undefined, "", true), null, "not a name on Windows");
 });
+
+test("a link to a folder creates no note named after it", () => {
+  for (const name of [".", "..", "./", "../", "/", "areas/.", "areas/..", "areas/", "./."]) assert.equal(path(name), null, JSON.stringify(name));
+});
+
+test("the name of a month or a weekday after a dot is no file type", () => {
+  for (const name of ["30.Dec", "30.december", "1.Sat"]) assert.equal(path(name), `projects/${name}`);
+});

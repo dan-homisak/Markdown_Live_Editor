@@ -60,7 +60,7 @@ export interface NoteTitleContext {
   readonly heading?: string;
   readonly properties?: Readonly<Record<string, unknown>>;
   readonly selection?: string;
-  /** The names of the notes in the workspace folder, for `{{number}}`. */
+  /** The names of the notes in the workspace folder, for `{{number}}`; undefined when not all are known. */
   readonly noteNames?: Iterable<string>;
   readonly random?: () => number;
 }
@@ -82,15 +82,22 @@ function propertyText(properties: Readonly<Record<string, unknown>> | undefined,
   return Array.isArray(value) ? value.map(written).filter(Boolean).join(", ") : written(value);
 }
 
-/** One more than the highest number that follows `prefix` in a note's name; a date such as 2026-12-30 is not a number. */
+/**
+ * One more than the highest number of this width that follows `prefix` in a
+ * note's name, and on past those that outgrew it. A date such as 2026-12-30
+ * or 20261230 is not a number.
+ */
 function nextNumber(prefix: string, width: number, names: Iterable<string>): string {
   const start = prefix.toLowerCase();
+  const longer = new Set<number>();
   let highest = 0;
   for (const name of names) {
     if (!name.toLowerCase().startsWith(start)) continue;
     const digits = /^\d{1,9}(?![\d]|-\d)/u.exec(name.slice(prefix.length))?.[0];
     if (digits && (width <= 1 || digits.length === width)) highest = Math.max(highest, Number(digits));
+    else if (digits && digits.length > width) longer.add(Number(digits));
   }
+  while (longer.has(highest + 1)) highest++;
   return String(highest + 1).padStart(width, "0");
 }
 

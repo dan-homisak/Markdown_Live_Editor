@@ -1,4 +1,4 @@
-import { parse } from "yaml";
+import { parse, parseDocument, visit } from "yaml";
 
 /**
  * What a note says about itself that other notes are offered: its tags and
@@ -71,10 +71,17 @@ function yamlRecord(body: string): Record<string, unknown> {
   return yaml && typeof yaml === "object" && !Array.isArray(yaml) ? yaml as Record<string, unknown> : {};
 }
 
-/** The properties at the top of a note. */
+/** The properties at the top of a note, with a number as it is written: `1.10` is a version and `0012` an identifier. */
 export function noteProperties(text: string): Readonly<Record<string, unknown>> {
   const frontmatter = frontmatterBody(text);
-  return frontmatter ? yamlRecord(frontmatter.body) : {};
+  if (!frontmatter) return {};
+  try {
+    const document = parseDocument(frontmatter.body, { uniqueKeys: false, prettyErrors: false });
+    if (document.errors.length) return {};
+    visit(document, { Scalar(_key, node) { if (typeof node.value === "number" && node.source) node.value = node.source; } });
+    const yaml: unknown = document.toJS();
+    return yaml && typeof yaml === "object" && !Array.isArray(yaml) ? yaml as Record<string, unknown> : {};
+  } catch { return {}; }
 }
 
 /**

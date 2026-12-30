@@ -15,7 +15,7 @@ import { dateSuggestions } from "./dateSuggestions";
 import { linkSuggestions, linkTitled, titleRequest } from "./linkSuggestions";
 import { inlineSuggestionOptions, suggestionProviderFacet } from "./suggestionProvider";
 import { SuggestList, SuggestRow } from "./suggestList";
-import { CellPlace, focusedPlace, SuggestPlace, TextPlace, TypedLine } from "./suggestPlace";
+import { CellPlace, composingIn, focusedPlace, SuggestPlace, TextPlace, TypedLine } from "./suggestPlace";
 import { SuggestContext, SuggestLists, SuggestSource } from "./suggestSource";
 
 /**
@@ -60,6 +60,8 @@ interface Session {
   /** Whether the upper list is the one to start in, once. */
   startsUpper: boolean;
   arrangement: ListArrangement | null;
+  /** The caret has been scrolled out of sight, and the lists with it: the keys are not theirs then. */
+  hidden: boolean;
 }
 
 /** Has the editor read the attributes of its text again. */
@@ -81,6 +83,8 @@ class SuggestController {
   private picker: DatePicker | null = null;
   private pickerChoice: DatePickerChoice | null = null;
   private readonly cellObserver: ResizeObserver;
+  /** The cell the lists belong to, as it was drawn last. */
+  private listedCell: HTMLElement | null = null;
   private destroyed = false;
   private readonly win: Window & typeof globalThis;
 
@@ -155,7 +159,10 @@ class SuggestController {
 
   private settle(change: Change): void {
     const { session } = this, place = focusedPlace(this.view), line = place?.line() ?? null;
-    if (session && line && session.place.element() && line.text === session.line.text && line.caret === session.line.caret) this.moved();
+    if (session && line && session.place.element() && line.text === session.line.text && line.caret === session.line.caret) {
+      this.attachCell(session);
+      this.moved();
+    }
     else if (change === "other") this.close();
     else if (session || change === "typed") this.ask(place, line);
   }
@@ -171,8 +178,9 @@ class SuggestController {
   /**
    * Where a command writes. The command palette had the focus, and when the
    * page gets it back it gives it to the text, so a cell takes it again here.
+   * Undefined when it was called from a cell that cannot be found again.
    */
-  async commandPlace(): Promise<SuggestPlace | null> {
+  async commandPlace(): Promise<SuggestPlace | null | undefined> {
     const { view, win, left } = this;
     if (!view.dom.ownerDocument.hasFocus()) {
       await new Promise<void>(resolve => {
@@ -183,8 +191,12 @@ class SuggestController {
     }
     await new Promise(resolve => win.setTimeout(resolve, 0));
     if (this.destroyed) return null;
-    if (!(left && this.left === left && left()) && !focusedElementIn(view)) view.focus();
+    const back = this.left === left ? left : null;
     this.left = null;
+    this.picker?.destroy();
+    this.picker = null;
+    if (back && !back()) { this.refuse("The table changed. Place the caret in it again."); return undefined; }
+    if (!focusedElementIn(view)) view.focus();
     return focusedPlace(view);
   }
 
@@ -194,6 +206,7 @@ class SuggestController {
   async insertTitle(place: SuggestPlace | null, template?: string): Promise<void> {
     const { view } = this, provider = view.state.facet(suggestionProviderFacet), asked = place?.selected();
     const refuse = (reason: string): void => this.refuse(reason);
+    if (composingIn(view)) return;
     if (!provider) { refuse("Note titles need a saved document and Markdown rendering."); return; }
     if (!place || !asked) { refuse("Place a single caret in the text or in a cell to insert a note title."); return; }
     if (place.inCode(asked.from) || !planTitleInsert(asked.text, asked.from, asked.to, "")) { refuse("A note title cannot be inserted here."); return; }
@@ -203,7 +216,7 @@ class SuggestController {
       return;
     }
     const title = (await provider("title", "", [], titleRequest(place, template)))?.[0]?.insert;
-    const now = this.destroyed || view.composing ? null : place.element() && place.selected();
+    const now = this.destroyed || composingIn(view) ? null : place.element() && place.selected();
     if (!now) return;
     const plan = title === undefined ? null : planLateTitle(asked, now, title);
     if (!plan) { refuse(`The note title “${template}” could not be written.`); return; }
@@ -218,6 +231,7 @@ class SuggestController {
   /** Writes a date or a time at the caret, or over the selected words that name it. */
   insertDate(place: SuggestPlace | null, command: DateCommand): void {
     const options = this.view.state.facet(inlineSuggestionOptions), selected = place?.selected();
+    if (composingIn(this.view)) return;
     if (!options) { this.refuse("Dates need Markdown rendering."); return; }
     if (!place || !selected) { this.refuse("Place a single caret in the text or in a cell, or select words on one line."); return; }
     this.close();
@@ -244,8 +258,10 @@ class SuggestController {
     this.picker = new DatePicker(view.dom.ownerDocument, view.dom.closest<HTMLElement>(".mlrt-editor-shell") ?? view.dom, {
       settings: dates, choice: this.pickerChoice ?? pickerChoice(dates), cell: place.cell, caret: box,
       done: (text, choice, returns) => {
-        this.picker = null;
-        if (!returns || !back() || text === null) return;
+        this.picker = this.left = null;
+        if (!returns) return;
+        if (!back()) { if (text !== null) this.refuse("The text changed, so the date was not written."); return; }
+        if (text === null) return;
         this.pickerChoice = choice;
         // The text may have changed from outside since; then the date goes to the caret alone.
         const now = place.selected();
@@ -264,7 +280,7 @@ class SuggestController {
     if (!place || !line || !source || !context) { this.close(); return; }
     if (this.session && this.session.source !== source) this.close();
     const question = ++this.question;
-    const session = this.session ??= { source, place, line, context, lists: null, chosen: -1, waiting: false, held: [], startsUpper: false, arrangement: null };
+    const session = this.session ??= { source, place, line, context, lists: null, chosen: -1, waiting: false, held: [], startsUpper: false, arrangement: null, hidden: false };
     // Keys held for the rows as they were would run out of order on newer ones.
     Object.assign(session, { place, line, context, waiting: true, held: [] });
     if (completionStatus(this.view.state)) closeCompletion(this.view);
@@ -285,17 +301,24 @@ class SuggestController {
       chosen: startsUpper && upper ? upper - 1 : lists.lower.length ? upper : -1 });
     this.show(this.lower, session.source.lowerName, lists.lower);
     this.show(this.upper, session.source.upperName, lists.upper ?? []);
-    if (session.place.cell) {
-      this.cellObserver.disconnect();
-      const cell = session.place.element();
-      if (cell) this.cellObserver.observe(cell);
-    }
+    this.attachCell(session);
     this.marked(session);
     this.moved();
     for (const key of held) {
-      if (this.session !== session || session.waiting || this.view.composing) return;
+      if (this.session !== session || session.waiting || composingIn(this.view)) return;
       this.press(session, key);
     }
+  }
+
+  /** Watches the size of the cell and marks it for a screen reader: another element once its table is drawn anew. */
+  private attachCell(session: Session): void {
+    const cell = session.place.cell && session.lists ? session.place.element() : null;
+    if (cell === this.listedCell) return;
+    this.cellObserver.disconnect();
+    this.listedCell = cell;
+    if (!cell) return;
+    this.cellObserver.observe(cell);
+    setAttributes(cell, this.attributes(session));
   }
 
   private show(list: SuggestList, name: string, rows: readonly SuggestRow[]): void {
@@ -325,6 +348,7 @@ class SuggestController {
     this.session = null;
     this.question++;
     this.cellObserver.disconnect();
+    this.listedCell = null;
     for (const list of [this.lower, this.upper]) { list.dom.remove(); list.hide(); }
     if (session.place.cell) setAttributes(session.place.element(), null);
   }
@@ -351,12 +375,14 @@ class SuggestController {
     write: (layout: ListLayout | null): void => {
       if (!this.session) return;
       if (layout) this.session.arrangement = layout.arrangement;
+      this.session.hidden = layout === null;
       this.upper.place(layout?.upper ?? null);
       this.lower.place(layout?.lower ?? null);
     },
   };
 
-  private readonly forget = (): void => { this.left = null; };
+  /** The picker is part of the command that opened it: what is done in it keeps the way back. */
+  private readonly forget = (): void => { if (!this.picker) this.left = null; };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const { view, session } = this;
@@ -371,7 +397,7 @@ class SuggestController {
       if (!event.repeat) void this.insertTitle(focusedPlace(view), title);
       return;
     }
-    if (!session?.lists || event.ctrlKey || event.altKey || event.metaKey || event.target !== session.place.element()) return;
+    if (!session?.lists || session.hidden || event.ctrlKey || event.altKey || event.metaKey || event.target !== session.place.element()) return;
     let key = Object.hasOwn(LIST_KEYS, event.key) ? LIST_KEYS[event.key] : undefined;
     if (event.shiftKey) key = event.key === "Enter" ? "chooseWords" : undefined;
     if (!key || session.place.cell &&
@@ -411,7 +437,7 @@ class SuggestController {
 
   private click(index: number, event: MouseEvent): void {
     // Rows for an earlier text cannot be used, as with the keys.
-    if (this.session && !this.session.waiting) this.choose(this.session, index, event.shiftKey);
+    if (this.session && !this.session.waiting && !composingIn(this.view)) this.choose(this.session, index, event.shiftKey);
   }
 
   private choose(session: Session, index: number, keepWords: boolean): void {
@@ -495,7 +521,7 @@ const suggestController = ViewPlugin.fromClass(SuggestController);
 /** Writes a template's title at the caret, or opens the list of titles there. */
 export function insertNoteTitle(view: EditorView, template?: string): void {
   const controller = view.plugin(suggestController);
-  void controller?.commandPlace().then(place => controller.insertTitle(place, template));
+  void controller?.commandPlace().then(place => place === undefined ? undefined : controller.insertTitle(place, template));
 }
 
 /** The cell a command was called from, with the focus given back to it. Null when it was called from the text. */
@@ -507,7 +533,7 @@ export function commandCell(view: EditorView): Promise<HTMLElement | null> | nul
 /** Writes a date at the caret for a command, or opens the date picker there. */
 export function insertDate(view: EditorView, date: DateCommand): void {
   const controller = view.plugin(suggestController);
-  void controller?.commandPlace().then(place => controller.insertDate(place, date));
+  void controller?.commandPlace().then(place => { if (place !== undefined) controller.insertDate(place, date); });
 }
 
 export function createInlineSuggestions(): Extension {

@@ -58,13 +58,14 @@ export function noteTitleContext(uri: vscode.Uri | undefined, at: { text?: strin
     get heading() { return at.text === undefined ? undefined : headingAbove(at.text, at.line ?? 0); },
     get properties() { return at.text === undefined ? undefined : noteProperties(at.text); },
     selection: at.selection,
-    get noteNames() { return Array.from(notes?.paths ?? []).filter(path => /\.md$/iu.test(path)).map(path => nameOf(path).slice(0, -3)); },
+    get noteNames() { return notes?.complete ? notes.paths.filter(path => /\.md$/iu.test(path)).map(path => nameOf(path).slice(0, -3)) : undefined; },
   };
 }
 
 export interface WrittenNoteTitle { readonly name: string; readonly title: string }
 
-/** The titles the templates write now, without those that come out empty. */
+/** The titles the templates write now, without those that come out empty or count notes that are not all known: a number in use is no new title. */
 export function writeNoteTitles(templates: readonly NoteTitleTemplate[], context: NoteTitleContext): WrittenNoteTitle[] {
-  return templates.map(({ name, title }) => ({ name, title: expandNoteTitle(title, context) })).filter(({ title }) => title.trim());
+  const usable = context.noteNames ? templates : templates.filter(each => !countsNotes(each));
+  return usable.map(({ name, title }) => ({ name, title: expandNoteTitle(title, context) })).filter(({ title }) => title.trim());
 }

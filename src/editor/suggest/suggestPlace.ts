@@ -2,12 +2,14 @@ import { EditorView } from "@codemirror/view";
 import { Tree } from "@lezer/common";
 import { applyInlinePlan, InlinePlan, LineSelection } from "../../shared/inlineSuggestions";
 import { CaretBox } from "../../shared/suggestionLayout";
+import { getParsedTables } from "../../shared/tableModel";
+import { allowTableSourceChange } from "../../shared/tableSourceProtection";
 import { focusedElementIn } from "../editorScope";
 import { markdownRenderTree } from "../markdown/markdownRenderTree";
 import { markdownCellParser } from "../markdown/markdownSyntax";
 import { cellRangeForOffsets, findCell, getCellSelectionOffsets, readCellDisplayValue, setCellSelectionOffsets, TABLE_CELL_SELECTOR } from "../table/cellSelection";
 import { editTableCell } from "../table/cellEditors";
-import { getTableWidgetId, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
+import { getTableWidgetId, getTableWidgetTable, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
 
 /** The line being typed on, and the caret's offset in it. */
 export interface TypedLine { readonly text: string; readonly caret: number }
@@ -30,7 +32,7 @@ export interface SuggestPlace {
   documentLine(): number;
   /** Names a place in the text: the same for as long as nothing before it changes. */
   key(offset: number): string;
-  /** Remembers the selection of this place, and gives a way back to it: false when it is gone. */
+  /** Remembers the selection of this place, and gives a way back to it: false when it is gone, or can no longer be told from another. */
   leave(): (() => boolean) | null;
   /** Whether `offset` of the line is in code or markup, where nothing is suggested. */
   inCode(offset: number): boolean;
@@ -70,11 +72,26 @@ export class TextPlace implements SuggestPlace {
   selected(): LineSelection | null {
     const { state } = this.view, { ranges, main } = state.selection;
     if (state.readOnly || ranges.length !== 1) return null;
+    if (this.edge()) return { text: "", from: 0, to: 0 };
     const line = state.doc.lineAt(main.from);
     return main.to > line.to ? null : { text: line.text, from: main.from - line.from, to: main.to - line.from };
   }
 
-  private get from(): number { return this.view.state.doc.lineAt(this.view.state.selection.main.from).from; }
+  /**
+   * The side of a table the caret is on when the text begins or ends with that
+   * table. The line there is the table's; what is written goes to a new one.
+   */
+  private edge(): "before" | "after" | null {
+    const { doc, selection: { main } } = this.view.state;
+    if (!main.empty || main.head !== 0 && main.head !== doc.length) return null;
+    const tables = getParsedTables(doc);
+    return main.head === 0 && tables[0]?.from === 0 ? "before" : tables.length && main.head === doc.length && tables.at(-1)!.to === doc.length ? "after" : null;
+  }
+
+  private get from(): number {
+    const { doc, selection } = this.view.state;
+    return this.edge() ? selection.main.head : doc.lineAt(selection.main.from).from;
+  }
 
   documentLine(): number { return this.view.state.doc.lineAt(this.view.state.selection.main.from).number - 1; }
 
@@ -86,7 +103,16 @@ export class TextPlace implements SuggestPlace {
   inCode(offset: number): boolean { return codeAt(markdownRenderTree(this.view.state), this.from + offset); }
 
   write(plan: InlinePlan, userEvent = "input"): void {
-    const { from } = this;
+    const { from } = this, edge = this.edge();
+    if (edge) {
+      const text = applyInlinePlan("", plan);
+      this.view.dispatch({
+        changes: { from, insert: edge === "before" ? `${text}\n` : `\n${text}` },
+        selection: { anchor: from + plan.caret + (edge === "after" ? 1 : 0) }, userEvent, scrollIntoView: true,
+        annotations: allowTableSourceChange.of(true),
+      });
+      return;
+    }
     this.view.dispatch({
       changes: plan.edits.map(edit => ({ from: from + edit.from, to: from + edit.to, insert: edit.insert })),
       selection: { anchor: from + plan.caret }, userEvent, scrollIntoView: true,
@@ -111,10 +137,11 @@ export class CellPlace implements SuggestPlace {
   }
 
   leave(leaving = this.element()): (() => boolean) | null {
-    const selection = leaving && getCellSelectionOffsets(leaving);
+    const selection = leaving && getCellSelectionOffsets(leaving), table = leaving && tableSource(this.view, leaving);
     return selection && (() => {
       const cell = Array.from(this.view.dom.querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR)).find(each => cellAddress(each) === this.address);
-      if (!cell) return false;
+      // A row that came or went would make this place another cell.
+      if (!cell || table === null || tableSource(this.view, cell) !== table) return false;
       cell.focus({ preventScroll: true });
       setCellSelectionOffsets(cell, selection.anchor, selection.head);
       return true;
@@ -179,6 +206,17 @@ function caretOf(selection: LineSelection | null): TypedLine | null {
 function cellAddress(cell: HTMLElement): string {
   const table = cell.closest<HTMLElement>(TABLE_WIDGET_SELECTOR);
   return [table && getTableWidgetId(table), cell.dataset.rowKind, cell.dataset.rowIndex, cell.dataset.column].join(":");
+}
+
+/** The text of a cell's table, by which one that has changed is told. */
+function tableSource(view: EditorView, cell: HTMLElement): string | null {
+  const wrapper = cell.closest<HTMLElement>(TABLE_WIDGET_SELECTOR), table = wrapper && getTableWidgetTable(wrapper);
+  return table ? view.state.doc.sliceString(table.from, table.to) : null;
+}
+
+/** Whether text is being composed, in the text or in a cell. */
+export function composingIn(view: EditorView): boolean {
+  return view.composing || view.compositionStarted || view.dom.querySelector('[data-composing="true"]') !== null;
 }
 
 /** Where the caret is, or null when it is in neither the text nor a cell of this editor. */

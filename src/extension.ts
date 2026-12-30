@@ -22,7 +22,7 @@ import { EditorSourcePosition, EditorViewState, isEditorViewState } from "./shar
 import { createNote, dailyNote, newNoteFromTitle, newNotesFolder, WINDOWS } from "./host/noteCreation";
 import { newNotePath } from "./shared/newNotes";
 import { findTableCellLink } from "./shared/tableCellLinks";
-import { pathInFolder, WorkspaceNoteIndex } from "./host/workspaceNoteIndex";
+import { findLinkedFile, pathInFolder, WorkspaceNoteIndex } from "./host/workspaceNoteIndex";
 import { extractNoteMetadata } from "./shared/noteMetadata";
 import { isSuggestionRequest, replaceNoteTags, Suggestion, SuggestionResult, suggestNotes, suggestTags } from "./shared/noteSuggestions";
 import { MAX_NOTE_BYTES, WorkspaceNoteMetadata } from "./host/workspaceNoteMetadata";
@@ -70,6 +70,8 @@ const MARKDOWN_RENDERING_ENABLED_SETTING = "markdownRendering.enabled";
 const REOPEN_ACTIVE_EDITOR_WITH_COMMAND = "reopenActiveEditorWith";
 /** How long a suggestion waits for a folder's first listing, and for its notes to be read. */
 const SUGGESTION_LISTING_WAIT_MS = 2000;
+/** How long following a link to a missing note looks for it on the disk before creating it. Edits wait behind this. */
+const NOTE_SEARCH_WAIT_MS = 5000;
 const SUGGESTION_TAG_WAIT_MS = 2000;
 /** Aliases are a bonus: the first suggestions do not wait long for them. */
 const SUGGESTION_ALIAS_WAIT_MS = 250;
@@ -802,7 +804,14 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
             if (comparison) { finish(false, missing); return; }
             const wanted = newNotePath(notePath, vault.sourcePath, newNotesFolder(document.uri), WINDOWS);
             if ("problem" in wanted) { finish(false, `${missing} ${wanted.problem}`); return; }
-            try { ({ uri, created } = await createNote(vault.folder, wanted.path)); }
+            const search = findLinkedFile(vault.folder, notePath, vault.sourcePath).then(path => ({ path }));
+            const other = await within(search, NOTE_SEARCH_WAIT_MS);
+            if (!other) { finish(false, "The files of this workspace folder could not be searched. Try the link again in a moment."); return; }
+            if (!stillCurrent()) { finish(false); return; }
+            try {
+              if (other.path !== null) uri = vscode.Uri.joinPath(vault.folder.uri, ...other.path.split("/"));
+              else ({ uri, created } = await createNote(vault.folder, wanted.path));
+            }
             catch (error) {
               logDebug(`Creating a note failed: ${String(error)}`);
               finish(false, `The note “${notificationText(notePath)}” could not be created.`);

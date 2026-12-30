@@ -84,7 +84,7 @@ const vscode = {
       stat() { return new Promise(resolve => queries.push({ resolve })); },
     },
     getConfiguration(section) { return { get(key, fallback) { return section === "files" && key in filesSettings ? filesSettings[key] : fallback; } }; },
-    getWorkspaceFolder() { return { name: "notes" }; },
+    getWorkspaceFolder() { return { name: "notes", uri: { path: "/notes" } }; },
     onDidChangeTextDocument: workspaceChanges.event,
     onDidCloseTextDocument: closings.event,
     onDidChangeConfiguration: configChanges.event,
@@ -117,7 +117,7 @@ function fixture() {
   const name = `fixture-${++fixtureId}`;
   // A writable non-file scheme reaches deferred workspace.fs.stat without
   // touching host filesystem permissions or requiring a real Markdown file.
-  const uri = { scheme: "test", fsPath: `/test/${name}.md`, toString: () => `test:///${name}.md` };
+  const uri = { scheme: "test", path: `/notes/${name}.md`, fsPath: `/test/${name}.md`, toString: () => `test:///${name}.md` };
   const document = { uri, fileName: `${name}.md`, isClosed: false, getText: () => "- [ ] task", eol: 1 };
   return { uri, document };
 }

@@ -238,6 +238,7 @@ async function host(initialText = "[site](https://example.test)", files?: string
   }
   /** What the disk holds beyond the listing, and the notes that were written. */
   const onDisk = new Set(["readme.md"]), written: string[] = [];
+  let hangingSearches = false;
   class FileSystemError extends Error { constructor(public code: string) { super(code); } }
   let readTarget: () => Promise<any> = () => Promise.resolve({ uri: makeUri("test:///work/other.md") });
   const api: any = {
@@ -280,11 +281,14 @@ async function host(initialText = "[site](https://example.test)", files?: string
       onDidChangeTextDocument: changes.event, onDidChangeConfiguration: hub().event,
       workspaceFolders: files ? [workFolder] : undefined, onDidChangeWorkspaceFolders: hub().event,
       getWorkspaceFolder: (uri: any) => files && uri.toString().startsWith("test:///work/") ? workFolder : undefined,
-      findFiles: async () => {
-        listings++;
+      findFiles: async (_include: unknown, exclude: string | null) => {
+        // A search that leaves nothing out sees the disk itself, and is no listing.
+        const all = exclude === null;
+        if (all && hangingSearches) return new Promise(() => {});
+        if (!all) listings++;
         if (hangingListings) return new Promise(() => {});
         if (failingListings > 0) { failingListings--; throw new Error("listing failed"); }
-        return (files ?? []).map(file => { const value = `test:///work/${file.split("/").map(encodeURIComponent).join("/")}`;
+        return (all ? [...files ?? [], ...onDisk] : files ?? []).map(file => { const value = `test:///work/${file.split("/").map(encodeURIComponent).join("/")}`;
           return { path: `/work/${file}`, toString: () => value }; });
       },
       createFileSystemWatcher: () => { watchers++; return { onDidCreate: created.event, onDidDelete: deleted.event,
@@ -356,7 +360,7 @@ async function host(initialText = "[site](https://example.test)", files?: string
     changedOnDisk.fire({ path: `/work/${file}`, toString: () => `test:///work/${file.split("/").map(encodeURIComponent).join("/")}` });
   };
   return { token: initial.editorOptions.clipboardDocumentToken as string, revision: initial.revision as number, panel, messages, external, openedDocuments, shownDocuments, errors, document, commands, liveOpened, status, openSecond, suggest, saveFile,
-    reads: () => reads, written: () => written, putOnDisk: (file: string) => { onDisk.add(file); },
+    reads: () => reads, written: () => written, putOnDisk: (file: string) => { onDisk.add(file); }, hangSearches: () => { hangingSearches = true; },
     listings: () => listings, watchers: () => watchers, fileCreated: () => created.fire(undefined), fileDeleted: () => deleted.fire(undefined),
     addFile: (file: string) => { files?.push(file); }, failListings: (count: number) => { failingListings = count; },
     hangListings: (value: boolean) => { hangingListings = value; },
@@ -499,6 +503,21 @@ async function wikiVaultChecks() {
     const value = await listed("[[Hidden]]"); created(value); value.putOnDisk("Hidden.md");
     value.send(value.request()); await flush();
     assert.deepEqual(value.written(), []); assert.deepEqual(value.liveOpened(), ["test:///work/Hidden.md"]); value.close();
+  }
+  for (const [source, file, opened] of [["[[old idea]]", "archive/Old Idea.md", true], ["[[new/Idea]]", "far/new/Idea.md", true],
+    ["[[Idea]]", "node_modules/x/Idea.md", false], ["[[./Idea]]", "archive/Idea.md", false]] as const) {
+    // So is one in another folder, instead of a second note of its name. A dependency's file is no note.
+    const value = await listed(source); created(value); value.putOnDisk(file);
+    value.send(value.request()); await flush();
+    assert.deepEqual(value.written(), opened ? [] : ["Idea.md"], source);
+    assert.deepEqual(value.liveOpened(), [`test:///work/${(opened ? file : "Idea.md").split("/").map(encodeURIComponent).join("/")}`], source); value.close();
+  }
+  {
+    // A search that does not answer in time creates nothing, and the queue goes on.
+    const value = await listed("[[Nope]]"); created(value); value.hangSearches();
+    value.send(value.request()); await flush(); await value.runTimers(); await flush();
+    assert.equal(value.written().length + value.liveOpened().length, 0);
+    assert.match(value.errors.at(-1) ?? "", /could not be searched/); assert.equal(value.messages.at(-1).ok, false); value.close();
   }
   {
     // A listing that was cut off cannot say that a note is missing, so nothing is created.

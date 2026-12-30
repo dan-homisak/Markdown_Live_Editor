@@ -73,7 +73,8 @@ async function chooseTitle(root: vscode.WorkspaceFolder, into: vscode.Uri, templ
     } finally { index.release(INDEX_USER); }
   };
   if (templates.length === 1) return (await written())[0]?.title ?? "";
-  const items = written().then(titles => titles.map(({ name, title }): vscode.QuickPickItem & { title: string } => ({ label: name, description: title, title })));
+  const items = written().then(titles => titles.length ? titles.map(({ name, title }): vscode.QuickPickItem & { title: string } => ({ label: name, description: title, title }))
+    : [{ label: "Empty Name", description: "No template writes a title here", title: "" }]);
   const picked = await vscode.window.showQuickPick(items,
     { title: "New Note", placeHolder: "The template for the note's title" });
   return picked?.title;

@@ -75,3 +75,9 @@ test("a shortcut matches by the key as well, because Option types other characte
   assert.equal(noteTitleShortcutMatches("Alt+T", event("†", "KeyT", { ctrlKey: true, altKey: true })), false);
   assert.equal(noteTitleShortcutMatches("", event("t", "KeyT", {})), false);
 });
+
+test("a number that outgrew its width goes on, and a date after the prefix is still none", () => {
+  assert.equal(expand("a{{number:00}}", { noteNames: ["a98", "a99", "a100"] }), "a101");
+  assert.equal(expand("a{{number:00}}", { noteNames: ["a99", "a100", "a101", "a20261230"] }), "a102");
+  assert.equal(expand("{{number:000}}", { noteNames: ["007", "20261230 Meeting", "202612301405"] }), "008");
+});
