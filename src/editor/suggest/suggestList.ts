@@ -1,4 +1,5 @@
 import { ListPlace } from "../../shared/suggestionLayout";
+import { SUGGEST_LAYER_CLASS } from "./suggestEvents";
 import { SuggestPlace } from "./suggestPlace";
 import { suggestIcon, SuggestRowType } from "./suggestIcon";
 
@@ -30,7 +31,7 @@ export class SuggestList {
 
   constructor(document: Document, onChoose: (index: number, event: MouseEvent) => void) {
     this.dom = document.createElement("div");
-    this.dom.className = "cm-tooltip cm-tooltip-autocomplete mlrt-suggest-widget mlrt-suggest-list";
+    this.dom.className = `cm-tooltip cm-tooltip-autocomplete mlrt-suggest-widget mlrt-suggest-list ${SUGGEST_LAYER_CLASS}`;
     this.list = document.createElement("ul");
     this.list.id = this.id;
     this.list.setAttribute("role", "listbox");

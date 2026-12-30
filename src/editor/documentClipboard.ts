@@ -1,3 +1,4 @@
+import { isSuggestEvent } from "./suggest/suggestEvents";
 import { isolateHistory } from "@codemirror/commands";
 import { EditorSelection, Extension, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -556,6 +557,7 @@ export function installDocumentClipboard(
     }
     if (
       event.button !== 0 ||
+      isSuggestEvent(event) ||
       isMarkdownTaskPointerActivation(event) ||
       findCell(event.target) ||
       (event.target instanceof Element &&

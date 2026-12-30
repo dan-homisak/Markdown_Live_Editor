@@ -41,6 +41,7 @@ import {
 import {
   applyWikiLinkStatus, createWikiLinkStatusExtension, invalidateWikiLinkStatus,
 } from "../editor/markdown/markdownWikiLinkStatus";
+import { isSuggestEvent } from "../editor/suggest/suggestEvents";
 import { markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
@@ -896,6 +897,7 @@ function installEditorCommandBridge(root: HTMLElement): void {
   ownerDocument.addEventListener(
     "pointerdown",
     (event) => {
+      if (isSuggestEvent(event)) return;
       if (event.target instanceof Element) {
         if (event.target.closest(`${TABLE_CELL_SELECTOR}, .mlrt-table-controls-layer, .mlrt-table-structure-menu`)) {
           return;

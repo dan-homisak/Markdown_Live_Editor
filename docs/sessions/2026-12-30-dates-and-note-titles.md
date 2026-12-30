@@ -4,9 +4,9 @@ Status: open · Updated: 2026-12-30
 
 ## State now
 
-- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), step 2, on branch `dates-and-note-titles`.
-- Next step: the shared controller in `src/editor/suggest/`, then `npm run test:host:wikilinks` on it before
-  anything is added.
+- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), step 3 (cells), on branch `dates-and-note-titles`.
+- Next step: get `scripts/edh-titles-dates-check.mjs` to run (it times out looking for the live editor), then
+  pass it for links in cells; then titles, dates, cell links and note creation.
 - Waiting on a decision: nothing
 - Uncommitted: see `git status`
 - Installed: unchanged by this session
@@ -35,3 +35,16 @@ Status: open · Updated: 2026-12-30
 - Rejected: CodeMirror's own completion for cells. It follows the editor's selection, and a cell is an
   editable element of its own.
 - Checks: `npm test`, 256 pass; both bundle checks pass.
+
+### 2. One controller for text and cells
+
+- Decided (agent): the lists are placed by the extension (`src/shared/suggestionLayout.ts`), not by CodeMirror's
+  tooltips. Titles stay on top of notes in every arrangement, and a list keeps its side of the caret while it fits.
+- Decided (agent): Tab and Shift+Enter also choose a row, as in the stock suggest widget.
+- Decided (agent): a cell is written through `src/editor/table/cellEditors.ts`, which each table fills with the function
+  its own typing uses. That module exists because the table code imports the rendering code, which imports the
+  suggestions: a direct import would be a cycle.
+- Learned: a table writes every change of a cell with the same user event, so the controller tells typing from
+  other changes by the input event that came before.
+- Checks: `npm run test:host:wikilinks`, 18 of 18 with only the controller replaced and no assertion changed;
+  its screenshots match the stock widget.

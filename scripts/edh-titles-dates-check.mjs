@@ -1,0 +1,356 @@
+// Suggestions around the caret, in the text and in table cells: notes and note
+// titles after `[[`, and dates. In a real, isolated VS Code window.
+// Run `npm run compile` first. The folder is written into a temporary profile.
+//
+// A case given to `both` runs once in the text and once in a cell of a table,
+// with the same keys and the same expected result.
+// `--case=<part of a name>[,<another>]` runs the cases whose name contains one of the parts.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocket } from "undici";
+import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+
+const repo = fileURLToPath(new URL("../", import.meta.url));
+const qa = path.join(repo, "qa");
+const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-titles-"));
+const vault = path.join(profile, "vault");
+const user = path.join(profile, "User"), extensions = path.join(profile, "extensions");
+const port = await new Promise((resolve, reject) => {
+  const server = createServer(); server.once("error", reject);
+  server.listen(0, "127.0.0.1", () => { const address = server.address(); server.close(() => resolve(address.port)); });
+});
+
+const draft = ["---", "title: Draft", "status: open", "---", "# Draft", "", "## Part one", "", "Write here:", "",
+  "| Name | Note |", "| --- | --- |", "| one | Cell: |", "| two | plain |", "", "After the table.", ""].join("\n");
+const files = {
+  "Draft.md": draft,
+  "Alpha.md": "# Alpha\n",
+  "projects/Plan.md": "# Plan\n",
+  "projects/Beta.md": "# Beta\n",
+  "Tagged.md": "---\naliases: [Roadmap]\ntags: [project]\n---\n",
+};
+const settings = { ...edhSettings,
+  "workbench.startupEditor": "none", "window.restoreWindows": "none", "security.workspace.trust.enabled": false,
+  "editor.wordWrap": "on", "editor.fontFamily": "Consolas, 'Courier New', monospace", "editor.fontSize": 14 };
+await Promise.all([mkdir(qa, { recursive: true }), mkdir(user, { recursive: true }), mkdir(extensions, { recursive: true })]);
+for (const [name, text] of Object.entries(files)) {
+  await mkdir(path.dirname(path.join(vault, name)), { recursive: true });
+  await writeFile(path.join(vault, name), text);
+}
+await writeFile(path.join(user, "settings.json"), JSON.stringify(settings, null, 2));
+
+/** Every file under the folder with its text, to show what was written. */
+async function snapshot(directory = vault, prefix = "") {
+  const result = {};
+  for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    const name = prefix + entry.name;
+    if (entry.isDirectory()) Object.assign(result, await snapshot(path.join(directory, entry.name), `${name}/`));
+    else result[name] = await readFile(path.join(directory, entry.name), "utf8");
+  }
+  return result;
+}
+
+const code = resolveEdhExecutable(repo);
+if (!code) throw new Error("VS Code executable not found; set MLRT_CODE_BIN.");
+const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
+for (const key of Object.keys(env)) if (key.startsWith("npm_") || ["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"].includes(key)) delete env[key];
+const child = spawn(code, [...edhLaunchFlags, `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
+  `--extensions-dir=${extensions}`, `--remote-debugging-port=${port}`, "--new-window", "--disable-workspace-trust",
+  "--skip-release-notes", "--skip-welcome", vault, path.join(vault, "Draft.md")], { stdio: "ignore", env, windowsHide: true });
+
+const sockets = new Set(), checks = [];
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function waitFor(probe, label, timeout = 8000) {
+  let last;
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try { last = await probe(); if (last) return last; } catch (error) { last = String(error); }
+    await sleep(40);
+  }
+  throw new Error(`${label} timed out: ${JSON.stringify(last)}`);
+}
+async function targets() { return (await fetch(`http://127.0.0.1:${port}/json`)).json(); }
+async function connect(url) {
+  const socket = new WebSocket(url), pending = new Map();
+  let id = 0;
+  sockets.add(socket);
+  socket.addEventListener("message", event => {
+    const message = JSON.parse(event.data), entry = pending.get(message.id);
+    if (!entry) return;
+    pending.delete(message.id); clearTimeout(entry.timer);
+    if (message.error) entry.reject(Error(JSON.stringify(message.error))); else entry.resolve(message.result);
+  });
+  await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
+  return { socket, send(method, params = {}) { return new Promise((resolve, reject) => {
+    const current = ++id, timer = setTimeout(() => { pending.delete(current); reject(Error(`CDP timeout: ${method}`)); }, 5000);
+    pending.set(current, { resolve, reject, timer }); socket.send(JSON.stringify({ id: current, method, params }));
+  }); } };
+}
+async function evaluate(client, expression) {
+  const value = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (value.exceptionDetails) throw Error(value.exceptionDetails.exception?.description || JSON.stringify(value.exceptionDetails));
+  return value.result?.value;
+}
+const rootCode = `const roots=[document,...Array.from(document.querySelectorAll('iframe')).map(frame=>{try{return frame.contentDocument;}catch{return null;}}).filter(Boolean)];const root=roots.find(doc=>doc.defaultView.__MLRT_EDITOR_VIEW__);if(!root)return null;const win=root.defaultView,view=win.__MLRT_EDITOR_VIEW__;const frame=Array.from(document.querySelectorAll('iframe')).find(each=>each.contentDocument===root)?.getBoundingClientRect()??{left:0,top:0};const cellAt=(row,column)=>root.querySelector('.mlrt-table-cell[data-row-kind="'+(row<0?'header':'body')+'"][data-row-index="'+Math.max(0,row)+'"][data-column="'+column+'"]');`;
+let wb, live;
+const liveClients = new Map();
+const liveEval = body => evaluate(live, `(()=>{${rootCode}${body}})()`);
+const workbench = expression => evaluate(wb, expression);
+async function key(key, code, vk, modifiers = 0) {
+  await wb.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk, modifiers });
+  await wb.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, modifiers });
+}
+async function palette(title) {
+  await key("F1", "F1", 112); await sleep(150); await wb.send("Input.insertText", { text: title });
+  await waitFor(() => workbench(`Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row')).some(row=>row.textContent.includes(${JSON.stringify(title)}))`), `palette command ${title}`, 20000);
+  await key("Enter", "Enter", 13); await sleep(250);
+}
+async function screenshot(name) {
+  const shot = await wb.send("Page.captureScreenshot", { format: "png" });
+  await writeFile(path.join(qa, `titles-${name}.png`), Buffer.from(shot.data, "base64"));
+}
+const activeTab = () => workbench("document.querySelector('.tabs-container .tab.active')?.textContent ?? ''");
+/** The live editor whose document contains `text`, once its tab is the active one. */
+async function liveShowing(text, tabName) {
+  await waitFor(async () => (await activeTab()).includes(tabName), `active tab ${tabName}`, 20000);
+  live = await waitFor(async () => {
+    const listed = (await targets()).filter(item => item.type !== "service_worker" && /vscode-webview/.test(item.url) && item.webSocketDebuggerUrl);
+    for (const [id, client] of liveClients) if (!listed.some(item => item.id === id)) { client.socket.close(); liveClients.delete(id); }
+    for (const item of listed) {
+      let client = liveClients.get(item.id);
+      if (!client) { client = await connect(item.webSocketDebuggerUrl); liveClients.set(item.id, client); }
+      try { if (await evaluate(client, `(()=>{${rootCode}return view.state.doc.toString().includes(${JSON.stringify(text)});})()`)) return client; }
+      catch { /* a webview that is starting or closing has no editor yet */ }
+    }
+    return null;
+  }, `a live editor holding ${JSON.stringify(text)}`, 20000);
+}
+const CODES = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, " ": 32 };
+const SHIFT = 8, CONTROL = 2;
+/** Keys pressed in the live editor itself, by name; `[name, modifiers]` holds modifiers. */
+async function press(...names) {
+  for (const each of names) {
+    const [name, modifiers] = Array.isArray(each) ? each : [each, 0];
+    const event = { key: name, code: name === " " ? "Space" : name, windowsVirtualKeyCode: CODES[name], modifiers };
+    await live.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
+    await live.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    await sleep(40);
+  }
+}
+/** Text typed into the live editor, one character at a time. */
+async function type(text) { for (const each of text) { await live.send("Input.insertText", { text: each }); await sleep(25); } }
+async function clickAt(point, modifiers = 0) {
+  await live.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, modifiers, ...point });
+  await live.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, modifiers, ...point });
+}
+
+/** The lists around the caret, from top to bottom on screen. */
+const lists = () => liveEval(`const tips=Array.from(root.querySelectorAll('.cm-tooltip-autocomplete')).filter(tip=>tip.style.visibility!=='hidden');
+  return tips.map(tip=>{const box=tip.getBoundingClientRect(),rows=Array.from(tip.querySelectorAll('li'));
+    return {name:tip.querySelector('ul').getAttribute('aria-label'),waiting:tip.classList.contains('cm-tooltip-autocomplete-disabled'),
+      labels:rows.map(row=>row.querySelector('.cm-completionLabel')?.textContent??''),details:rows.map(row=>row.querySelector('.cm-completionDetail')?.textContent??''),
+      selected:rows.findIndex(row=>row.hasAttribute('aria-selected')),box:{left:box.left,top:box.top,right:box.right,bottom:box.bottom}};})
+    .sort((a,b)=>a.box.top-b.box.top);`);
+/** Waits for lists that are ready and pass `test`; gets them by name. */
+const listsShowing = (test, label) => waitFor(async () => {
+  const found = await lists();
+  if (!found.length || found.some(list => list.waiting)) return null;
+  const named = Object.fromEntries(found.map(list => [list.name, list]));
+  return test(named) ? { ...named, order: found.map(list => list.name) } : null;
+}, label);
+const closed = label => waitFor(async () => (await lists()).length === 0, label ?? "the lists closed");
+
+/** The two places every case runs in: what is typed on, and how to read it back with `‸` at the caret. */
+const PLACES = {
+  text: {
+    before: "Write here:",
+    async enter() { await liveEval("const at=view.state.doc.toString().indexOf('Write here:')+11;view.dispatch({selection:{anchor:at},scrollIntoView:true});view.focus();return true;"); },
+    read: () => liveEval("const {head}=view.state.selection.main,line=view.state.doc.lineAt(head);return root.activeElement===view.contentDOM?line.text.slice(0,head-line.from)+'‸'+line.text.slice(head-line.from):'the text has no focus';"),
+    source: () => liveEval("return view.state.doc.line(9).text;"),
+    written: text => `Write here:${text}`,
+  },
+  cell: {
+    before: "Cell:",
+    async enter() {
+      await clickAt(await liveEval("const box=cellAt(0,1).getBoundingClientRect();return {x:frame.left+box.right-8,y:frame.top+box.top+box.height/2};"));
+      await waitFor(() => liveEval("return root.activeElement===cellAt(0,1);"), "the cell has the focus");
+      await liveEval("const range=root.createRange();range.selectNodeContents(cellAt(0,1));range.collapse(false);const selection=win.getSelection();selection.removeAllRanges();selection.addRange(range);return true;");
+    },
+    read: () => liveEval(`const cell=root.activeElement?.closest?.('.mlrt-table-cell');if(!cell)return 'no cell has the focus';const selection=win.getSelection(),range=root.createRange();
+      range.selectNodeContents(cell);range.setEnd(selection.focusNode,selection.focusOffset);const at=range.toString().length,text=cell.textContent;return text.slice(0,at)+'‸'+text.slice(at);`),
+    source: () => liveEval("return view.state.doc.line(13).text;"),
+    written: text => `| one | Cell:${text} |`,
+  },
+};
+const document = () => liveEval("return view.state.doc.toString();");
+/** The draft as it is on disk, with the caret where the place starts. */
+async function open(place) {
+  await press("Escape");
+  if (await document() !== draft) {
+    await palette("File: Revert File");
+    await waitFor(async () => await document() === draft, "the draft as it was");
+  }
+  await place.enter();
+  await sleep(60);
+}
+
+const caseFilter = process.argv.find(argument => argument.startsWith("--case="))?.slice(7).split(",");
+async function check(name, action) {
+  if (caseFilter && !caseFilter.some(part => name.includes(part))) return;
+  try { const detail = await action(); checks.push({ name, pass: true, detail }); console.log(`PASS ${name}`, JSON.stringify(detail ?? {})); }
+  catch (error) {
+    checks.push({ name, pass: false, error: String(error) }); console.error(`FAIL ${name}: ${error}`);
+    await screenshot(`failure-${checks.length}`).catch(() => {});
+  }
+}
+/** Runs a case in the text and in a cell. */
+async function both(name, action) {
+  for (const [where, place] of Object.entries(PLACES)) await check(`${name} (${where})`, async () => { await open(place); return action(place, where); });
+}
+
+try {
+  const page = await waitFor(async () => (await targets()).find(item => item.type === "page" && /workbench/.test(item.url)), "the workbench", 40000);
+  wb = await connect(page.webSocketDebuggerUrl); await wb.send("Page.enable"); await sleep(1500);
+  await key("Escape", "Escape", 27);
+  await waitFor(() => workbench("!!document.querySelector('.monaco-editor .view-lines .view-line')"), "the stock editor", 30000);
+  await palette("Markdown Live Editor: Toggle Markdown Live Editor");
+  await liveShowing("Write here:", "Draft.md");
+  await waitFor(() => liveEval("return !!cellAt(0,1);"), "the table", 20000);
+  await sleep(800);
+  const before = await snapshot();
+
+  await both("[[ brings its ]] and lists the notes at the caret", async (place, where) => {
+    await type(" [[");
+    assert.equal(await place.read(), `${place.before} [[‸]]`);
+    const { Notes } = await listsShowing(found => found.Notes?.labels.length > 4, "the notes");
+    assert.equal(Notes.selected, 0, "the first note is chosen");
+    for (const name of ["Alpha", "Plan", "Beta", "Tagged"]) assert(Notes.labels.includes(name), `${name} is offered: ${Notes.labels}`);
+    const caret = await liveEval("const selection=win.getSelection(),range=root.createRange();range.setStart(selection.focusNode,selection.focusOffset-1);range.setEnd(selection.focusNode,selection.focusOffset);const box=range.getBoundingClientRect();return {left:box.right,top:box.top,bottom:box.bottom};");
+    assert(Math.abs(Notes.box.left - caret.left) <= 1.5, `the list starts at the caret: ${Notes.box.left} vs ${caret.left}`);
+    assert(Notes.box.top >= caret.bottom - 1 && Notes.box.top - caret.bottom < 8, `just below the caret: ${Notes.box.top} vs ${caret.bottom}`);
+    await screenshot(`notes-${where}`);
+    return { offered: Notes.labels.length, gap: Math.round((Notes.box.top - caret.bottom) * 10) / 10 };
+  });
+
+  await both("typing narrows the list, and Enter writes the note with the caret after ]]", async place => {
+    await type(" [[pl");
+    await listsShowing(found => found.Notes?.labels[0] === "Plan", "Plan first");
+    await press("ArrowDown", "ArrowUp", "Enter");
+    await closed();
+    assert.equal(await place.read(), `${place.before} [[Plan]]‸`);
+    assert.equal(await place.source(), place.written(" [[Plan]]"));
+  });
+
+  await both("an alias writes the note and its alias", async (place, where) => {
+    await type(" [[road");
+    await listsShowing(found => found.Notes?.labels[0] === "Roadmap", "the alias");
+    await press("Tab");
+    // A pipe ends a cell, so a table writes it as `\|`.
+    const link = where === "cell" ? " [[Tagged\\|Roadmap]]" : " [[Tagged|Roadmap]]";
+    assert.equal(await place.read(), `${place.before}${link}‸`);
+    assert.equal(await place.source(), place.written(link));
+    assert.equal(await liveEval("return cellAt(0,2);"), null, "the table has no new column");
+  });
+
+  await both("] steps over the brackets, and Backspace in an empty link takes them back", async place => {
+    await type(" [[");
+    await press("Backspace");
+    assert.equal(await place.read(), `${place.before} [‸`);
+    await type("[Alpha");
+    await listsShowing(found => found.Notes?.labels[0] === "Alpha", "Alpha");
+    await press("Escape");
+    await closed();
+    await type("]]");
+    assert.equal(await place.read(), `${place.before} [[Alpha]]‸`);
+  });
+
+  await both("a click chooses a note, and one Undo takes it back", async place => {
+    await type(" [[pla");
+    await listsShowing(found => found.Notes?.labels[0] === "Plan", "Plan");
+    await clickAt(await liveEval("const box=root.querySelector('.cm-tooltip-autocomplete li').getBoundingClientRect();return {x:frame.left+box.left+box.width/3,y:frame.top+box.top+box.height/2};"));
+    await waitFor(async () => await place.read() === `${place.before} [[Plan]]‸`, "Plan written by a click");
+    await key("z", "KeyZ", 90, process.platform === "darwin" ? 4 : 2);
+    await waitFor(async () => await place.source() === place.written(" [[pla]]"), "the typed text is back");
+  });
+
+  await both("the list closes when the caret leaves the link", async place => {
+    await type(" [[a");
+    await listsShowing(found => found.Notes, "the notes");
+    await press("ArrowLeft");
+    await closed();
+    await press([" ", CONTROL]);
+    await listsShowing(found => found.Notes?.labels.length > 4, "Ctrl+Space opens it again");
+    await press("Escape");
+    assert.equal(await place.read(), `${place.before} [[‸a]]`);
+  });
+
+  await check("with no list open the keys move between cells, and with one they stay", async () => {
+    await open(PLACES.cell);
+    await type(" [[al");
+    await listsShowing(found => found.Notes?.labels[0] === "Alpha", "Alpha");
+    await press("Enter");
+    assert.equal(await PLACES.cell.read(), "Cell: [[Alpha]]‸", "Enter finished the link");
+    await press("Enter");
+    assert.equal(await PLACES.cell.read(), "plain‸", "the next Enter goes a row down");
+    await type(" [[");
+    await listsShowing(found => found.Notes, "the notes in the last row");
+    await press("Escape", "ArrowUp");
+    assert.equal((await PLACES.cell.read()).replace("‸", ""), "Cell: [[Alpha]]", "with the list closed Up goes a row up");
+  });
+
+  await check("a cell in the header and a cell with a line break", async () => {
+    await open(PLACES.cell);
+    await press(["Enter", SHIFT]);
+    await type("[[pl");
+    await listsShowing(found => found.Notes?.labels[0] === "Plan", "Plan on the second line");
+    await press("Enter");
+    assert.equal(await PLACES.cell.source(), "| one | Cell:<br>[[Plan]] |");
+    await clickAt(await liveEval("const box=cellAt(-1,0).getBoundingClientRect();return {x:frame.left+box.right-8,y:frame.top+box.top+box.height/2};"));
+    await type(" [[al");
+    await listsShowing(found => found.Notes?.labels[0] === "Alpha", "Alpha in the header");
+    await press("Enter");
+    assert.match(await liveEval("return view.state.doc.line(11).text;"), /\[\[Alpha\]\]/u);
+  });
+
+  await check("a cell changed from outside closes the list and keeps the new text", async () => {
+    await open(PLACES.cell);
+    await type(" [[al");
+    await listsShowing(found => found.Notes, "the notes");
+    await key("z", "KeyZ", 90, process.platform === "darwin" ? 4 : 2);
+    await closed();
+    const source = await PLACES.cell.source();
+    await press("Escape");
+    assert.equal(await PLACES.cell.source(), source, "nothing is written over it");
+    return { source };
+  });
+
+  await check("no list in code, in the text or in a cell", async () => {
+    for (const place of Object.values(PLACES)) {
+      await open(place);
+      await type(" ``");
+      await press("ArrowLeft");
+      await type("[[al");
+      await sleep(200);
+      assert.deepEqual(await lists(), []);
+      assert.equal(await place.read(), `${place.before} \`[[al‸\``);
+    }
+  });
+
+  await palette("File: Revert File");
+  await check("the folder holds the files it started with, unchanged", async () => { assert.deepEqual(await snapshot(), before); });
+
+  await writeFile(path.join(qa, "titles-results.json"), JSON.stringify(checks, null, 2));
+  const failed = checks.filter(each => !each.pass);
+  console.log(`${checks.length - failed.length} of ${checks.length} title and date checks passed.`);
+  if (failed.length) process.exitCode = 1;
+} finally {
+  if (wb) void evaluate(wb, "window.close()").catch(() => {});
+  await sleep(300);
+  for (const socket of sockets) socket.close();
+  child.kill();
+}
