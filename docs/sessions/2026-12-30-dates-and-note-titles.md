@@ -4,24 +4,22 @@ Status: open · Updated: 2026-12-30
 
 ## State now
 
-- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), its verification, on branch `dates-and-note-titles`.
-  Everything the plan builds is there: steps 1 to 6 of its build steps are done and pushed.
-- Next step: open the screenshots of the edge and theme cases; add a section to `scripts/edh-diff-check.mjs` that shows that a
-  comparison creates no note; then run every host suite again on the finished tree.
-- After that: `test:host:titles` in `package.json`, `test:all` and TESTING; the documents (README, spec, ARCHITECTURE, PROGRESS,
-  new entries in DECISIONS, the license notice); the pull request, the merge and `./Build_and_Install`.
+- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), its last steps, on branch `dates-and-note-titles`.
+  Everything is built, both reviews are answered and the documents are written.
+- Next step: read the results of every host suite on commit ddbdd6b, put them into PROGRESS as milestone 24, then the pull
+  request, the merge and `./Build_and_Install`.
 - Waiting on a decision: nothing
-- Uncommitted: clean at checkpoint 6
+- Uncommitted: clean at checkpoint 7
 - Installed: unchanged by this session
 
 ## Direction
 
-- 2026-12-30, pending: everything the plan lists as approved.
-- 2026-12-30, pending: both features work inside table cells as they do in text.
-- 2026-12-30, pending: dates are read and written in English only.
-- 2026-12-30, pending: the lists of titles and notes are both visible while a link is typed, titles above
+- 2026-12-30 → A51, A52, A53: everything the plan lists as approved.
+- 2026-12-30 → A51, A52: both features work inside table cells as they do in text.
+- 2026-12-30 → A51: dates are read and written in English only.
+- 2026-12-30 → A52: the lists of titles and notes are both visible while a link is typed, titles above
   the caret and notes below it.
-- 2026-12-30, pending: a note from a template in the Explorer is named in an input box, because VS Code gives
+- 2026-12-30 → A52: a note from a template in the Explorer is named in an input box, because VS Code gives
   no way to fill the Explorer's own name box.
 
 ## Checkpoints
@@ -131,3 +129,12 @@ Status: open · Updated: 2026-12-30
   "next week". The setting for the week's first day promises only the phrases about weeks.
 - `!` typed over a selection in a cell wraps it as an image; a check that types over a selection must use a letter.
 - A host check must wait for the palette's own prompt before it types a command, or the command goes into the document.
+
+### 7. What the first full run of the new check found
+
+- `scripts/edh-titles-dates-check.mjs` failed 7 of 65 as a whole although its cases passed in parts. The palette sorts by name, so
+  "View: Close All Editor Groups" stands above "View: Close Editor", and Enter ran the first. The check now walks to the row it named.
+- That uncovered a defect older than the branch: a note opened and closed at once left the host with the wrong active editor, and the
+  first note's links and task commands were refused. Fixed in `src/extension.ts`, with a case in `src/test/markdownLinks.test.ts`.
+- `scripts/edh-diff-check.mjs`: a section that leaves a comparison open changes what the next one works on, because the next takes any
+  rendered comparison that is open. The new section closes its own.
