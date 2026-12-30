@@ -63,8 +63,8 @@ const FIXED_LABELS: Partial<Record<Version["kind"], string>> = {
   disk: "Last Save", head: "Last Commit", index: "Staged Changes", base: "Start of This Branch",
 };
 
-/** A commit by its hash or by the way to it, which the lists may not have. */
-const REVISION = /^(?:[0-9a-f]{4,40}|(?:HEAD|@)(?:[~^]\d*)*|\S+[~^]\d*)$/iu;
+/** A commit by its hash or by the way to it, which the lists may not have. Git would read a dash in front as an option. */
+const REVISION = /^(?!-)(?:[0-9a-f]{4,40}|(?:HEAD|@)(?:[~^]\d*)*|\S+[~^]\d*)$/iu;
 
 /**
  * The rows of the list. While nothing is typed each section shows its newest rows and says how many more

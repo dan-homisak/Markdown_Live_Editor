@@ -5,6 +5,8 @@ import { GitVersions } from "./gitVersions";
 import { savedTextUri, savedVersions } from "./savedVersions";
 
 const CHOICE_KEY = "comparisonChoice";
+/** So long the list stays empty for versions still being looked for. Enter would otherwise take a row that is first only for now. */
+const FIRST_ROWS_WAIT_MS = 600;
 
 interface Row extends vscode.QuickPickItem { choice?: Choice }
 type Chosen = { type: "version"; version: Version } | { type: "file" } | { type: "revision"; ref: string };
@@ -53,7 +55,7 @@ export async function chooseComparison(context: vscode.ExtensionContext, file: v
       }
     }
     const { kind, ref } = version;
-    original = kind === "disk" ? savedTextUri(file) : kind === "save" ? (await saves).find(save => save.version.ref === ref)?.uri : (await git)?.uri(ref ?? "");
+    original = kind === "disk" ? savedTextUri(file) : kind === "save" ? (await saves).find(save => save.version.ref === ref)?.uri : (await git)?.uri(version);
     const label = versionTitle(version, Date.now());
     title = `${name} (${label}) ↔ ${name}`;
     if (!original || !await canRead(original)) {
@@ -89,8 +91,9 @@ function pick(
   find: (found: (versions: Partial<Versions>) => void) => Promise<void>,
 ): Promise<Chosen | undefined> {
   const list = vscode.window.createQuickPick<Row>(), opened = new Set<Section>(), now = Date.now();
-  let versions: Versions = NO_VERSIONS, touched = false, setting = false;
+  let versions: Versions = NO_VERSIONS, touched = false, waiting = true;
   const show = (): void => {
+    if (waiting) return;
     const active = touched ? list.activeItems[0]?.choice : undefined;
     const rows = comparisonChoices(versions, { remembered, typed: list.value, opened, now }).map((choice): Row => {
       if (choice.type === "separator") return { label: choice.label, kind: vscode.QuickPickItemKind.Separator };
@@ -101,26 +104,20 @@ function pick(
         alwaysShow: choice.type === "revision",
       };
     });
-    setting = true;
     list.keepScrollPosition = touched;
     list.items = rows;
     const same = active && "id" in active ? rows.find(({ choice }) => choice && "id" in choice && choice.id === active.id) : undefined;
     if (same) list.activeItems = [same];
-    setting = false;
   };
   return new Promise(resolve => {
-    let result: Chosen | undefined, open = true, first = true;
+    let result: Chosen | undefined, open = true;
     list.title = `Compare ${name} with`;
     list.placeholder = current ? `Now: ${current.title}` : "Choose a version, or type to search saves, commits, branches and tags";
     list.matchOnDescription = true;
     list.busy = true;
     list.onDidChangeValue(show);
-    // VS Code reports the first row of a new list as well; only a move from there is someone's choice.
-    list.onDidChangeActive(items => {
-      if (setting || !items.length) return;
-      if (first) { first = false; return; }
-      touched = items[0] !== list.items.find(({ choice }) => choice);
-    });
+    // Rows that come later must not move the one someone went to. The first row is where the list starts by itself.
+    list.onDidChangeActive(items => { touched = items.length > 0 && items[0] !== list.items.find(({ choice }) => choice); });
     list.onDidAccept(() => {
       const choice = list.selectedItems[0]?.choice ?? list.activeItems[0]?.choice;
       if (!choice || choice.type === "separator") return;
@@ -137,11 +134,12 @@ function pick(
       result = choice.type === "version" ? { type: "version", version: choice.version } : choice.type === "file" ? { type: "file" } : { type: "revision", ref: choice.ref };
       list.hide();
     });
-    list.onDidHide(() => { open = false; list.dispose(); resolve(result); });
-    show();
+    const start = (): void => { waiting = false; if (open) show(); };
+    const timer = setTimeout(start, FIRST_ROWS_WAIT_MS);
+    list.onDidHide(() => { open = false; clearTimeout(timer); list.dispose(); resolve(result); });
     list.show();
     find(found => { if (open) { versions = { ...versions, ...found }; show(); } })
       .catch(() => {})
-      .finally(() => { if (open) list.busy = false; });
+      .finally(() => { clearTimeout(timer); start(); if (open) list.busy = false; });
   });
 }

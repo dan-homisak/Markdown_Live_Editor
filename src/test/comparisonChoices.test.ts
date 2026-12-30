@@ -64,7 +64,7 @@ test("a commit can be named that is not in the list", () => {
     return last.type === "revision" ? last.ref : undefined;
   };
   for (const typed of ["1a2b", "HEAD~3", "@^", "main~2", " deadbeef "]) assert.equal(named(typed), typed.trim());
-  for (const typed of ["main", "last commit", "abc", ""]) assert.equal(named(typed), undefined);
+  for (const typed of ["main", "last commit", "abc", "", "--output=x~1"]) assert.equal(named(typed), undefined);
   assert.equal(named("1a2b", NO_VERSIONS), undefined, "without a repository");
 });
 

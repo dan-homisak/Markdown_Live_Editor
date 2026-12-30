@@ -57,8 +57,10 @@ export class GitVersions {
     return [this.head().catch(none), this.commits().catch(none), this.refs().catch(none), this.base().catch(none)];
   }
 
-  public uri(ref: string): vscode.Uri {
-    return this.api.toGitUri(this.file, ref);
+  public uri({ kind, ref = "" }: Version): vscode.Uri {
+    // In full, because a branch and a tag can have the same name.
+    const folder = kind === "branch" ? "refs/heads/" : kind === "remote" ? "refs/remotes/" : kind === "tag" ? "refs/tags/" : "";
+    return this.api.toGitUri(this.file, folder + ref);
   }
 
   /** The commit that something typed means. */
