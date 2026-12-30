@@ -6,14 +6,15 @@ Status: open · Updated: 2026-12-30
 
 - Working on: branch `numbered-list-preview`. A numbered list, a footnote or a contents list no
   longer makes every key project the preview of the whole document again.
-- Next step: the host checks, typing measured in a real window, PROGRESS, the pull request.
+- Next step: merge the pull request and install; the installed version loses text typed after a
+  code fence on the last line.
 - Waiting on a decision: nothing
 - Uncommitted: see git
 - Installed: 0.1.263, without this change
 
 ## Direction
 
-- 2026-12-30, pending: the preview an edit keeps must equal a whole projection of the same syntax
+- 2026-12-30 → PROGRESS, milestone 21: the preview an edit keeps must equal a whole projection of the same syntax
   tree, exactly. Differences found on the way are fixed, not tolerated.
 
 ## Checkpoints
@@ -30,3 +31,8 @@ Status: open · Updated: 2026-12-30
   before the first indented code row is deleted. It is not the preview's doing and stays as it was.
 - Checks: 1.2 million random edits against a whole projection of the same tree, no difference. Each
   part of the fix removed in turn makes `src/test/markdownPreviewUpdates.test.ts` fail.
+
+### 2. Measured and checked in a real window
+
+- Results are in PROGRESS, milestone 21: about 32 ms a key with a numbered list instead of 58.
+- Checks: all host checks named there; the preview-only run ends on the warning of Q10 as before.
