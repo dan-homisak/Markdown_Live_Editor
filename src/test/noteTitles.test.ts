@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanNotePath, expandNoteTitle, NoteTitleContext, noteTitleTemplates, notePathProblem } from "../shared/noteTitles";
+import { cleanNotePath, expandNoteTitle, NoteTitleContext, noteTitleShortcutMatches, noteTitleTemplates, notePathProblem } from "../shared/noteTitles";
 
 const now = new Date(2026, 11, 30, 14, 5);
 const context: NoteTitleContext = { now, weekStart: 0, dateFormat: "YYYY-MM-DD", timeFormat: "HH:mm", title: "Plan", folder: "projects", workspace: "vault",
@@ -63,4 +63,15 @@ test("a note's path is one that every place can hold", () => {
     assert.ok(notePathProblem(bad, false), JSON.stringify(bad));
   }
   for (const bad of ["What?", "a*b", "a<b", "CON", "folder/nul", "name.", "name "]) assert.ok(notePathProblem(bad, true), bad);
+});
+
+test("a shortcut matches by the key as well, because Option types other characters", () => {
+  const event = (key: string, code: string, held: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>>) =>
+    ({ key, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...held });
+  assert.ok(noteTitleShortcutMatches("Ctrl+Alt+T", event("†", "KeyT", { ctrlKey: true, altKey: true })));
+  assert.ok(noteTitleShortcutMatches("Alt+1", event("¡", "Digit1", { altKey: true })));
+  assert.ok(noteTitleShortcutMatches("Ctrl+T", event("t", "KeyK", { ctrlKey: true })), "otherwise by the character");
+  assert.equal(noteTitleShortcutMatches("Ctrl+T", event("k", "KeyT", { ctrlKey: true })), false);
+  assert.equal(noteTitleShortcutMatches("Alt+T", event("†", "KeyT", { ctrlKey: true, altKey: true })), false);
+  assert.equal(noteTitleShortcutMatches("", event("t", "KeyT", {})), false);
 });

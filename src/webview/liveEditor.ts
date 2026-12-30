@@ -42,7 +42,8 @@ import {
   applyWikiLinkStatus, createWikiLinkStatusExtension, invalidateWikiLinkStatus,
 } from "../editor/markdown/markdownWikiLinkStatus";
 import { isSuggestEvent } from "../editor/suggest/suggestEvents";
-import { markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
+import { insertNoteTitle } from "../editor/suggest/suggestController";
+import { inlineSuggestionOptions, markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
 import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighlighting";
@@ -56,7 +57,10 @@ import { mountComparisonPanes } from "../editor/diff/comparisonPanes";
 import { OriginalEditor } from "../editor/diff/originalEditor";
 import { MarkdownOpenLinkRequest } from "../shared/markdownLinkValidation";
 import { isRevealSourcePositionMessage, isWikiLinkStatusResult, WikiLinkStatusRequest } from "../shared/wikiLinkStatus";
-import { isSuggestionResult, Suggestion, SuggestionKind, SuggestionRequest } from "../shared/noteSuggestions";
+import {
+  DEFAULT_INLINE_SUGGESTION_OPTIONS, InlineSuggestionOptions, isInlineSuggestionCommandMessage, normalizeInlineSuggestionOptions,
+} from "../shared/inlineSuggestionOptions";
+import { isSuggestionResult, NoteTitleRequest, Suggestion, SuggestionKind, SuggestionRequest } from "../shared/noteSuggestions";
 import {
   tableNavigationModifierCompartment,
   tableNavigationModifierFacet,
@@ -198,6 +202,7 @@ type HostUndoRestoreTarget =
 
 interface EditorOptions {
   markdownLinks: Omit<MarkdownLinkOptions, "enabled">;
+  inlineSuggestions: InlineSuggestionOptions;
   lineWrapping: boolean;
   lineHighlight: boolean;
   occurrenceHighlight: boolean;
@@ -676,6 +681,12 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     else openFind(view, { replace: message.action === "replace" });
     return;
   }
+  if (isInlineSuggestionCommandMessage(message)) {
+    if (refusedInOriginal()) return;
+    if (editorCompositionActive || view.compositionStarted || deferredHostDocumentDuringEditorComposition) return;
+    insertNoteTitle(view, message.template);
+    return;
+  }
   if (isHostMarkdownTaskCommandMessage(message)) {
     if (refusedInOriginal()) return;
     // The palette can own focus while this editor retains its intentional
@@ -1070,11 +1081,12 @@ function markdownLinkExtensions(): Extension {
     createMarkdownLinkExtensions({ ...editorOptions.markdownLinks, enabled }, postMarkdownLinkIntent),
     createWikiLinkStatusExtension({ enabled: inFolder, request: requestWikiLinkStatus }),
     markdownSuggestionProvider(inFolder ? requestSuggestions : null),
+    inlineSuggestionOptions.of(enabled ? editorOptions.inlineSuggestions : null),
   ];
 }
 
-/** Asks the host for notes or tags; null when it has not answered in time. */
-function requestSuggestions(kind: SuggestionKind, query: string, exclude: readonly string[]): Promise<readonly Suggestion[] | null> {
+/** Asks the host for notes, tags or note titles; null when it has not answered in time. */
+function requestSuggestions(kind: SuggestionKind, query: string, exclude: readonly string[], title?: NoteTitleRequest): Promise<readonly Suggestion[] | null> {
   const requestId = nextSuggestionRequestId++;
   return new Promise(resolve => {
     const timer = window.setTimeout(() => settle(null), SUGGESTION_TIMEOUT_MS);
@@ -1086,7 +1098,7 @@ function requestSuggestions(kind: SuggestionKind, query: string, exclude: readon
     pendingSuggestions.set(requestId, settle);
     vscode.postMessage({
       type: "requestSuggestions", sessionToken: editorOptions.clipboardDocumentToken,
-      requestId, kind, query, exclude: [...exclude],
+      requestId, kind, query, exclude: [...exclude], title,
     } satisfies SuggestionRequest);
   });
 }
@@ -1359,6 +1371,7 @@ function readEditorOptions(): EditorOptions {
   const options = window.__MLRT_EDITOR_OPTIONS__;
   const defaults: EditorOptions = {
     markdownLinks: { documentUri: null, multiCursorModifier: "alt", isMac: false },
+    inlineSuggestions: DEFAULT_INLINE_SUGGESTION_OPTIONS,
     lineWrapping: true,
     lineHighlight: false,
     occurrenceHighlight: true,
@@ -1405,6 +1418,7 @@ function readEditorOptions(): EditorOptions {
       tableResizeDelay: optionRecord.tableResizeDelay,
       markdownRendering: optionRecord.markdownRendering,
       markdownLinks: optionRecord.markdownLinks,
+      inlineSuggestions: optionRecord.inlineSuggestions,
     },
     defaults,
   );
@@ -1434,6 +1448,7 @@ function normalizeEditorOptions(
         ? markdownLinks.multiCursorModifier : fallback.markdownLinks.multiCursorModifier,
       isMac: typeof markdownLinks.isMac === "boolean" ? markdownLinks.isMac : fallback.markdownLinks.isMac,
     },
+    inlineSuggestions: normalizeInlineSuggestionOptions(record.inlineSuggestions, fallback.inlineSuggestions),
     lineWrapping:
       typeof record.lineWrapping === "boolean"
         ? record.lineWrapping
@@ -1537,7 +1552,8 @@ function updateEditorOptions(value: unknown): void {
   const linksChanged = nextOptions.markdownRendering.enabled !== editorOptions.markdownRendering.enabled ||
     nextOptions.markdownLinks.documentUri !== editorOptions.markdownLinks.documentUri ||
     nextOptions.markdownLinks.multiCursorModifier !== editorOptions.markdownLinks.multiCursorModifier ||
-    nextOptions.markdownLinks.isMac !== editorOptions.markdownLinks.isMac;
+    nextOptions.markdownLinks.isMac !== editorOptions.markdownLinks.isMac ||
+    JSON.stringify(nextOptions.inlineSuggestions) !== JSON.stringify(editorOptions.inlineSuggestions);
   const lineHighlightChanged = nextOptions.lineHighlight !== editorOptions.lineHighlight;
   const occurrenceHighlightChanged = nextOptions.occurrenceHighlight !== editorOptions.occurrenceHighlight;
   const whitespaceChanged = (nextOptions.renderWhitespace !== "none") !== view.state.facet(selectionWhitespaceFacet);

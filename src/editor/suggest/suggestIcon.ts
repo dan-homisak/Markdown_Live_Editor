@@ -1,5 +1,5 @@
 /** What a row of a list stands for; it picks the icon. */
-export type SuggestRowType = "note" | "file" | "alias" | "tag";
+export type SuggestRowType = "note" | "file" | "alias" | "tag" | "title" | "new";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** A page with a folded corner. */
@@ -11,6 +11,9 @@ const PATHS: Record<Exclude<SuggestRowType, "tag">, readonly IconPath[]> = {
   // An alias adds an arrow, another file a filled corner.
   alias: [{ d: PAGE }, { d: "M6 10.5h4.5 M8.5 8.5l2 2-2 2" }],
   file: [{ d: PAGE }, { d: "M9.5 1.5v3h3z", filled: true }],
+  // A title is a line of text with its cursor; a new note adds a plus.
+  title: [{ d: "M2 5h7 M2 8h7 M2 11h4 M12.5 3.5v9 M11 3.5h3 M11 12.5h3" }],
+  new: [{ d: PAGE }, { d: "M8.25 7v5 M5.75 9.5h5" }],
 };
 
 /** A small glyph before each suggestion, as the stock widget shows a kind icon. */

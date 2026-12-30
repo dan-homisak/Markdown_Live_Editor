@@ -1,12 +1,16 @@
 import { closeCompletion, completionStatus } from "@codemirror/autocomplete";
 import { Extension, Prec, StateEffect } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import { InlinePlan, planLinkBackspace, planLinkCloseOvertype, planLinkOpen } from "../../shared/inlineSuggestions";
+import { InlinePlan, linkContext, planLateTitle, planLinkBackspace, planLinkCloseOvertype, planLinkOpen, planTitleInsert } from "../../shared/inlineSuggestions";
+import { keyboardBindingMatches } from "../../shared/keyboardBinding";
+import { noteTitleShortcutMatches } from "../../shared/noteTitles";
 import { ListArrangement, ListLayout, placeLists } from "../../shared/suggestionLayout";
-import { editorScope } from "../editorScope";
-import { findCell } from "../table/cellSelection";
-import { isTableNavigationModifierHeld, tableNavigationModifierFacet } from "../tableNavigation";
-import { linkSuggestions } from "./linkSuggestions";
+import { editorScope, focusedElementIn } from "../editorScope";
+import { announceEditorStatus } from "../editorStatus";
+import { findCell, getCellSelectionOffsets } from "../table/cellSelection";
+import { isTableNavigationModifierHeld, tableNavigationModifierFacet, tableShortcutsFacet } from "../tableNavigation";
+import { linkSuggestions, linkTitled, titleRequest } from "./linkSuggestions";
+import { inlineSuggestionOptions, suggestionProviderFacet } from "./suggestionProvider";
 import { SuggestList, SuggestRow } from "./suggestList";
 import { CellPlace, focusedPlace, SuggestPlace, TextPlace, TypedLine } from "./suggestPlace";
 import { SuggestContext, SuggestLists, SuggestSource } from "./suggestSource";
@@ -27,6 +31,8 @@ const PAGE = 12;
 const MAX_HELD_KEYS = 20;
 /** How long the focus may be away before the lists close: an update from the host moves it for a moment. */
 const FOCUS_GRACE_MS = 10;
+/** The longest a command waits for VS Code to give the focus back to the editor. */
+const COMMAND_FOCUS_MS = 1000;
 
 type ListKey = "up" | "down" | "pageUp" | "pageDown" | "choose" | "chooseWords";
 const LIST_KEYS: Readonly<Record<string, ListKey | "close">> = { ArrowUp: "up", ArrowDown: "down", PageUp: "pageUp", PageDown: "pageDown",
@@ -48,6 +54,8 @@ interface Session {
   waiting: boolean;
   /** Keys pressed while waiting, for the rows that are to come. */
   held: ListKey[];
+  /** Whether the upper list is the one to start in, once. */
+  startsUpper: boolean;
   arrangement: ListArrangement | null;
 }
 
@@ -65,6 +73,8 @@ class SuggestController {
   private cellInput: Change | null = null;
   private cellInputTimer: number | undefined;
   private focusTimer: number | undefined;
+  /** The cell that had the focus last, and its selection, until something else has had it or a key or press is made. */
+  private left: { readonly place: CellPlace; readonly anchor: number; readonly head: number } | null = null;
   private readonly cellObserver: ResizeObserver;
   private destroyed = false;
   private readonly win: Window & typeof globalThis;
@@ -80,6 +90,8 @@ class SuggestController {
     view.dom.addEventListener("compositionend", this.onCompositionEnd, true);
     view.dom.addEventListener("focusout", this.onFocusOut);
     view.dom.addEventListener("scroll", this.moved, true);
+    document.addEventListener("keydown", this.forget, true);
+    document.addEventListener("pointerdown", this.forget, true);
     document.addEventListener("selectionchange", this.onSelectionChange);
     this.win.addEventListener("resize", this.moved);
   }
@@ -96,6 +108,8 @@ class SuggestController {
     view.dom.removeEventListener("compositionend", this.onCompositionEnd, true);
     view.dom.removeEventListener("focusout", this.onFocusOut);
     view.dom.removeEventListener("scroll", this.moved, true);
+    document.removeEventListener("keydown", this.forget, true);
+    document.removeEventListener("pointerdown", this.forget, true);
     document.removeEventListener("selectionchange", this.onSelectionChange);
     win.removeEventListener("resize", this.moved);
   }
@@ -141,19 +155,65 @@ class SuggestController {
   }
 
   /** Opens the lists for what is being typed at the caret, if anything can complete it. */
-  open(): boolean {
+  open(startsUpper = false): boolean {
     const place = focusedPlace(this.view);
     this.ask(place, place?.line() ?? null);
+    if (this.session) this.session.startsUpper = startsUpper;
     return this.session !== null;
+  }
+
+  /**
+   * Where a command writes. The command palette had the focus, and when the
+   * page gets it back it gives it to the text, so a cell takes it again here.
+   */
+  async commandPlace(): Promise<SuggestPlace | null> {
+    const { view, win, left } = this;
+    if (!view.dom.ownerDocument.hasFocus()) {
+      await new Promise<void>(resolve => {
+        const done = (): void => { win.clearTimeout(timer); win.removeEventListener("focus", done); resolve(); };
+        const timer = win.setTimeout(done, COMMAND_FOCUS_MS);
+        win.addEventListener("focus", done);
+      });
+    }
+    await new Promise(resolve => win.setTimeout(resolve, 0));
+    if (this.destroyed) return null;
+    if (!(left && this.left === left && left.place.focus(left.anchor, left.head)) && !focusedElementIn(view)) view.focus();
+    this.left = null;
+    return focusedPlace(view);
+  }
+
+  /** Writes a template's title at the caret, in the link being typed or in a new one. Without a name the list of them opens. */
+  async insertTitle(place: SuggestPlace | null, template?: string): Promise<void> {
+    const { view } = this, provider = view.state.facet(suggestionProviderFacet), asked = place?.selected();
+    const refuse = (reason: string): void => announceEditorStatus(view.dom.ownerDocument, reason);
+    if (!provider) { refuse("Note titles need a saved document and Markdown rendering."); return; }
+    if (!place || !asked) { refuse("Place a single caret in the text or in a cell to insert a note title."); return; }
+    if (place.inCode(asked.from) || !planTitleInsert(asked.text, asked.from, asked.to, "")) { refuse("A note title cannot be inserted here."); return; }
+    if (template === undefined) {
+      if (!linkContext(asked.text, asked.from, place.cell)) place.write(planTitleInsert(asked.text, asked.from, asked.to, "")!);
+      if (!this.open(true)) refuse("Place a single caret in the link to insert a note title.");
+      return;
+    }
+    const title = (await provider("title", "", [], titleRequest(place, template)))?.[0]?.insert;
+    const now = this.destroyed || view.composing ? null : place.element() && place.selected();
+    if (!now) return;
+    const plan = title === undefined ? null : planLateTitle(asked, now, title);
+    if (!plan) { refuse(`The note title “${template}” could not be written.`); return; }
+    this.close();
+    place.write(plan, "input.complete");
+    linkTitled(view, place);
+    this.open();
   }
 
   private ask(place: SuggestPlace | null, line: TypedLine | null): void {
     let context: SuggestContext | null = null;
-    const source = place && line ? SOURCES.find(each => context = each.context(this.view, place, line)) : undefined;
+    const previous = this.session;
+    const source = place && line ? SOURCES.find(each =>
+      context = each.context(this.view, place, line, previous?.source === each ? previous.context : null)) : undefined;
     if (!place || !line || !source || !context) { this.close(); return; }
     if (this.session && this.session.source !== source) this.close();
     const question = ++this.question;
-    const session = this.session ??= { source, place, line, context, lists: null, chosen: -1, waiting: false, held: [], arrangement: null };
+    const session = this.session ??= { source, place, line, context, lists: null, chosen: -1, waiting: false, held: [], startsUpper: false, arrangement: null };
     // Keys held for the rows as they were would run out of order on newer ones.
     Object.assign(session, { place, line, context, waiting: true, held: [] });
     if (completionStatus(this.view.state)) closeCompletion(this.view);
@@ -169,8 +229,9 @@ class SuggestController {
   private answered(session: Session, lists: SuggestLists | null): void {
     const upper = lists?.upper?.length ?? 0;
     if (!lists || upper + lists.lower.length === 0) { this.close(); return; }
-    const { held } = session;
-    Object.assign(session, { lists, waiting: false, held: [], chosen: lists.lower.length ? upper : -1 });
+    const { held, startsUpper } = session;
+    Object.assign(session, { lists, waiting: false, held: [], startsUpper: false,
+      chosen: startsUpper && upper ? upper - 1 : lists.lower.length ? upper : -1 });
     this.show(this.lower, session.source.lowerName, lists.lower);
     this.show(this.upper, session.source.upperName, lists.upper ?? []);
     if (session.place.cell) {
@@ -244,11 +305,19 @@ class SuggestController {
     },
   };
 
+  private readonly forget = (): void => { this.left = null; };
+
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const { view, session } = this;
     if (event.defaultPrevented || event.isComposing || event.key === "Process" || view.composing || view.compositionStarted) return;
     if (event.key === " " && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
       if (event.target === focusedPlace(view)?.element() && this.open()) taken(event);
+      return;
+    }
+    const title = this.titleShortcut(event);
+    if (title !== undefined) {
+      taken(event);
+      if (!event.repeat) void this.insertTitle(focusedPlace(view), title);
       return;
     }
     if (!session?.lists || event.ctrlKey || event.altKey || event.metaKey || event.target !== session.place.element()) return;
@@ -263,6 +332,17 @@ class SuggestController {
     if (!session.waiting) this.press(session, key);
     else if (session.held.length < MAX_HELD_KEYS) session.held.push(key);
   };
+
+  /** The template whose shortcut this is. In a cell a table's own shortcut comes first. */
+  private titleShortcut(event: KeyboardEvent): string | undefined {
+    const { state } = this.view, titles = state.facet(inlineSuggestionOptions)?.titles;
+    if (!titles?.some(each => each.shortcut) || event.getModifierState("AltGraph")) return undefined;
+    const title = titles.find(each => each.shortcut && noteTitleShortcutMatches(each.shortcut, event));
+    const place = title && focusedPlace(this.view);
+    if (!title || !place || event.target !== place.element()) return undefined;
+    if (place.cell && Object.values(state.facet(tableShortcutsFacet)).some(each => keyboardBindingMatches(each, event))) return undefined;
+    return title.name;
+  }
 
   private press(session: Session, key: ListKey): void {
     const upper = session.lists?.upper?.length ?? 0, count = upper + (session.lists?.lower.length ?? 0), { chosen } = session;
@@ -320,7 +400,9 @@ class SuggestController {
     if (cell && cell.dataset.composing !== "true") this.queue("other");
   };
 
-  private readonly onFocusOut = (): void => {
+  private readonly onFocusOut = (event: FocusEvent): void => {
+    const cell = findCell(event.target), selection = cell && getCellSelectionOffsets(cell);
+    this.left = cell && selection ? { place: new CellPlace(this.view, cell), ...selection } : null;
     if (!this.session) return;
     this.win.clearTimeout(this.focusTimer);
     this.focusTimer = this.win.setTimeout(() => {
@@ -356,6 +438,12 @@ export function backspacePlan(place: SuggestPlace): InlinePlan | null {
 }
 
 const suggestController = ViewPlugin.fromClass(SuggestController);
+
+/** Writes a template's title at the caret, or opens the list of titles there. */
+export function insertNoteTitle(view: EditorView, template?: string): void {
+  const controller = view.plugin(suggestController);
+  void controller?.commandPlace().then(place => controller.insertTitle(place, template));
+}
 
 export function createInlineSuggestions(): Extension {
   return [

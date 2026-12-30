@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   applyInlinePlan, dateTriggerContext, InlinePlan, linkContext, planDateInsert, planLinkBackspace, planLinkCloseOvertype, planLinkCompletion,
-  planLinkFinish, planLinkOpen, planTitleInsert,
+  planLateTitle, planLinkFinish, planLinkOpen, planTitleInsert,
 } from "../shared/inlineSuggestions";
 
 /** `‸` marks the caret; two of them mark a selection. */
@@ -45,7 +45,7 @@ test("a chosen note is written as its place needs it", () => {
 });
 
 test("Enter finishes a link as it was typed", () => {
-  const finish = (marked: string) => after(marked, planLinkFinish);
+  const finish = (marked: string) => after(marked, (text, caret) => planLinkFinish(text, caret));
   assert.equal(finish("See [[New note‸]] now"), "See [[New note]]‸ now");
   assert.equal(finish("See [[New note‸"), "See [[New note]]‸");
   assert.equal(finish("See [[New note ‸]]"), "See [[New note]]‸", "a space left by a title is dropped");
@@ -62,6 +62,22 @@ test("a title goes in at the caret of a link, and brings a link elsewhere", () =
   assert.equal(title("Met ‸Bob‸ today"), "Met [[2026-12-30 ‸]] today", "a selection is replaced, as typing does");
   assert.equal(title("[[Note|la‸bel]]"), null, "not in a link's label");
   assert.equal(title("[[Note]]‸"), "[[Note]][[2026-12-30 ‸]]");
+});
+
+test("a title that arrives late goes where it was asked for, before what was typed since", () => {
+  const late = (asked: string, now: string): string | null => {
+    const first = at(asked), next = at(now);
+    const plan = planLateTitle({ text: first.text, from: first.from, to: first.caret }, { text: next.text, from: next.from, to: next.caret }, "2026-12-30 ");
+    if (!plan) return null;
+    const text = applyInlinePlan(next.text, plan);
+    return `${text.slice(0, plan.caret)}‸${text.slice(plan.caret)}`;
+  };
+  assert.equal(late("Met ‸ today", "Met ‸ today"), "Met [[2026-12-30 ‸]] today");
+  assert.equal(late("[[‸]]", "[[Stand‸]]"), "[[2026-12-30 Stand‸]]");
+  assert.equal(late("Met ‸ today", "Met Bo‸ today"), "Met [[2026-12-30 Bo‸]] today");
+  assert.equal(late("Met ‸Bob‸ today", "Met ‸Bob‸ today"), "Met [[2026-12-30 ‸]] today");
+  assert.equal(late("Met ‸ today", "‸Met  today"), "[[2026-12-30 ‸]]Met  today", "a caret that moved away takes it along");
+  assert.equal(late("Met ‸", "Now [[a|b‸]]"), null);
 });
 
 test("the trigger starts a date only where one can begin", () => {

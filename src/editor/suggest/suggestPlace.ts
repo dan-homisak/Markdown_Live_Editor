@@ -1,11 +1,11 @@
 import { EditorView } from "@codemirror/view";
 import { Tree } from "@lezer/common";
-import { applyInlinePlan, InlinePlan } from "../../shared/inlineSuggestions";
+import { applyInlinePlan, InlinePlan, LineSelection } from "../../shared/inlineSuggestions";
 import { CaretBox } from "../../shared/suggestionLayout";
 import { focusedElementIn } from "../editorScope";
 import { markdownRenderTree } from "../markdown/markdownRenderTree";
 import { markdownCellParser } from "../markdown/markdownSyntax";
-import { cellRangeForOffsets, findCell, getCellSelectionOffsets, readCellDisplayValue } from "../table/cellSelection";
+import { cellRangeForOffsets, findCell, getCellSelectionOffsets, readCellDisplayValue, setCellSelectionOffsets, TABLE_CELL_SELECTOR } from "../table/cellSelection";
 import { editTableCell } from "../table/cellEditors";
 import { getTableWidgetId, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
 
@@ -24,6 +24,12 @@ export interface SuggestPlace {
   element(): HTMLElement | null;
   /** Null with a selection, with several cursors, and where nothing can be written. */
   line(): TypedLine | null;
+  /** The selection, empty or not, when it is on one line and can be written over. */
+  selected(): LineSelection | null;
+  /** The line of the document this is on, from 0; for a cell, where its table starts. */
+  documentLine(): number;
+  /** Names a place in the text: the same for as long as nothing before it changes. */
+  key(offset: number): string;
   /** Whether `offset` of the line is in code or markup, where nothing is suggested. */
   inCode(offset: number): boolean;
   /** Writes a plan for the line as one Undo step. */
@@ -57,14 +63,20 @@ export class TextPlace implements SuggestPlace {
     return focusedElementIn(this.view) === this.view.contentDOM ? this.view.contentDOM : null;
   }
 
-  line(): TypedLine | null {
+  line(): TypedLine | null { return caretOf(this.selected()); }
+
+  selected(): LineSelection | null {
     const { state } = this.view, { ranges, main } = state.selection;
-    if (state.readOnly || ranges.length !== 1 || !main.empty) return null;
-    const line = state.doc.lineAt(main.head);
-    return { text: line.text, caret: main.head - line.from };
+    if (state.readOnly || ranges.length !== 1) return null;
+    const line = state.doc.lineAt(main.from);
+    return main.to > line.to ? null : { text: line.text, from: main.from - line.from, to: main.to - line.from };
   }
 
-  private get from(): number { return this.view.state.doc.lineAt(this.view.state.selection.main.head).from; }
+  private get from(): number { return this.view.state.doc.lineAt(this.view.state.selection.main.from).from; }
+
+  documentLine(): number { return this.view.state.doc.lineAt(this.view.state.selection.main.from).number - 1; }
+
+  key(offset: number): string { return `text:${this.from + offset}`; }
 
   inCode(offset: number): boolean { return codeAt(markdownRenderTree(this.view.state), this.from + offset); }
 
@@ -93,15 +105,35 @@ export class CellPlace implements SuggestPlace {
     return cell && cellAddress(cell) === this.address ? cell : null;
   }
 
-  /** A cell can have several lines, and a link or a date is on one of them. */
-  private current(): { cell: HTMLElement; value: string; from: number; line: TypedLine } | null {
-    const cell = this.element(), selection = cell && getCellSelectionOffsets(cell);
-    if (!cell || !selection || selection.anchor !== selection.head || this.view.state.readOnly) return null;
-    const value = readCellDisplayValue(cell), from = value.lastIndexOf("\n", selection.head - 1) + 1, end = value.indexOf("\n", selection.head);
-    return { cell, value, from, line: { text: value.slice(from, end < 0 ? value.length : end), caret: selection.head - from } };
+  /** Gives the cell the focus back with the selection it had; false when it is gone. */
+  focus(anchor: number, head: number): boolean {
+    const cell = Array.from(this.view.dom.querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR)).find(each => cellAddress(each) === this.address);
+    if (!cell) return false;
+    cell.focus({ preventScroll: true });
+    setCellSelectionOffsets(cell, anchor, head);
+    return true;
   }
 
-  line(): TypedLine | null { return this.current()?.line ?? null; }
+  /** A cell can have several lines, and a link or a date is on one of them. */
+  private current(): { cell: HTMLElement; value: string; from: number; line: LineSelection } | null {
+    const cell = this.element(), selection = cell && getCellSelectionOffsets(cell);
+    if (!cell || !selection || this.view.state.readOnly) return null;
+    const start = Math.min(selection.anchor, selection.head), end = Math.max(selection.anchor, selection.head);
+    const value = readCellDisplayValue(cell), from = start ? value.lastIndexOf("\n", start - 1) + 1 : 0, next = value.indexOf("\n", start);
+    const text = value.slice(from, next < 0 ? value.length : next);
+    return end > from + text.length ? null : { cell, value, from, line: { text, from: start - from, to: end - from } };
+  }
+
+  line(): TypedLine | null { return caretOf(this.selected()); }
+
+  selected(): LineSelection | null { return this.current()?.line ?? null; }
+
+  documentLine(): number {
+    const table = this.element()?.closest(TABLE_WIDGET_SELECTOR);
+    return table ? this.view.state.doc.lineAt(this.view.posAtDOM(table)).number - 1 : 0;
+  }
+
+  key(offset: number): string { return `${this.address}:${(this.current()?.from ?? 0) + offset}`; }
 
   inCode(offset: number): boolean {
     const current = this.current();
@@ -131,6 +163,10 @@ export class CellPlace implements SuggestPlace {
     const scroller = cell.closest(".mlrt-table-scroll");
     return shownIn(box, this.view.scrollDOM) && (!scroller || shownIn(box, scroller)) ? box : null;
   }
+}
+
+function caretOf(selection: LineSelection | null): TypedLine | null {
+  return selection && selection.from === selection.to ? { text: selection.text, caret: selection.from } : null;
 }
 
 function cellAddress(cell: HTMLElement): string {

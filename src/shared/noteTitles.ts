@@ -1,5 +1,5 @@
 import { formatDate } from "./dateFormat";
-import { parseKeyboardBinding } from "./keyboardBinding";
+import { bindingModifiersMatch, keyboardBindingMatches, parseKeyboardBinding } from "./keyboardBinding";
 import { parseNaturalDate } from "./naturalDates";
 
 /** Titles for new notes, written from templates such as `{{date}} Meeting`. */
@@ -25,6 +25,26 @@ export function noteTitleTemplates(titles: unknown, shortcuts: unknown): NoteTit
     const key = keys.get(name.trim().toLowerCase());
     return [{ name: name.trim(), title, shortcut: typeof key === "string" && parseKeyboardBinding(key)?.key ? key : "" }];
   }).slice(0, MAX_NOTE_TITLE_TEMPLATES);
+}
+
+/** What the editor needs to know of a template: the host writes the title. */
+export type NoteTitleShortcut = Pick<NoteTitleTemplate, "name" | "shortcut">;
+
+export function normalizeNoteTitleShortcuts(value: unknown): NoteTitleShortcut[] {
+  return (Array.isArray(value) ? value : []).slice(0, MAX_NOTE_TITLE_TEMPLATES).flatMap(item =>
+    item && typeof item === "object" && typeof item.name === "string" && typeof item.shortcut === "string"
+      ? [{ name: item.name, shortcut: item.shortcut }] : []);
+}
+
+/**
+ * Whether a key event is a template's shortcut. With Alt held, macOS gives the
+ * character Option types (`∂` for D), so letters and digits also match by their key.
+ */
+export function noteTitleShortcutMatches(shortcut: string, event: Parameters<typeof keyboardBindingMatches>[1]): boolean {
+  if (keyboardBindingMatches(shortcut, event)) return true;
+  const binding = event.altKey ? parseKeyboardBinding(shortcut) : null;
+  return !!binding && /^[a-z\d]$/u.test(binding.key) && bindingModifiersMatch(binding, event) &&
+    event.code === `${/\d/u.test(binding.key) ? "Digit" : "Key"}${binding.key.toUpperCase()}`;
 }
 
 export interface NoteTitleContext {

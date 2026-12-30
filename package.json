@@ -63,6 +63,12 @@
         "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
+        "command": "markdownLiveRenderTables.insertNoteTitle",
+        "title": "Insert Note Title...",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
+      },
+      {
         "command": "markdownLiveRenderTables.find",
         "title": "Find",
         "category": "Markdown Live Editor",
@@ -250,6 +256,27 @@
           "type": "string",
           "default": "Alt+Shift+Enter",
           "markdownDescription": "Shortcut to insert a column left while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
+        },
+        "markdownLiveRenderTables.noteTitles.templates": {
+          "type": "object",
+          "scope": "resource",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {
+            "Timestamp": "{{date:YYYYMMDDHHmm}}",
+            "Date": "{{date:YYYY-MM-DD}}"
+          },
+          "markdownDescription": "Titles for new notes, by name. They are listed above the caret after `[[`, the first one nearest to it, and by **New Note from Title Template**. A title can hold `{{date}}`, `{{date:YYYY-MM-DD}}`, `{{date(next monday):MMM D}}`, `{{time}}`, `{{title}}` (the current note), `{{folder}}`, `{{workspace}}`, `{{heading}}` (the nearest one above), `{{property:NAME}}`, `{{selection}}`, `{{number}}` or `{{number:000}}` (the next unused one) and `{{random:4}}`. An empty title hides a template."
+        },
+        "markdownLiveRenderTables.noteTitles.shortcuts": {
+          "type": "object",
+          "scope": "resource",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "Shortcuts for the title templates, by the template's name: modifiers and a key, for example `Ctrl+Alt+T`. The title is inserted at the caret, in the link being typed or in a new one. In a table cell a table shortcut with the same keys comes first."
         }
       }
     },

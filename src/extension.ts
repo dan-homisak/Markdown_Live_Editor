@@ -23,6 +23,8 @@ import { WorkspaceNoteIndex } from "./host/workspaceNoteIndex";
 import { extractNoteMetadata } from "./shared/noteMetadata";
 import { isSuggestionRequest, replaceNoteTags, Suggestion, SuggestionResult, suggestNotes, suggestTags } from "./shared/noteSuggestions";
 import { MAX_NOTE_BYTES, WorkspaceNoteMetadata } from "./host/workspaceNoteMetadata";
+import { configuredDates, configuredNoteTitles, countsNotes, noteTitleContext, writeNoteTitles } from "./host/noteTitles";
+import { InlineSuggestionCommandMessage, InlineSuggestionOptions } from "./shared/inlineSuggestionOptions";
 import { resolveWikiLinkPath, splitWikiDestination, wikiLinkExists } from "./shared/wikiLinkResolution";
 import {
   isWikiLinkStatusRequest,
@@ -155,6 +157,8 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     ...(["find", "replace"] as const).map(action => vscode.commands.registerCommand(
       `markdownLiveRenderTables.${action}`, () => provider.runFindCommand(action))),
+    vscode.commands.registerCommand("markdownLiveRenderTables.insertNoteTitle", (template?: unknown) =>
+      provider.insertNoteTitle(typeof template === "string" ? template : undefined)),
   );
 }
 
@@ -311,6 +315,24 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   /** Find and replace run in the webview; the palette only asks for the widget. */
   public async runFindCommand(action: "find" | "replace"): Promise<void> {
     await this.activeEditor()?.panel.webview.postMessage({ type: "findCommand", action });
+  }
+
+  /** Writes one template's title at the caret, or opens the list of them there. */
+  public async insertNoteTitle(template: string | undefined): Promise<void> {
+    const editor = this.activeEditor();
+    if (!editor) return;
+    if (template !== undefined) {
+      const wanted = template.trim().toLowerCase();
+      if (!configuredNoteTitles(editor.uri).some(({ name }) => name.toLowerCase() === wanted)) {
+        void vscode.window.showInformationMessage(`There is no note title template named “${notificationText(template)}”.`);
+        return;
+      }
+    }
+    await this.runSuggestionCommand({ type: "inlineSuggestionCommand", command: "insertTitle", template });
+  }
+
+  private async runSuggestionCommand(message: InlineSuggestionCommandMessage): Promise<void> {
+    await this.activeEditor()?.panel.webview.postMessage(message);
   }
 
   public async runMarkdownLinkCommand(): Promise<void> {
@@ -872,6 +894,8 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           ) ||
           event.affectsConfiguration("markdownLiveRenderTables.tableShortcuts", document.uri) ||
           event.affectsConfiguration("markdownLiveRenderTables.tableLayout", document.uri) ||
+          event.affectsConfiguration("markdownLiveRenderTables.noteTitles", document.uri) ||
+          event.affectsConfiguration("markdownLiveRenderTables.dates", document.uri) ||
           event.affectsConfiguration(
             "markdownLiveRenderTables.tableNavigation",
             document.uri,
@@ -1000,6 +1024,16 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
             const answer = (items: Suggestion[]): Thenable<boolean> => webview.postMessage({
               type: "suggestions", requestId: message.requestId, items,
             } satisfies SuggestionResult);
+            const title = message.kind === "title" ? message.title : undefined;
+            if (title) {
+              const wanted = title.template?.trim().toLowerCase();
+              const templates = configuredNoteTitles(document.uri).filter(({ name }) => wanted === undefined || name.toLowerCase() === wanted);
+              const notes = vault?.notes ?? (vault && templates.some(countsNotes) ? await within(vault.listed, SUGGESTION_LISTING_WAIT_MS) : undefined);
+              if (disposed) return;
+              const written = writeNoteTitles(templates, noteTitleContext(document.uri, { text: document.getText(), ...title }, notes));
+              await answer(written.map(each => ({ label: each.name, detail: each.title, insert: each.title, type: "title", matches: [] })));
+              return;
+            }
             const listing = vault && (vault.notes ?? await within(vault.listed, SUGGESTION_LISTING_WAIT_MS));
             if (disposed) return;
             if (!vault || !listing) { await answer([]); return; }
@@ -1814,6 +1848,7 @@ function getEditorOptions(
     multiCursorModifier: "alt" | "ctrlCmd";
     isMac: boolean;
   };
+  inlineSuggestions: InlineSuggestionOptions;
 } {
   const editorConfig = vscode.workspace.getConfiguration("editor", {
     uri: documentUri,
@@ -1847,6 +1882,10 @@ function getEditorOptions(
       documentUri: documentUri.scheme === "untitled" ? null : documentUri.toString(),
       multiCursorModifier: editorConfig.get<string>("multiCursorModifier", "alt") === "ctrlCmd" ? "ctrlCmd" : "alt",
       isMac: process.platform === "darwin",
+    },
+    inlineSuggestions: {
+      titles: configuredNoteTitles(documentUri).map(({ name, shortcut }) => ({ name, shortcut })),
+      dates: configuredDates(documentUri),
     },
     markdownRendering: {
       showHeadingMarkers: extensionConfig.get<boolean>("markdownRendering.showHeadingMarkers", true),

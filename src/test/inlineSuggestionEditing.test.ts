@@ -40,7 +40,7 @@ class Page {
   }
   async lists(): Promise<SuggestLists | null> {
     const line = this.place.line();
-    return await (line && linkSuggestions.context(this.view, this.place, line)?.load()) ?? null;
+    return await (line && linkSuggestions.context(this.view, this.place, line, null)?.load()) ?? null;
   }
 }
 const typed = (marked: string, text: string): string | null => {
@@ -92,7 +92,11 @@ const note = (label: string, insert = label): Suggestion => ({ label, detail: "p
 
 test("a link asks the provider for what has been typed of it", async () => {
   const asked: unknown[][] = [];
-  const provider: MarkdownSuggestionProvider = async (kind, query, exclude) => { asked.push([kind, query, [...exclude]]); return [note("Plan")]; };
+  const provider: MarkdownSuggestionProvider = async (kind, query, exclude) => {
+    if (kind === "title") return [];
+    asked.push([kind, query, [...exclude]]);
+    return [note("Plan")];
+  };
   const lists = await new Page("See [[Pl‸]]", provider).lists();
   assert.deepEqual(lists?.lower.map(row => [row.label, row.detail, row.type, row.matches]), [["Plan", "projects", "note", [0, 2]]]);
   assert.deepEqual(asked, [["note", "Pl", []]]);
@@ -107,7 +111,7 @@ test("a link asks the provider for what has been typed of it", async () => {
 
 test("a chosen note is written in one step, with the caret after ]]", async () => {
   const choose = async (marked: string, insert: string): Promise<string> => {
-    const page = new Page(marked, async () => [note("Plan", insert)]);
+    const page = new Page(marked, async kind => kind === "title" ? [] : [note("Plan", insert)]);
     assert.equal((await page.lists())!.lower[0].choose(page.place, false), false, "the lists close");
     assert.equal(page.steps, 1);
     return page.marked;
@@ -117,4 +121,43 @@ test("a chosen note is written in one step, with the caret after ]]", async () =
   assert.equal(await choose("[[Pl‸an#Heading]]", "projects/Plan"), "[[projects/Plan#Heading]]‸", "the rest of the link is kept");
   assert.equal(await choose("[[Ro‸#Part]]", "Plan|Roadmap"), "[[Plan#Part|Roadmap]]‸", "an alias goes after the heading");
   assert.equal(await choose("[[Ro‸|Mine]]", "Plan|Roadmap"), "[[Plan|Mine]]‸", "a label already written wins");
+});
+
+const title = (name: string, written: string): Suggestion => ({ label: name, detail: written, insert: written, type: "title", matches: [] });
+const titlesAnd = (notes: readonly Suggestion[], asked: unknown[] = []): MarkdownSuggestionProvider => async (kind, _query, _exclude, request) => {
+  if (kind !== "title") return notes;
+  asked.push(request);
+  return [title("Stamp", "202612301405"), title("Date", "2026-12-30 ")];
+};
+
+test("titles are offered above the notes, the first one nearest the caret", async () => {
+  const asked: unknown[] = [], page = new Page("# Part\n\nSee [[‸]]", titlesAnd([note("Plan")], asked)), lists = await page.lists();
+  assert.deepEqual(lists?.upper?.map(row => [row.label, row.detail]), [["Date", "2026-12-30"], ["Stamp", "202612301405"]]);
+  assert.deepEqual(asked, [{ line: 2, selection: "", template: undefined }]);
+  assert.equal(lists!.upper![0].choose(page.place, false), true, "the lists stay open for more to be typed");
+  assert.equal(page.steps, 1);
+  assert.equal(page.marked, "# Part\n\nSee [[2026-12-30 ‸]]");
+});
+
+test("a link with a title from a template is finished by the first row, and so is one no note matches", async () => {
+  const rows = (lists: SuggestLists | null): string[] => lists!.lower.map(row => `${row.type} ${row.label}`);
+  const page = new Page("[[‸]]", titlesAnd([note("Plan"), note("2026-12-30 Old")]));
+  assert.deepEqual(rows(await page.lists()), ["note Plan", "note 2026-12-30 Old"]);
+  (await page.lists())!.upper![0].choose(page.place, false);
+  assert.deepEqual(rows(await page.lists()), ["new 2026-12-30", "note Plan", "note 2026-12-30 Old"]);
+  page.dispatch({ changes: { from: 13, insert: "Standup" }, selection: { anchor: 20 } });
+  const lists = await page.lists();
+  assert.equal(rows(lists)[0], "new 2026-12-30 Standup");
+  assert.equal(lists!.lower[0].choose(page.place, false), false);
+  assert.equal(page.marked, "[[2026-12-30 Standup]]‸");
+
+  assert.deepEqual(rows(await new Page("[[Nothing like it‸]]", titlesAnd([])).lists()), ["new Nothing like it"]);
+  assert.deepEqual(rows(await new Page("[[plan‸]]", titlesAnd([note("Plan")])).lists()), ["note Plan"], "a typed name goes on finding notes");
+  assert.deepEqual(rows(await new Page("[[‸]]", titlesAnd([])).lists()), [], "an empty link names nothing");
+});
+
+test("a title that names an existing note links it", async () => {
+  const page = new Page("[[‸]]", titlesAnd([note("2026-12-30")]));
+  (await page.lists())!.upper![0].choose(page.place, false);
+  assert.deepEqual((await page.lists())!.lower.map(row => row.type), ["note"]);
 });

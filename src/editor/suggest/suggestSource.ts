@@ -18,8 +18,11 @@ export interface SuggestContext {
 
 /** One kind of thing to suggest. */
 export interface SuggestSource {
-  /** What the caret is typing, or null when it is not this source's to complete. */
-  context(view: EditorView, place: SuggestPlace, line: TypedLine): SuggestContext | null;
+  /**
+   * What the caret is typing, or null when it is not this source's to complete.
+   * `previous` is this source's context before the last key, while its lists are open.
+   */
+  context(view: EditorView, place: SuggestPlace, line: TypedLine, previous: SuggestContext | null): SuggestContext | null;
   /** What a screen reader calls each list. */
   readonly upperName: string;
   readonly lowerName: string;

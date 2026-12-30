@@ -105,8 +105,8 @@ export function planLinkCompletion(text: string, caret: number, insert: string, 
 }
 
 /** Ends the link being typed as it stands: the caret goes after its `]]`. */
-export function planLinkFinish(text: string, caret: number): InlinePlan | null {
-  const link = linkContext(text, caret);
+export function planLinkFinish(text: string, caret: number, cell = false): InlinePlan | null {
+  const link = linkContext(text, caret, cell);
   if (!link || !text.slice(link.from, link.to).trim()) return null;
   // The space a title ends with, for more to be typed, does not belong to the note's name.
   const end = link.from + text.slice(link.from, link.to).trimEnd().length;
@@ -130,6 +130,22 @@ export function planTitleInsert(text: string, from: number, to: number, title: s
   if (inside && to <= inside.to) return { edits: [{ from, to, insert: title }], caret: from + title.length };
   if (inside || insideLink(text, from)) return null;
   return { edits: [{ from, to, insert: `[[${title}]]` }], caret: from + 2 + title.length };
+}
+
+/** The line of a selection, and where the selection starts and ends in it. */
+export interface LineSelection { readonly text: string; readonly from: number; readonly to: number }
+
+/**
+ * Puts a title that was asked for at `asked` into the line as it is `now`. What
+ * was typed at that place in between goes behind the title, as it would have
+ * without the wait. After any other change the title goes where the caret is.
+ */
+export function planLateTitle(asked: LineSelection, now: LineSelection, title: string): InlinePlan | null {
+  const before = asked.text.slice(0, asked.from), after = asked.text.slice(asked.to), typedTo = now.text.length - after.length;
+  if (now.from === now.to && now.from === typedTo && typedTo >= asked.from && now.text.startsWith(before) && now.text.endsWith(after)) {
+    return planTitleInsert(now.text, asked.from, typedTo, title + now.text.slice(asked.from, typedTo));
+  }
+  return planTitleInsert(now.text, now.from, now.to, title);
 }
 
 export interface DateContext {

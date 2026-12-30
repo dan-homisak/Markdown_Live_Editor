@@ -36,7 +36,12 @@ const files = {
 };
 const settings = { ...edhSettings,
   "workbench.startupEditor": "none", "window.restoreWindows": "none", "security.workspace.trust.enabled": false,
-  "editor.wordWrap": "on", "editor.fontFamily": "Consolas, 'Courier New', monospace", "editor.fontSize": 14 };
+  "editor.wordWrap": "on", "editor.fontFamily": "Consolas, 'Courier New', monospace", "editor.fontSize": 14,
+  "markdownLiveRenderTables.noteTitles.templates": { Timestamp: "{{date:YYYYMMDDHHmm}}", Date: "{{date:YYYY-MM-DD}}", Meeting: "{{date}} {{heading}} {{property:status}} " },
+  // Ctrl+Enter inserts a row in a table, which comes first there.
+  "markdownLiveRenderTables.noteTitles.shortcuts": { Date: "Ctrl+Alt+D", Timestamp: "Ctrl+Enter" } };
+const pad = value => String(value).padStart(2, "0");
+const day = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 await Promise.all([mkdir(qa, { recursive: true }), mkdir(user, { recursive: true }), mkdir(extensions, { recursive: true })]);
 for (const [name, text] of Object.entries(files)) {
   await mkdir(path.dirname(path.join(vault, name)), { recursive: true });
@@ -131,7 +136,7 @@ async function liveShowing(text, tabName) {
   }, `a live editor holding ${JSON.stringify(text)}`, 20000);
 }
 const CODES = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, " ": 32 };
-const SHIFT = 8, CONTROL = 2;
+const SHIFT = 8, CONTROL = 2, ALT = 1;
 /** Keys pressed in the live editor itself, by name; `[name, modifiers]` holds modifiers. */
 async function press(...names) {
   for (const each of names) {
@@ -141,6 +146,12 @@ async function press(...names) {
     await live.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     await sleep(40);
   }
+}
+/** Ctrl+Alt with a letter; with Alt, macOS reports the character Option types. */
+async function controlAlt(letter, typed) {
+  const event = { key: typed, code: `Key${letter}`, windowsVirtualKeyCode: letter.charCodeAt(0), modifiers: CONTROL | ALT };
+  await live.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
+  await live.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
 }
 /** Text typed into the live editor, one character at a time. */
 async function type(text) { for (const each of text) { await live.send("Input.insertText", { text: each }); await sleep(25); } }
@@ -204,7 +215,8 @@ async function check(name, action) {
   if (caseFilter && !caseFilter.some(part => name.includes(part))) return;
   try { const detail = await action(); checks.push({ name, pass: true, detail }); console.log(`PASS ${name}`, JSON.stringify(detail ?? {})); }
   catch (error) {
-    checks.push({ name, pass: false, error: String(error) }); console.error(`FAIL ${name}: ${error}`);
+    const state = await liveEval("return {said:root.querySelector('.mlrt-clipboard-status')?.textContent,focus:root.activeElement?.className,hasFocus:root.hasFocus()};").catch(String);
+    checks.push({ name, pass: false, error: String(error), state }); console.error(`FAIL ${name}: ${error}`, JSON.stringify(state));
     await screenshot(`failure-${checks.length}`).catch(() => {});
   }
 }
@@ -240,7 +252,7 @@ try {
   await both("typing narrows the list, and Enter writes the note with the caret after ]]", async place => {
     await type(" [[pl");
     await listsShowing(found => found.Notes?.labels[0] === "Plan", "Plan first");
-    await press("ArrowDown", "ArrowUp", "Enter");
+    await press("ArrowDown", "Enter");
     await closed();
     assert.equal(await place.read(), `${place.before} [[Plan]]‸`);
     assert.equal(await place.source(), place.written(" [[Plan]]"));
@@ -339,6 +351,96 @@ try {
       assert.deepEqual(await lists(), []);
       assert.equal(await place.read(), `${place.before} \`[[al‸\``);
     }
+  });
+
+  await both("titles stand above the caret and notes below it, and Up and Down go between them", async (place, where) => {
+    await type(" [[");
+    const found = await listsShowing(lists => lists["Note titles"] && lists.Notes?.labels.length > 4, "both lists");
+    const titles = found["Note titles"], notes = found.Notes;
+    assert.deepEqual(found.order, ["Note titles", "Notes"]);
+    assert.deepEqual(titles.labels, ["Meeting", "Date", "Timestamp"], "the first template is nearest the caret");
+    assert.equal(titles.details[1], day());
+    assert.equal(titles.details[0], `${day()} Part one open`, "the heading above and a property of the note");
+    const caret = await liveEval("const selection=win.getSelection(),range=root.createRange();range.setStart(selection.focusNode,selection.focusOffset-1);range.setEnd(selection.focusNode,selection.focusOffset);const box=range.getBoundingClientRect();return {top:box.top,bottom:box.bottom};");
+    assert(titles.box.bottom <= caret.top + 1 && caret.top - titles.box.bottom < 8, `titles just above: ${titles.box.bottom} vs ${caret.top}`);
+    assert(notes.box.top >= caret.bottom - 1, "notes below");
+    assert.deepEqual([titles.selected, notes.selected], [-1, 0], "a note is chosen first");
+    await screenshot(`both-${where}`);
+    const chosen = async () => { const now = await listsShowing(() => true, "the lists"); return [now["Note titles"].selected, now.Notes.selected]; };
+    await press("ArrowUp");
+    assert.deepEqual(await chosen(), [2, -1], "Up enters the titles at the nearest row");
+    await screenshot(`titles-${where}`);
+    await press("ArrowUp");
+    assert.deepEqual(await chosen(), [1, -1]);
+    await press("ArrowDown", "ArrowDown", "ArrowDown");
+    assert.deepEqual(await chosen(), [-1, 1], "Down goes on into the notes");
+    assert.equal(await place.read(), `${place.before} [[‸]]`, "nothing is written yet");
+  });
+
+  await both("a title stays in the link for more to be typed, and Enter finishes it", async (place, where) => {
+    await type(" [[");
+    await listsShowing(lists => lists["Note titles"], "the titles");
+    await press("ArrowUp", "ArrowUp", "Enter");
+    assert.equal(await place.read(), `${place.before} [[${day()}‸]]`);
+    const { Notes } = await listsShowing(lists => lists.Notes?.labels[0] === day(), "the new note");
+    assert.deepEqual([Notes.details[0], Notes.selected], ["New note", 0]);
+    await type(" Standup");
+    await listsShowing(lists => lists.Notes?.labels[0] === `${day()} Standup`, "the new note with what was typed");
+    await screenshot(`new-${where}`);
+    await press("Enter");
+    await closed();
+    assert.equal(await place.read(), `${place.before} [[${day()} Standup]]‸`);
+    assert.equal(await place.source(), place.written(` [[${day()} Standup]]`));
+  });
+
+  await both("a click on a title writes it", async place => {
+    await type(" [[");
+    await listsShowing(lists => lists["Note titles"], "the titles");
+    await clickAt(await liveEval("const box=root.querySelector('ul[aria-label=\"Note titles\"] li:nth-child(2)').getBoundingClientRect();return {x:frame.left+box.left+40,y:frame.top+box.top+box.height/2};"));
+    await waitFor(async () => await place.read() === `${place.before} [[${day()}‸]]`, "the title written by a click");
+  });
+
+  await both("a name no note has is finished by Enter", async place => {
+    await type(" [[Zebra crossing");
+    const { Notes } = await listsShowing(lists => lists.Notes?.labels[0] === "Zebra crossing", "the new note");
+    assert.deepEqual([Notes.details[0], Notes.labels.length], ["New note", 1]);
+    await press("Enter");
+    assert.equal(await place.read(), `${place.before} [[Zebra crossing]]‸`);
+  });
+
+  await both("a template's shortcut writes its title, in a new link or in the one being typed", async place => {
+    await type(" ");
+    await controlAlt("D", "∂");
+    await type("Retro");
+    await waitFor(async () => await place.read() === `${place.before} [[${day()}Retro‸]]`, "a new link with the title before what was typed next");
+    await press("Escape", "ArrowRight", "ArrowRight");
+    await type(" [[On ");
+    await controlAlt("D", "∂");
+    await waitFor(async () => (await place.read()).endsWith(`[[On ${day()}‸]]`), "the title in the open link");
+    await listsShowing(lists => lists.Notes?.labels[0] === `On ${day()}`, "the new note");
+    await press("Enter");
+    assert.equal(await place.source(), place.written(` [[${day()}Retro]] [[On ${day()}]]`));
+  });
+
+  await check("a table's own shortcut comes before a template's with the same keys", async () => {
+    await open(PLACES.text);
+    await type(" ");
+    await press(["Enter", CONTROL]);
+    await waitFor(async () => /\[\[\d{12}‸\]\]$/u.test(await PLACES.text.read()), "the time stamp in the text");
+    await open(PLACES.cell);
+    await press(["Enter", CONTROL]);
+    await waitFor(async () => (await liveEval("return view.state.doc.lines;")) === draft.split("\n").length + 1, "a new row");
+    assert(!(await document()).includes("[["), "and no title");
+  });
+
+  await both("Insert Note Title opens the titles at the caret", async place => {
+    await type(" ");
+    await palette("Markdown Live Editor: Insert Note Title...");
+    const found = await listsShowing(lists => lists["Note titles"], "the titles");
+    assert.deepEqual([found["Note titles"].selected, found.Notes.selected], [2, -1]);
+    assert.equal(await place.read(), `${place.before} [[‸]]`);
+    await press("Enter");
+    await waitFor(async () => /\[\[\d{12}‸\]\]$/u.test(await place.read()), "the time stamp");
   });
 
   await palette("File: Revert File");
