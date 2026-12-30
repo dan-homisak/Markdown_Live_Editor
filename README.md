@@ -153,15 +153,15 @@ When several notes share a name, the one at the folder's root opens, then the on
 current note, then the one nearest the root. You are never asked to choose.
 
 Type `[[`, in text or in a table cell, and the closing `]]` appears after the caret, with a list
-of the folder's notes below it and your [title templates](#note-titles) above it. Keep typing to narrow the list: a note matches by its name, by a folder in its path, or by
-one of its aliases. Use Up and Down to move, `Enter` or a click to choose, `Escape` to close,
-`Ctrl+Space` to bring the list back. The note is written with the shortest name that opens it,
-`[[Plan]]`, or `[[projects/Plan]]` when another note shares the name, and the caret moves past
-`]]`. An alias writes `[[Plan|Roadmap]]`; in a table cell, where a plain `|` would end the cell,
-`[[Plan\|Roadmap]]`. Images, PDFs and other attachments are offered by
-their full name; other files are not. Typing `]` steps over the closing brackets, and
-Backspace right after `[[` takes the `]]` away again. The list looks like VS Code's own
-suggestions, in your color theme.
+of the folder's notes below it and your [title templates](#note-titles) above it. Keep typing to
+narrow the list: a note matches by its name, by a folder in its path, or by one of its aliases.
+Use Up and Down to move, `Enter` or a click to choose, `Escape` to close, `Ctrl+Space` to bring
+the list back. The note is written with the shortest name that opens it, `[[Plan]]`, or
+`[[projects/Plan]]` when another note shares the name, and the caret moves past `]]`. An alias
+writes `[[Plan|Roadmap]]`; in a table cell, where a plain `|` would end the cell,
+`[[Plan\|Roadmap]]`. Images, PDFs and other attachments are offered by their full name; other
+files are not. Typing `]` steps over the closing brackets, and Backspace right after `[[` takes
+the `]]` away again. The list looks like VS Code's own suggestions, in your color theme.
 
 A wikilink to a note that does not exist is dimmed. Following it creates the empty note and
 opens it: at the path the link gives, or beside the note you are in unless
