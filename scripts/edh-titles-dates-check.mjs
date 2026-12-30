@@ -625,7 +625,9 @@ try {
     await waitFor(async () => (await place.read()).endsWith(` ${day()}‸`), "today");
     await type(" ");
     await palette("Markdown Live Editor: Insert Date from Picker...");
-    await pickerShowing(now => now.focus === "mlrt-date-box" && now.link, "the picker, with the link as it was left");
+    await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+    await linked(true);
+    await liveEval("root.querySelector('.mlrt-date-box').focus();return true;");
     await press("Enter");
     await waitFor(async () => (await place.read()).endsWith(`${day()} [[${day()}]]‸`), "the picked day");
   });
@@ -727,7 +729,9 @@ try {
   await both("a date from the picker is not written when its place is another one by then", async (place, where) => {
     const changed = draft.replace("| one | Cell: |", "| new | Cell: |\n| one | Cell: |");
     await palette("Markdown Live Editor: Insert Date from Picker...");
-    await waitFor(() => liveEval("return !!root.querySelector('.mlrt-date-picker');"), "the picker");
+    await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+    await linked(false);
+    await liveEval("root.querySelector('.mlrt-date-box').focus();return true;");
     try {
       await writeFile(path.join(vault, "Draft.md"), changed);
       await waitFor(async () => await document() === changed, "the row that came from outside");
@@ -735,12 +739,34 @@ try {
       await waitFor(() => liveEval("return !root.querySelector('.mlrt-date-picker');"), "the picker closed");
       await sleep(150);
       // The text's caret moves with the text; a table's cell can no longer be told from another.
-      assert.equal(await document(), where === "cell" ? changed : changed.replace("Write here:", `Write here:[[${day()}]]`));
+      assert.equal(await document(), where === "cell" ? changed : changed.replace("Write here:", `Write here:${day()}`));
       if (where === "cell") await waitFor(() => liveEval("return /was not written/u.test(root.querySelector('.mlrt-clipboard-status')?.textContent);"), "it says so");
     } finally {
       if (await document() !== changed) await palette("File: Revert File");
       await writeFile(path.join(vault, "Draft.md"), draft);
       await waitFor(async () => await document() === draft, "the draft as it was");
+    }
+  });
+
+  await check("the date picker keeps the keyboard when a change from outside brings back an earlier text", async () => {
+    await open(PLACES.text);
+    await type(" typed");
+    const other = draft.replace("After the table.", "After the table, changed.");
+    try {
+      await writeFile(path.join(vault, "Draft.md"), other);
+      await palette("File: Revert File");
+      await waitFor(async () => await document() === other, "the other text, with an Undo for the first one still known");
+      await palette("Markdown Live Editor: Insert Date from Picker...");
+      await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+      await writeFile(path.join(vault, "Draft.md"), draft);
+      await waitFor(async () => await document() === draft, "the first text again");
+      await sleep(100);
+      assert.equal((await picker()).focus, "mlrt-date-box");
+      await press("Escape");
+      await waitFor(async () => await picker() === null, "the picker closed by its key");
+    } finally {
+      await writeFile(path.join(vault, "Draft.md"), draft);
+      if (await document() !== draft) await palette("File: Revert File");
     }
   });
 
@@ -1036,26 +1062,34 @@ try {
     return kinds;
   });
   await check("the settings page has a section for each kind of setting, dates in the order they are used", async () => {
-    const wanted = JSON.parse(await readFile(path.join(repo, "package.json"), "utf8")), { configuration } = wanted.contributes;
-    await palette("Preferences: Open Settings (UI)");
-    await waitFor(async () => (await activeTab()).includes("Settings"), "the settings page");
-    await sleep(400);
-    await wb.send("Input.insertText", { text: `@ext:${wanted.publisher}.${wanted.name} dates` });
+    const { publisher, name, contributes } = JSON.parse(await readFile(path.join(repo, "package.json"), "utf8"));
     const rows = selector => workbench(`Array.from(document.querySelectorAll('.settings-editor ${selector}')).map(each=>each.textContent.trim())`);
-    const names = await waitFor(async () => { const found = await rows(".setting-item-contents .setting-item-label"); return found.includes("Trigger") && found; }, "the settings for dates");
+    const at = (selector, text) => workbench(`(()=>{const element=Array.from(document.querySelectorAll('.settings-editor ${selector}')).find(each=>each.textContent.trim().startsWith('${text}'));if(!element)return null;const box=element.getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2};})()`);
+    const shown = () => rows(".setting-item-contents .setting-item-label");
+    // The page opens over the editors or in a tab, as the version of VS Code has it.
+    await palette("Preferences: Open Settings (UI)");
+    await waitFor(async () => (await shown()).length > 0, "the settings page");
+    await wb.send("Input.insertText", { text: `@ext:${publisher}.${name}` });
+    const wanted = contributes.configuration.map(section => section.title);
+    const sections = await waitFor(async () => { const found = (await rows(".settings-toc-container .monaco-list-row")).map(row => row.replace(/\s*\(\d+\)$/u, "")); return wanted.every(title => found.includes(title)) && found; }, "the sections");
+    assert.deepEqual(sections.slice(-wanted.length), wanted, "in their order");
+    const dates = await at(".settings-toc-container .monaco-list-row", "Dates");
+    for (const type of ["mousePressed", "mouseReleased"]) await wb.send("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...dates });
+    const names = await waitFor(async () => { const found = await shown(); return found.includes("Trigger") && found; }, "the settings for dates");
+    assert.deepEqual(names.slice(names.indexOf("Enabled"), names.indexOf("Enabled") + 4), ["Enabled", "Trigger", "Format", "Append Time"]);
+    await sleep(300);
     await screenshot("settings-dates");
-    assert.deepEqual(names.slice(0, 4), ["Enabled", "Trigger", "Format", "Append Time"]);
-    const box = await workbench("(()=>{const box=document.querySelector('.settings-editor .settings-tree-container').getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2};})()");
-    for (let turn = 0; turn < 30 && !(await rows(".setting-item-contents .setting-item-label")).includes("Time Note"); turn++) {
-      await wb.send("Input.dispatchMouseEvent", { type: "mouseWheel", deltaX: 0, deltaY: 120, ...box });
-      await sleep(80);
-    }
-    await wb.send("Input.dispatchMouseEvent", { type: "mouseWheel", deltaX: 0, deltaY: 200, ...box });
+    const page = await at(".settings-tree-container", "");
+    await waitFor(async () => {
+      const place = await at(".setting-item-contents .setting-item-label", "Time Note");
+      if (place && place.y < page.y) return true;
+      await wb.send("Input.dispatchMouseEvent", { type: "mouseWheel", deltaX: 0, deltaY: 100, ...page });
+      return false;
+    }, "the settings for a time's note");
     await sleep(300);
     await screenshot("settings-time-note");
-    assert.ok((await rows(".setting-item-contents .setting-item-label")).includes("Time Note"));
-    const sections = await rows(".settings-toc-container .monaco-list-row");
-    assert.ok(configuration.some(section => sections.some(row => row.startsWith(section.title))), `sections: ${sections}`);
+    await key("w", "KeyW", 87, process.platform === "darwin" ? 4 : 2);
+    await waitFor(async () => (await shown()).length === 0, "the settings page closed");
     return { sections, names };
   });
 

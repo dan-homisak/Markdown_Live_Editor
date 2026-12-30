@@ -871,7 +871,10 @@ function setEditorDocument(
   if (undoFocus?.restore.kind === "tableCell") {
     focusTableCellAfterRender(undoFocus.restore.detail);
   } else if (returnFocusToEditor) {
-    view.focus();
+    // A change from outside can bring back a text that an Undo is known for.
+    // The find box or the date picker then keeps the keyboard.
+    const active = document.activeElement;
+    if (!active || active === document.body || view.dom.contains(active)) view.focus();
   }
   return undoFocus;
 }

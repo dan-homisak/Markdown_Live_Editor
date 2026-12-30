@@ -14,7 +14,7 @@ Updated: 2026-12-30.
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
   rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
   the kept preview of milestone 21, the corrections of milestone 22, and titles, dates, links in
-  cells and new notes of milestone 24.
+  cells and new notes of milestone 24, corrected in milestone 25.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1577,6 +1577,26 @@ On macOS with VS Code 1.150, on the finished tree:
 
 Not exercised: a real input method or screen reader, Windows, a remote or virtual folder, and a very
 large folder of notes. Composition was tested through the browser's own test interface only.
+
+## Milestone 25: plain dates, notes for times, narrower lists, settings in sections (2026-12-30)
+
+Decision A54. The spec has the contract in section 14, the README the use.
+
+- A date after the trigger is plain text unless `dates.link` is on. That default was on in milestone 24.
+- With links on, `@now` linked to the note of its day, so a time could not have a note of its own. It now
+  links to one, named after the new `dates.timeNoteFormat`; the new `dates.timeNote` can set it back.
+- The lists after `@` and `[[` were 430 pixels wide with their details at the far edge. They are as wide as their
+  rows, at most 40 characters, in two columns with a gap of three characters. What a row writes is in the color of links.
+- The settings stand in six sections, in the order they are used, and their descriptions show what a value
+  writes. No setting was renamed. The two new ones are the only additions.
+- A defect found by the checks, older than this milestone: when a change from outside brought back a text that an
+  Undo was known for, the text took the keyboard from an open date picker or find box. They keep it now.
+- Spaces that vanish at the ends of lines on save were traced to VS Code's Format on Save with Prettier, which
+  runs for custom editors too. The editor itself removes none. The README says how to keep them.
+
+### Verification
+
+@@CHECKS@@
 
 ## Known gaps and findings
 

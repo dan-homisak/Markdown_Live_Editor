@@ -335,7 +335,7 @@
               "Each time is a different note: `[[2026-12-30 15-49|2026-12-30 15:49]]`.",
               "The time is only the text shown: `[[2026-12-30|2026-12-30 15:49]]`."
             ],
-            "markdownDescription": "Only for dates written as links (`#markdownLiveRenderTables.dates.link#`). The note that a date with a time links to, such as `@now`."
+            "markdownDescription": "Only for dates written as links (`#markdownLiveRenderTables.dates.link#`). The note that a date with a time links to. With **A note of its own**, `@now` writes `[[2026-12-30 15-49|2026-12-30 15:49]]`, so each time is a different note. With **The note of the day**, it writes `[[2026-12-30|2026-12-30 15:49]]`, which opens the same note as `@today`."
           },
           "markdownLiveRenderTables.dates.timeNoteFormat": {
             "order": 9,

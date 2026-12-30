@@ -5,9 +5,8 @@ Status: open · Updated: 2026-12-30
 ## State now
 
 - Working on: the follow-up to milestone 24, on the branch `dates-links-and-popups`.
-- Next step: make the last case of `scripts/edh-titles-dates-check.mjs` (the settings page) find the page, which may open in a
-  window of its own over the editors; open `qa/titles-settings-*.png`; run the whole check, the wikilink check and the others TESTING
-  names; add milestone 25 to PROGRESS and the new cases to the TESTING row; then the pull request, the merge, `./Build_and_Install`.
+- Next step: run the titles check as a whole and the comparison and find checks on the final code, fill in the verification of
+  milestone 25 in PROGRESS, close this journal, merge the pull request, `./Build_and_Install`.
 - Waiting on a decision: nothing
 - Uncommitted: nothing
 - Installed: 0.1.269
@@ -45,3 +44,11 @@ Status: open · Updated: 2026-12-30
   characters, and a list is at most 40 characters wide.
 - Done: README (dates, settings by section, spaces that vanish on save), spec sections 14, A54, `src/test/settingsManifest.test.ts`.
 - Not done: PROGRESS, TESTING, the full host runs.
+
+### 3. The settings page, and a defect in who has the keyboard
+
+- Passed: the settings page shows six sections in their order; the wikilink check 18 of 18; the stock-versus-live check.
+- Found by a case that failed once in a whole run: `setEditorDocument` gave the text the keyboard whenever a text from outside
+  matched a remembered Undo state, also while the date picker or the find box had it. The path for cells had the guard
+  already. A new case of the titles check failed before the correction.
+- Learned: cases must set the picker's switch for links themselves, because the picker remembers it.
