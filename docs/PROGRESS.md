@@ -1502,6 +1502,8 @@ work that never left the computer it was made on.
   never offered for pushing.
 - [ENGINEERING](ENGINEERING.md#branches-and-parallel-work) has the procedure, what computers do not
   share, and how to set up a new one. The workflow on GitHub needed no change.
+- GitHub deletes merged branches and refuses force pushes on every branch (A50). Both were read back
+  from GitHub after they were set; a refused force push was not tried.
 
 ### Verification
 

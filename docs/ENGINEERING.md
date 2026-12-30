@@ -67,7 +67,7 @@ in its own worktree, so agents never share files. A branch has one agent at a ti
    fetch, merge `origin/<task>` and push again. Open the pull request with `gh pr create` when the
    work is complete; its text follows the "Public repository" rules.
 4. **Bring in `main`** before merging: `git fetch origin`, `git merge origin/main`. Merge, do not
-   rebase: a pushed branch is never rewritten. In a conflict keep what both sides meant. In
+   rebase: a pushed branch is never rewritten, and GitHub refuses a force push (A50). In a conflict keep what both sides meant. In
    DECISIONS and PROGRESS keep both entries; when an ID or a milestone number was taken on `main`
    meanwhile, the branch renumbers its own. Run the checks again when code came in.
 5. **Merge** with `gh pr merge <number> --merge --match-head-commit <commit>` when all of this
@@ -78,8 +78,9 @@ in its own worktree, so agents never share files. A branch has one agent at a ti
    to `main` (A37); the others are the agent's to check.
 6. **Install and clean up.** Fetch, `git switch --detach origin/main` in the same worktree,
    `./Build_and_Install`. Bring the main checkout along with `git pull --ff-only` if it is on `main`
-   and clean. Delete the merged branch on the remote. Remove the worktree with
-   `git worktree remove`, without `--force`: a refusal means that something in it is not saved.
+   and clean. GitHub deletes the merged branch on the remote (A50); one that is given up without a
+   merge is deleted by hand. Remove the worktree with `git worktree remove`, without `--force`: a
+   refusal means that something in it is not saved.
 
 What the worktrees of one computer still share:
 
