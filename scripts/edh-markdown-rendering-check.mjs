@@ -452,6 +452,36 @@ try {
     }
     assert.deepEqual(wrong,[]);return {checked:seen.length};
   });
+  await check("keys beside a collapsed item pass its dots and take no hidden row", async () => {
+    const doc=["Above","","- One","  - Hidden","- Two","  - Child","","| A | B |","| --- | --- |","| one | two |","- Below","  - Child","","End",""].join("\n");
+    const mac=process.platform==="darwin",word=mac?1:2,SHIFT=8,row=doc.indexOf("- One")+5,dots=doc.indexOf("\n- Two"),two=dots+1,below=doc.indexOf("- Below"),wrong=[];
+    const press=(name,modifiers=0)=>key(live,name,name,{ArrowLeft:37,ArrowRight:39,Backspace:8,Delete:46}[name],modifiers);
+    const state=()=>liveEval("const main=view.state.selection.main;return {at:[main.anchor,main.head],folds:root.querySelectorAll('.mlrt-list-fold-hint').length};");
+    const expect=(label,actual,expected)=>{if(JSON.stringify(actual)!==JSON.stringify(expected))wrong.push(`${label}: ${JSON.stringify(actual)} instead of ${JSON.stringify(expected)}`);};
+    const collapse=async()=>{if((await state()).folds===0){await liveEval(`root.querySelector('[data-list-from="${row-5}"]').click();return true;`);await sleep(120);}assert.equal((await state()).folds,1);};
+    try {
+      await writeHostFixture(doc);
+      for(const [label,from,name,modifiers,to] of [["Right",row,"ArrowRight",0,[dots,dots]],["Shift+Right",row,"ArrowRight",SHIFT,[row,dots]],["word right",row,"ArrowRight",word,[dots,dots]],
+        ["Left",dots,"ArrowLeft",0,[row,row]],["Shift+Left",dots,"ArrowLeft",SHIFT,[dots,row]],["word left",dots,"ArrowLeft",word,[row,row]],["Left from the item below",two,"ArrowLeft",0,[dots,dots]]]) {
+        await collapse();await select(from);await press(name,modifiers);expect(label,await state(),{at:to,folds:1});
+      }
+      for(const [label,from,name,modifiers] of [["Delete",row,"Delete",0],["word Delete",row,"Delete",word],["Backspace",dots,"Backspace",0],["word Backspace",dots,"Backspace",word]]) {
+        await collapse();await select(from);await press(name,modifiers);await sleep(120);
+        expect(label,{...await state(),text:await source()},{at:[from,from],folds:0,text:doc});
+        if(await source()!==doc)await hostUndo(doc);
+      }
+      await collapse();await select(dots);await live.send("Input.insertText",{text:"x"});await sleep(120);
+      expect("typing after the dots",{...await state(),text:await source()},{at:[dots+1,dots+1],folds:0,text:doc.slice(0,dots)+"x"+doc.slice(dots)});await hostUndo(doc);
+      await collapse();await select(two);await press("Backspace");await sleep(120);
+      expect("Backspace from the item below",{...await state(),text:await source()},{at:[dots,dots],folds:0,text:doc.slice(0,dots)+doc.slice(two)});await hostUndo(doc);
+      await select(below);await press("ArrowLeft");
+      expect("Left below a table",await liveEval("const cell=root.activeElement;return [cell.dataset.rowKind,cell.dataset.rowIndex,cell.dataset.column,win.getSelection().anchorOffset];"),["body","0","1",3]);
+      await select(below);await press("Backspace");expect("Backspace below a table",await source(),doc);
+    } finally {
+      await writeHostFixture(text);
+    }
+    assert.deepEqual(wrong,[]);return {checked:15};
+  });
   await check("Markdown Enter continuation stays usable with rendering on and off", async () => {
     const states=[];for(const enabled of [true,false]){await setRendering(enabled);const at=text.indexOf("\n",text.indexOf("- Bullet"));await select(at);await key(live,"Enter","Enter",13,0,"\r");const expected=text.slice(0,at)+"\n- "+text.slice(at);await waitFor(async()=>await source()===expected,`Markdown continuation enabled=${enabled}`);await hostUndo(text);states.push({enabled,continued:true});}await setRendering(true);return states;
   });

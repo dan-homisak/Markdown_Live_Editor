@@ -3,7 +3,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { markdownParserExtensions } from "../editor/markdown/markdownSyntax";
 import { markdownRenderTreeField } from "../editor/markdown/markdownRenderTree";
-import { backwardFromFoldControl } from "../editor/markdown/markdownListEditing";
+import { stepBesideListControl } from "../editor/markdown/markdownListEditing";
 import { markdownListField, markdownListFoldEffect, markdownListRangeHidden } from "../editor/markdown/markdownListStructure";
 
 const source = ['- Parent', '  - Child', '    - Grandchild', '  - Sibling', '- Next', '  - Last', '',
@@ -56,15 +56,47 @@ for (const doc of ['- Parent\n  - Child\nAfter', '- Parent\n\t- Child\nAfter', '
 state = create('- Parent\n  - Child\n  Parent continuation\nAfter');
 assert.deepEqual(state.field(markdownListField).items.map(item => item.to), [state.doc.line(3).to, state.doc.line(2).to],
   'dedenting a child restores parent ownership without requiring a blank row');
-// Backward keys beside the control that folds an item, which the browser does not pass.
-const backward = (doc: string, at: number) => (['character', 'word', 'line'] as const).map(by =>
-  backwardFromFoldControl(create(doc).update({ selection: { anchor: at } }).state, by));
-const rows = 'Above\n- Parent\n  - Child\n    - Deep\n- Leaf\n\n> > - Quoted\n> >   - Child';
-assert.deepEqual(backward(rows, rows.indexOf('- Parent')), [5, 5, 5], 'from the start of a row to the end of the row above');
-assert.deepEqual(backward(rows, rows.indexOf('- Child')), [rows.indexOf('- Child') - 1, rows.indexOf('  - Child'), rows.indexOf('  - Child')], 'through the indentation');
-const quoted = rows.indexOf('- Quoted');
-assert.deepEqual(backward(rows, quoted), [quoted - 1, quoted - 2, quoted - 4], 'through quote marks');
-for (const elsewhere of [rows.indexOf('- Leaf'), rows.indexOf('- Parent') + 1, rows.indexOf('Child')])
-  assert.deepEqual(backward(rows, elsewhere), [null, null, null], 'the browser moves everywhere else');
-assert.deepEqual(backward('- Parent\n  - Child', 0), [0, 0, 0], 'nothing comes before the start of the document');
+// Keys beside the elements a list draws that cannot be edited, which the browser does not pass.
+type Step = ReturnType<typeof stepBesideListControl>;
+const steps = (state: EditorState, at: number, forward = false, deletes = false): Step[] => {
+  const placed = state.update({ selection: { anchor: at } }).state;
+  return (['character', 'word', 'line'] as const).map(by => stepBesideListControl(placed, by, forward, deletes));
+};
+const all = (step: Step): Step[] => [step, step, step];
+const rows = 'Above\n- Parent\n  - Child\n    - Deep\n- Leaf\n\n> > - Quoted\n> >   - Child', at = (label: string): number => rows.indexOf(label);
+state = create(rows);
+for (const deletes of [false, true]) {
+  assert.deepEqual(steps(state, at('- Parent'), false, deletes), all({ to: 5 }), 'from the start of a row to the end of the row above');
+  assert.deepEqual(steps(state, at('- Child'), false, deletes), [{ to: at('- Child') - 1 }, { to: at('  - Child') }, { to: at('  - Child') }], 'through the indentation');
+  assert.deepEqual(steps(state, at('- Quoted'), false, deletes), [1, 2, 4].map(back => ({ to: at('- Quoted') - back })), 'through quote marks');
+  for (const elsewhere of [at('- Leaf'), at('- Parent') + 1, at('Child')]) assert.deepEqual(steps(state, elsewhere, false, deletes), all(null), 'the browser moves everywhere else');
+  assert.deepEqual(steps(state, at('- Parent'), true, deletes), all(null), 'nothing stands after the caret in front of a marker');
+}
+assert.deepEqual(steps(create('- Parent\n  - Child'), 0), all({ to: 0 }), 'nothing comes before the start of the document');
+const collapsedDoc = '- One\n  - hidden\n- Two\n  - child', afterDots = collapsedDoc.indexOf('\n- Two');
+state = fold(create(collapsedDoc), 0);
+assert.deepEqual(steps(state, 5, true), all({ to: afterDots }), 'over the dots of a collapsed item');
+assert.deepEqual(steps(state, afterDots), all({ to: 5 }), 'and back');
+assert.deepEqual([...steps(state, 5, true, true), ...steps(state, afterDots, false, true)], [...all({ open: 0 }), ...all({ open: 0 })], 'a deletion at the dots opens the item');
+assert.deepEqual(steps(state, afterDots + 1), all({ to: afterDots }), 'from the item below to the dots');
+const tableInside = '- One\n\n  | A | B |\n  | --- | --- |\n  | 1 | 2 |\n- Two', tableEnd = tableInside.indexOf('\n- Two');
+state = fold(create(tableInside), 0);
+assert.equal(state.field(markdownListField).hidden[0].to, tableEnd);
+assert.deepEqual([steps(state, 5, true)[0], steps(state, tableEnd + 1)[0], steps(state, tableEnd + 1, false, true)[0]], [{ to: tableEnd + 1 }, { to: 5 }, { open: 0 }],
+  'the end of a table that is not shown is no place for the caret');
+// No key takes rows that are not shown, whatever computed its deletion.
+const hints = (state: EditorState): number => state.field(markdownListField).hidden.length;
+for (const userEvent of ['delete.forward', 'delete.backward', 'input.type']) {
+  const kept = fold(create(collapsedDoc), 0).update({ changes: { from: 5, to: afterDots }, userEvent }).state;
+  assert.deepEqual([kept.doc.toString(), hints(kept)], [collapsedDoc, 0], `${userEvent} opens the item and deletes nothing`);
+}
+const selected = fold(create(collapsedDoc), 0).update({ selection: { anchor: 5, head: afterDots } }).state;
+assert.equal(selected.update({ changes: { from: 5, to: afterDots }, userEvent: 'delete.selection' }).state.doc.toString(), '- One\n- Two\n  - child', 'a selection over them does');
+// What is written after the dots stays in view, and so does what Backspace joins to a hidden row.
+const typed = fold(create(collapsedDoc), 0).update({ selection: { anchor: afterDots } }).state.update({ changes: { from: afterDots, insert: 'x' }, selection: { anchor: afterDots + 1 }, userEvent: 'input.type' }).state;
+assert.equal(hints(typed), 0, 'typing after the dots opens the item');
+const joined = fold(create(collapsedDoc), 0).update({ changes: { from: afterDots, to: afterDots + 1 }, selection: { anchor: afterDots }, userEvent: 'delete.backward' }).state;
+assert.equal(hints(joined), 0, 'joining a row to a hidden one opens the item');
+assert.equal(hints(fold(create(collapsedDoc), 0).update({ selection: { anchor: 5 } }).state.update({ changes: { from: 5, insert: 'x' }, selection: { anchor: 6 }, userEvent: 'input.type' }).state), 1,
+  'typing at the end of the row itself keeps it collapsed');
 console.log('Markdown list structure tests passed.');

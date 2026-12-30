@@ -7,7 +7,7 @@ import { SyntaxNode, Tree } from "@lezer/common";
 import { getParsedTables } from "../../shared/tableModel";
 import { getDocumentSelectionProjection } from "../documentSelectionState";
 import { MarkdownRange } from "./markdownSyntax";
-import { classifyMarkdownLists, markdownListFoldControlAt, markdownListRangeHidden } from "./markdownListStructure";
+import { classifyMarkdownLists, collapsedListItemAt, markdownListFoldControlAt, markdownListFoldEffect } from "./markdownListStructure";
 import { focusTableEnd } from "../tableBoundaryNavigation";
 
 function columns(text: string, tabSize: number, start = 0): number {
@@ -209,35 +209,53 @@ function home(view: EditorView): boolean {
   if (!list) return false;
   view.dispatch({ selection: { anchor: head === list.contentFrom ? list.from : list.contentFrom }, scrollIntoView: true }); return true;
 }
+type KeyDistance = "character" | "word" | "line";
 /**
- * How far a key that moves or deletes backward goes from the control that
- * folds an item, or null when the caret is not beside one. The control is an
- * element that cannot be edited, in front of the item's marker; the browser
- * does neither past it. Before the control stands the end of the row above, or
- * only indentation and quote marks. A word ends at the start of the row, as it
- * does before an item without a control.
+ * Where a key that moves or deletes leads from the caret beside an element
+ * that cannot be edited, or null when none is there. The browser neither moves
+ * nor deletes past such an element. Two stand in lists: the control in front
+ * of the marker of an item that can be folded, and the dots after the row of a
+ * collapsed one. Before the control stands the end of the row above, or only
+ * indentation and quote marks; a word ends at the start of the row, as it does
+ * before an item without a control. A deletion never takes rows that are not
+ * shown: at the dots it opens the item instead.
  */
-export function backwardFromFoldControl(state: EditorState, by: "character" | "word" | "line"): number | null {
-  const head = state.selection.main.head;
-  if (state.selection.ranges.length !== 1 || !markdownListFoldControlAt(state, head)) return null;
-  const line = state.doc.lineAt(head);
-  if (head === line.from || by === "character") return Math.max(0, head - 1);
-  return line.from + (by === "line" ? 0 : /\S*[ \t]*$/u.exec(line.text.slice(0, head - line.from))!.index);
+export function stepBesideListControl(state: EditorState, by: KeyDistance, forward: boolean, deletes: boolean): { to: number } | { open: number } | null {
+  if (state.selection.ranges.length !== 1) return null;
+  const { doc } = state, head = state.selection.main.head;
+  const endsInTable = (position: number): boolean => getParsedTables(doc).some(table => table.to === position);
+  const collapsed = collapsedListItemAt(state, head, forward);
+  if (collapsed) {
+    if (deletes) return { open: collapsed.from };
+    // The end of a table belongs to the table, also when it is not shown.
+    return { to: !forward ? collapsed.foldFrom : endsInTable(collapsed.to) ? Math.min(doc.length, collapsed.to + 1) : collapsed.to };
+  }
+  if (forward) return null;
+  const line = doc.lineAt(head);
+  const above = head === line.from && head > 0 && endsInTable(head - 1) ? collapsedListItemAt(state, head - 1, false) : null;
+  if (above) return deletes ? { open: above.from } : { to: above.foldFrom };
+  if (!markdownListFoldControlAt(state, head)) return null;
+  if (head === line.from || by === "character") return { to: Math.max(0, head - 1) };
+  return { to: line.from + (by === "line" ? 0 : /\S*[ \t]*$/u.exec(line.text.slice(0, head - line.from))!.index) };
 }
-function backward(by: "character" | "word" | "line", action: "move" | "extend" | "delete"): (view: EditorView) => boolean {
+function step(by: KeyDistance, forward: boolean, action: "move" | "extend" | "delete"): (view: EditorView) => boolean {
   return view => {
-    const main = view.state.selection.main;
-    if (action !== "extend" && !main.empty || !ownsSource(view)) return false;
-    const to = backwardFromFoldControl(view.state, by);
-    if (to === null || to === main.head) return false;
+    const { state } = view, main = state.selection.main;
+    if (action !== "extend" && !main.empty || action === "delete" && state.readOnly || !ownsSource(view)) return false;
+    const next = stepBesideListControl(state, by, forward, action === "delete");
+    if (!next) return false;
+    if ("open" in next) { view.dispatch({ effects: markdownListFoldEffect.of({ from: next.open, collapsed: false }) }); return true; }
+    if (next.to === main.head) return false;
     // Directly below a table its last cell comes before, and its source is left alone.
-    const table = getParsedTables(view.state.doc).find(table => table.to === to && !markdownListRangeHidden(view.state, table));
-    if (table) return action === "move" && focusTableEnd(view, table);
-    view.dispatch(action === "delete" ? { changes: { from: to, to: main.head }, userEvent: "delete.backward", scrollIntoView: true }
-      : { selection: EditorSelection.single(action === "extend" ? main.anchor : to, to), userEvent: "select", scrollIntoView: true });
+    const table = getParsedTables(state.doc).find(table => table.to === next.to);
+    if (table && action !== "move") return false;
+    if (table && focusTableEnd(view, table)) return true;
+    view.dispatch({ ...(action === "delete" ? { changes: { from: next.to, to: main.head }, selection: { anchor: next.to }, userEvent: "delete.backward" }
+      : { selection: EditorSelection.single(action === "extend" ? main.anchor : next.to, next.to), userEvent: "select" }), scrollIntoView: true });
     return true;
   };
 }
+const moves = (by: KeyDistance, forward: boolean) => ({ run: step(by, forward, "move"), shift: step(by, forward, "extend") });
 /** Table boundary keymaps are installed first and retain first refusal. */
 export function createMarkdownListEditing(readOnly = false): Extension {
   const mutate = (action: Parameters<typeof planMarkdownListEdit>[1]) => readOnly ? () => false : edit(action);
@@ -246,13 +264,16 @@ export function createMarkdownListEditing(readOnly = false): Extension {
     { key: "ArrowDown", run: view => vertical(view, true) },
     { key: "Home", run: home },
     { key: "End", run: view => end(view), shift: view => end(view, true) },
-    { key: "ArrowLeft", run: backward("character", "move"), shift: backward("character", "extend") },
-    { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: backward("word", "move"), shift: backward("word", "extend") },
-    ...(readOnly ? [] : [
-      { key: "Backspace", run: backward("character", "delete"), shift: backward("character", "delete") },
-      { key: "Mod-Backspace", mac: "Alt-Backspace", run: backward("word", "delete") },
-      { mac: "Mod-Backspace", run: backward("line", "delete") },
-    ]),
+    { key: "ArrowLeft", ...moves("character", false) },
+    { key: "ArrowRight", ...moves("character", true) },
+    { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", ...moves("word", false) },
+    { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", ...moves("word", true) },
+    { key: "Backspace", run: step("character", false, "delete"), shift: step("character", false, "delete") },
+    { key: "Mod-Backspace", mac: "Alt-Backspace", run: step("word", false, "delete") },
+    { mac: "Mod-Backspace", run: step("line", false, "delete") },
+    { key: "Delete", run: step("character", true, "delete") },
+    { key: "Mod-Delete", mac: "Alt-Delete", run: step("word", true, "delete") },
+    { mac: "Mod-Delete", run: step("line", true, "delete") },
   ]), Prec.high(keymap.of([
     { key: "Enter", run: mutate("enter") },
     { key: "Tab", run: mutate("indent"), shift: mutate("outdent") },

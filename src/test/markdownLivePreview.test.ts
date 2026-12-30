@@ -188,8 +188,9 @@ const atRest = (value: string): string => {
 };
 const reference = '\n\n[ref]: https://example.com';
 for (const unlabeled of ['![](a.png)', '![ ](a.png)', '![](<a b.png> "Title")', '![]()', '![][ref]' + reference, '[](https://example.com)',
-  '[ ](https://example.com)', '[][ref]' + reference, '[[note|]]', '[[note| ]]'])
+  '[ ](https://example.com)', '[][ref]' + reference, '[[note|]]', '[[note| ]]', '[\u200b](b.md)'])
   assert.equal(atRest(unlabeled), unlabeled.split('\n')[0], `${unlabeled} stays visible`);
 assert.equal(atRest('[![](a.png)](https://example.com)'), '![](a.png)', 'a linked image without a description');
+assert.equal(atRest('[&nbsp;](b.md)'), '[&nbsp;](b.md)', 'a space written as an entity is no label');
 assert.equal(atRest('![alt](a.png) [text](b.md) [[note|name]] [[note]]'), 'alt text name note', 'labels show without their syntax');
 console.log('Live Preview projection, reveal, properties, code copy, and list edit plans passed.');
