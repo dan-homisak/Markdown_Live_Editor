@@ -281,6 +281,15 @@ const severalCursorKeys: KeyBinding[] = [
   { key: "Escape", run: collapseToMainSelection },
 ];
 
+/**
+ * To the edge of the visible row, and at the start of a line to its text first. Lists and several cursors
+ * have keys of their own, which come before. Without these, macOS scrolls the document instead.
+ */
+const lineBoundaryKeys: KeyBinding[] = [
+  { key: "Home", run: cursorLineBoundaryBackward, shift: selectLineBoundaryBackward },
+  { key: "End", run: cursorLineBoundaryForward, shift: selectLineBoundaryForward },
+];
+
 const cursorCommandKeys: KeyBinding[] = [
   { key: "Mod-Alt-ArrowUp", linux: "Shift-Alt-ArrowUp", run: addCursorAbove, preventDefault: true },
   { key: "Mod-Alt-ArrowDown", linux: "Shift-Alt-ArrowDown", run: addCursorBelow, preventDefault: true },
@@ -306,5 +315,6 @@ export function createMultiCursorExtension(config: MultiCursorConfig = {}): Exte
     rectangularSelection({ eventFilter: event => event.shiftKey && event.altKey && event.button === 0 }),
     Prec.highest(keymap.of(severalCursorKeys)),
     keymap.of(cursorCommandKeys),
+    Prec.low(keymap.of(lineBoundaryKeys)),
   ];
 }

@@ -822,6 +822,7 @@ try {
     );
     assertTestHostIsolation(isolatedHost, true);
     await runTrustedKeyboardNavigationCheck(liveClient);
+    await runLineBoundaryKeyCheck(liveClient);
     await captureWorkbenchScreenshot(
       wb,
       path.join(qaDir, "edh-keyboard-navigation.png"),
@@ -12668,6 +12669,70 @@ function assertSameCellNativeSelection(result, expectedText) {
   }
 }
 
+/**
+ * Home or End as it is pressed. A key on a Mac brings the command macOS has bound to it, and for these two
+ * that scrolls the document. A key without the command passes where the real one leaves the caret behind.
+ */
+function lineBoundaryKey(name, extend = false) {
+  const start = name === "Home";
+  return { key: name, code: name, windowsVirtualKeyCode: start ? 36 : 35, modifiers: extend ? 8 : 0,
+    commands: process.platform !== "darwin" ? undefined : [extend
+      ? start ? "moveToBeginningOfDocumentAndModifySelection" : "moveToEndOfDocumentAndModifySelection"
+      : start ? "scrollToBeginningOfDocument" : "scrollToEndOfDocument"] };
+}
+
+/** Home and End in ordinary text, in the middle of a document that can scroll both ways. */
+async function runLineBoundaryKeyCheck(client) {
+  const filler = Array.from({ length: 80 }, (_, index) => `Line ${index}`).join("\n");
+  const heading = "## A heading in the middle", wrapped = `Wrapped ${"words that go on ".repeat(40)}end`;
+  const item = "- An item of a list", indented = "  Indented text", last = "| Cell | Other |";
+  const text = [filler, heading, "", wrapped, "", item, "", indented, "", last, "| --- | --- |", "| a | b |", "", filler].join("\n");
+  const at = (line) => text.indexOf(line);
+  const page = (body) => evaluateJson(client, `(async () => {
+    const roots = [document, ...Array.from(document.querySelectorAll('iframe')).map(frame => {
+      try { return frame.contentDocument; } catch { return null; }
+    }).filter(Boolean)];
+    const root = roots.find(doc => doc.defaultView?.__MLRT_EDITOR_VIEW__), view = root.defaultView.__MLRT_EDITOR_VIEW__;
+    const frames = async count => { while (count-- > 0) await new Promise(done => root.defaultView.requestAnimationFrame(done)); };
+    ${body}
+    const { anchor, head } = view.state.selection.main;
+    return JSON.stringify({ ok: true, anchor, head, top: view.scrollDOM.scrollTop, unchanged: view.state.doc.toString() === ${JSON.stringify(text)} });
+  })()`);
+  await page(`root.defaultView.dispatchEvent(new root.defaultView.MessageEvent('message', {
+    data: { type: 'setDocument', text: ${JSON.stringify(text)}, revision: 998500, debug: false } })); await frames(3);
+    view.scrollDOM.scrollTop = view.lineBlockAt(${at(heading)}).top - 120; await frames(3);`);
+  const failures = [];
+  const press = async (label, key, anchor, head, expected) => {
+    const before = await page(`view.focus(); view.dispatch({ selection: { anchor: ${anchor}, head: ${head} } }); await frames(3);`);
+    await dispatchTrustedEditingKey(client, key);
+    const after = await page("await frames(2);");
+    if (before.top < 100 || Math.abs(after.top - before.top) > 0.5 || !after.unchanged || !expected(after)) {
+      failures.push(`${label}: ${JSON.stringify({ before, after })}`);
+    }
+    return after;
+  };
+  const to = (anchor, head) => (result) => result.anchor === anchor && result.head === head;
+  for (const [name, line, start] of [["a heading", heading, 0], ["a list item", item, 2], ["an indented line", indented, 2]]) {
+    const from = at(line), middle = from + 8, end = from + line.length;
+    await press(`End in ${name}`, lineBoundaryKey("End"), middle, middle, to(end, end));
+    await press(`Home in ${name}`, lineBoundaryKey("Home"), middle, middle, to(from + start, from + start));
+    if (start) await press(`Home again in ${name}`, lineBoundaryKey("Home"), from + start, from + start, to(from, from));
+    await press(`Shift+End in ${name}`, lineBoundaryKey("End", true), middle, middle, to(middle, end));
+    await press(`Shift+Home in ${name}`, lineBoundaryKey("Home", true), middle, middle, to(middle, from + start));
+    await press(`Shift+Home after Shift+End in ${name}`, lineBoundaryKey("Home", true), middle, end, to(middle, from + start));
+    await press(`End with a selection in ${name}`, lineBoundaryKey("End"), from + 4, middle, to(end, end));
+    await press(`Home with a selection in ${name}`, lineBoundaryKey("Home"), from + 4, middle, to(from + start, from + start));
+  }
+  const from = at(wrapped), second = from + 300;
+  const rowEnd = await press("End in a wrapped line", lineBoundaryKey("End"), second, second, (result) =>
+    result.head > second && result.head < from + wrapped.length && result.anchor === result.head);
+  await press("Home in a wrapped line", lineBoundaryKey("Home"), second, second, (result) =>
+    result.head > from && result.head < second && result.anchor === result.head);
+  await press("Shift+End in a wrapped line", lineBoundaryKey("End", true), second, second, to(second, rowEnd.head));
+  if (failures.length) throw new Error(`Home and End in text failed:\n${failures.join("\n")}`);
+  console.log("HOME AND END IN TEXT CHECK: passed");
+}
+
 async function runTrustedKeyboardNavigationCheck(client) {
   const arrows = {
     left: { key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },
@@ -13033,6 +13098,53 @@ async function runTrustedKeyboardNavigationCheck(client) {
     sourceUnchanged: true,
   });
   checkpoints.homeEnd = true;
+
+  const mac = process.platform === "darwin", boundary = lineBoundaryKey;
+  const wrappedCell = { tableIndex: 0, rowKind: "body", rowIndex: 0, column: 1 };
+  /** Scrolls the cell to the top of the window, where the document can still move both ways. */
+  const placeAtTop = async () => {
+    const place = await evaluateJson(client, keyboardScrollExpression(true));
+    assertKeyboardNavigation("room to scroll both ways", place, (candidate) =>
+      candidate.top > 20 && candidate.top < candidate.max - 20);
+    return place.top;
+  };
+  const press = async (label, key, expected) => {
+    const top = await placeAtTop();
+    await dispatchTrustedEditingKey(client, key);
+    const pressed = { ...await state(), scroll: await evaluateJson(client, keyboardScrollExpression(false)) };
+    assertKeyboardNavigation(`${label} does not scroll the document`, pressed, (candidate) =>
+      Math.abs(candidate.scroll.top - top) < 0.5);
+    assertKeyboardNavigation(label, pressed, expected);
+    return pressed;
+  };
+  await setup({ ...wrappedCell, anchor: 10, head: 10 });
+  const rowEnd = (await press("End stops at the end of the visible row of a wrapped cell", boundary("End"), (candidate) =>
+    candidate.nativeSelectionCollapsed && candidate.nativeSelectionInsideCell && candidate.sourceUnchanged &&
+    candidate.selectionHead > 10 && candidate.selectionHead < candidate.activeCell.text.length)).selectionHead;
+  await setup({ ...wrappedCell, anchor: 10, head: 10 });
+  await press("Home goes to the start of the visible row", boundary("Home"), (candidate) =>
+    candidate.nativeSelectionCollapsed && candidate.selectionHead === 0 && candidate.sourceUnchanged);
+  await setup({ ...wrappedCell, anchor: rowEnd + 3, head: rowEnd + 3 });
+  await press("Home in the second row stays in it", boundary("Home"), (candidate) =>
+    candidate.nativeSelectionCollapsed && candidate.selectionHead > 10 && candidate.selectionHead <= rowEnd + 1);
+  await setup({ ...wrappedCell, anchor: 10, head: 10 });
+  await press("Shift+End selects to the end of the visible row", boundary("End", true), (candidate) =>
+    candidate.selectionAnchor === 10 && candidate.selectionHead === rowEnd && candidate.nativeSelectionInsideCell);
+  await press("Shift+Home then selects to its start", boundary("Home", true), (candidate) =>
+    candidate.selectionAnchor === 10 && candidate.selectionHead === 0 && candidate.nativeSelectionInsideCell);
+  // With whole cells selected the keys go along the row.
+  await setup({ rowKind: "body", rowIndex: 1, column: 1, anchor: 2, head: 2 });
+  await dispatchTrustedEditingKey(client, { ...boundary("End", true), commands: undefined });
+  await dispatchTrustedEditingKey(client, { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: mac ? 4 : 2 });
+  await dispatchTrustedEditingKey(client, { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: mac ? 4 : 2 });
+  assertKeyboardNavigation("selecting the whole table", await state(), (candidate) => candidate.tableSelectedCells > 3);
+  const single = (candidate) => candidate.tableSelectedCells === 1 && candidate.sourceUnchanged;
+  const ends = await press("End selects the last cell of the row", boundary("End"), single);
+  const starts = await press("Home selects the first cell of the row", boundary("Home"), single);
+  assertKeyboardNavigation("Home and End leave the selection in the table", { ok: true, ends, starts }, () =>
+    ends.activeTableFrom === starts.activeTableFrom);
+  await press("Shift+End extends to the last cell of the row", boundary("End", true), (candidate) => candidate.tableSelectedCells === 3);
+  checkpoints.homeEndWithoutScrolling = true;
 
   await setup({ rowKind: "body", rowIndex: 1, column: 0, anchor: 5, head: 5 });
   await dispatchTrustedEditingKey(client, arrows.right);
@@ -13523,6 +13635,9 @@ function keyboardNavigationSetupExpression(target, captureBaseline = false) {
     if (!cell) {
       return JSON.stringify({ ok: false, reason: 'missing target cell', selector });
     }
+    wrapper.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // The focus shows the source of a rendered cell, in new text nodes. Offsets count in those.
+    cell.focus({ preventScroll: true });
     const textLength = (cell.textContent ?? '').length;
     const positionAt = (offset) => {
       const walker = root.createTreeWalker(cell, root.defaultView.NodeFilter.SHOW_TEXT);
@@ -13542,8 +13657,6 @@ function keyboardNavigationSetupExpression(target, captureBaseline = false) {
     const head = Math.max(0, Math.min(textLength, target.head));
     const anchorPoint = positionAt(anchor);
     const headPoint = positionAt(head);
-    wrapper.scrollIntoView({ block: 'center', inline: 'nearest' });
-    cell.focus({ preventScroll: true });
     const selection = root.defaultView.getSelection();
     if (typeof selection?.setBaseAndExtent === 'function') {
       selection.setBaseAndExtent(
@@ -13581,6 +13694,18 @@ function keyboardNavigationSetupExpression(target, captureBaseline = false) {
       anchor,
       head,
     });
+  })()`;
+}
+
+function keyboardScrollExpression(place) {
+  return `(() => {
+    const roots = [document, ...Array.from(document.querySelectorAll('iframe')).map(frame => {
+      try { return frame.contentDocument; } catch { return null; }
+    }).filter(Boolean)];
+    const root = roots.find(doc => doc.defaultView?.__MLRT_EDITOR_VIEW__);
+    const scroller = root.defaultView.__MLRT_EDITOR_VIEW__.scrollDOM;
+    if (${place}) root.activeElement.scrollIntoView({ block: 'start' });
+    return JSON.stringify({ ok: true, top: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight });
   })()`;
 }
 
@@ -14007,6 +14132,7 @@ async function dispatchTrustedKeyDown(client, options) {
     key: options.key,
     code: options.code,
     windowsVirtualKeyCode: options.windowsVirtualKeyCode,
+    ...(options.commands ? { commands: options.commands } : {}),
   });
 }
 

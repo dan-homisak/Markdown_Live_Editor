@@ -372,6 +372,14 @@ export function bindTableEditing(
       return;
     }
 
+    if (isCellHomeEnd(event)) {
+      // On macOS the keys scroll the document unless something else handles them.
+      event.preventDefault();
+      event.stopPropagation();
+      moveCellSelectionToLineBoundary(cell, event.key === "Home" ? "start" : "end", event.shiftKey);
+      return;
+    }
+
     if (event.key === "Enter" && isPlainKey(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -887,6 +895,15 @@ function isMetaOnlyCellArrow(event: KeyboardEvent): boolean {
     event.metaKey &&
     !event.altKey &&
     !event.ctrlKey
+  );
+}
+
+function isCellHomeEnd(event: KeyboardEvent): boolean {
+  return (
+    (event.key === "Home" || event.key === "End") &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey
   );
 }
 

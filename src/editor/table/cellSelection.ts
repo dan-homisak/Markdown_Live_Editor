@@ -299,7 +299,14 @@ export function moveCellSelectionToLineBoundary(
       side === "start" ? "backward" : "forward",
       "lineboundary",
     );
-    if (getCellSelectionOffsets(cell)) {
+    const result = getCellSelectionOffsets(cell);
+    if (result) {
+      // On macOS a selection grows at both ends here. As in the stock editor it turns around where it started.
+      if (extend && result.anchor !== original.anchor) {
+        setCellSelectionOffsets(cell, original.anchor, side === "start"
+          ? Math.min(result.anchor, result.head) : Math.max(result.anchor, result.head));
+      }
+      revealCellCaretInTable(cell, selection);
       return true;
     }
   } catch {
@@ -309,6 +316,18 @@ export function moveCellSelectionToLineBoundary(
   cell.focus({ preventScroll: true });
   setCellSelectionOffsets(cell, original.anchor, original.head);
   return false;
+}
+
+/** A table wider than the window scrolls sideways, as far as it takes to see the caret. The document stays. */
+function revealCellCaretInTable(cell: HTMLElement, selection: Selection): void {
+  const scroll = cell.closest<HTMLElement>(".mlrt-table-scroll");
+  if (!scroll || !selection.focusNode || scroll.scrollWidth <= scroll.clientWidth) return;
+  const caret = cell.ownerDocument.createRange();
+  caret.setStart(selection.focusNode, selection.focusOffset);
+  const x = (caret.getClientRects()[0] ?? cell.getBoundingClientRect()).left;
+  const visible = scroll.getBoundingClientRect(), margin = 8;
+  if (x < visible.left + margin) scroll.scrollLeft -= visible.left + margin - x;
+  else if (x > visible.right - margin) scroll.scrollLeft += x - (visible.right - margin);
 }
 
 /**

@@ -6,19 +6,19 @@ Status: open · Updated: 2026-12-30
 
 - Working on: the follow-up to milestone 24, on the branch `dates-links-and-popups`.
 - Next step: run the titles check as a whole and the comparison and find checks on the final code, fill in the verification of
-  milestone 25 in PROGRESS, close this journal, merge the pull request, `./Build_and_Install`.
+  milestone 26 in PROGRESS, close this journal, merge the pull request, `./Build_and_Install`.
 - Waiting on a decision: nothing
 - Uncommitted: nothing
 - Installed: 0.1.269
 
 ## Direction
 
-- 2026-12-30 → A54: dates after the trigger are plain text by default; `dates.link` is off.
-- 2026-12-30 → A54: a date with a time can link to a note of its own, apart from the day's note. Which of the
+- 2026-12-30 → A55: dates after the trigger are plain text by default; `dates.link` is off.
+- 2026-12-30 → A55: a date with a time can link to a note of its own, apart from the day's note. Which of the
   two it links to is a setting.
-- 2026-12-30 → A54: the lists after `@` and `[[` are narrower than the stock suggest widget. The text a row writes is
+- 2026-12-30 → A55: the lists after `@` and `[[` are narrower than the stock suggest widget. The text a row writes is
   blue, and stands in one column with a fixed gap between it and what names it.
-- 2026-12-30 → A54: the settings are in sections and say what each one writes.
+- 2026-12-30 → A55: the settings are in sections and say what each one writes.
 
 ## Checkpoints
 
@@ -42,7 +42,7 @@ Status: open · Updated: 2026-12-30
   contrast of at least 5 between what is written and its row.
 - Learned: a long note name on a row out of sight widened the whole notes list. A name beside a folder is cut at 24
   characters, and a list is at most 40 characters wide.
-- Done: README (dates, settings by section, spaces that vanish on save), spec sections 14, A54, `src/test/settingsManifest.test.ts`.
+- Done: README (dates, settings by section, spaces that vanish on save), spec sections 14, A55, `src/test/settingsManifest.test.ts`.
 - Not done: PROGRESS, TESTING, the full host runs.
 
 ### 3. The settings page, and a defect in who has the keyboard
