@@ -1,3 +1,4 @@
+import { isSuggestEvent } from "./suggest/suggestEvents";
 import { isolateHistory } from "@codemirror/commands";
 import { EditorSelection, Extension, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -272,7 +273,7 @@ export function installDocumentClipboard(
   };
 
   const onCopy = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
+    if (isFindWidgetEvent(event) || isSuggestEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     // Whatever is copied now replaces the line remembered below.
     copiedLine = null;
     if (
@@ -316,7 +317,7 @@ export function installDocumentClipboard(
   };
 
   const onCut = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
+    if (isFindWidgetEvent(event) || isSuggestEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     // Whatever is copied now replaces the line remembered below.
     copiedLine = null;
     if (view.state.readOnly) {
@@ -398,7 +399,7 @@ export function installDocumentClipboard(
   };
 
   const onPaste = (event: ClipboardEvent): void => {
-    if (isFindWidgetEvent(event) || !editorOwnsTarget(scope, event.target)) return;
+    if (isFindWidgetEvent(event) || isSuggestEvent(event) || !editorOwnsTarget(scope, event.target)) return;
     if (
       event.defaultPrevented ||
       getTableRangeSelection(scope) ||
@@ -556,6 +557,7 @@ export function installDocumentClipboard(
     }
     if (
       event.button !== 0 ||
+      isSuggestEvent(event) ||
       isMarkdownTaskPointerActivation(event) ||
       findCell(event.target) ||
       (event.target instanceof Element &&

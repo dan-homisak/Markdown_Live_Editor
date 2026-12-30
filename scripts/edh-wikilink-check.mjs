@@ -2,8 +2,9 @@
 // Run `npm run compile` first. The folder is written into a temporary profile.
 //
 // Every section starts from the Home note and is reported on its own. The
-// folder is compared with what was written at the end: following links,
-// dimming missing ones and listing the folder must create and change nothing.
+// folder is compared with what was written at the end: following links to
+// notes that exist, dimming missing ones and listing the folder must create and
+// change nothing. The one section that creates a note takes it away again.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -378,18 +379,16 @@ try {
     return { ...position, tabs: await tabs() };
   });
 
-  await check("a missing note is reported and not created", async () => {
+  await check("following a link to a missing note creates it, empty, and opens it", async () => {
     await goHome();
-    const tabsBefore = await tabs();
+    assert.equal(existsSync(path.join(vault, "Ghost.md")), false, "showing the link created nothing");
     await follow(home, "[[Ghost]]");
-    // A toast is drawn on an animation frame, and a window that another one
-    // covers draws none; VS Code then shows the text in the status bar. Either is the report.
-    const message = await waitFor(() => workbench("(()=>{for(const element of document.querySelectorAll('.notifications-toasts, .notifications-center, .statusbar')){const at=element.textContent.indexOf('The note');if(at>=0&&element.textContent.includes('was not found'))return element.textContent.slice(at,at+90);}return null;})()"), "the not-found report");
-    assert(message.includes("Ghost"), message);
-    assert.deepEqual(await tabs(), tabsBefore, "nothing opened");
-    assert.equal(existsSync(path.join(vault, "Ghost.md")), false, "the note was not created");
-    await key("Escape", "Escape", 27);
-    return { message };
+    await waitFor(async () => (await tabs()).some(tab => tab.includes("Ghost.md")), "the new note is open");
+    assert.equal(await readFile(path.join(vault, "Ghost.md"), "utf8"), "");
+    // Taken away again, so that the folder can be compared with how it started.
+    await rm(path.join(vault, "Ghost.md"));
+    await goHome();
+    return { tabs: await tabs() };
   });
 
   // Measured from the stock suggest widget in this window, and compared with the live editor's below.

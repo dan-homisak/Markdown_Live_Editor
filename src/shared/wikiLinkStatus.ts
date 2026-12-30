@@ -58,7 +58,7 @@ export function isRevealSourcePositionMessage(value: unknown): value is RevealSo
   return Number.isSafeInteger(line) && Number(line) >= 0 && Number.isSafeInteger(character) && Number(character) >= 0;
 }
 
-/** How many answers one editor keeps before it starts again. */
+/** How many answers one editor keeps; the oldest go first. */
 export const MAX_KNOWN_WIKI_TARGETS = 2000;
 
 /**
@@ -85,6 +85,15 @@ export class WikiLinkAnswers {
     return !this.answers.has(path) && !this.asked.has(path);
   }
 
+  /**
+   * Whether another question fits beside what is known. A table draws all of
+   * its links, however many: asking about those only while there is room is
+   * what keeps the last answers from bringing back the first questions.
+   */
+  public get room(): boolean {
+    return this.answers.size + this.asked.size + MAX_WIKI_STATUS_TARGETS <= MAX_KNOWN_WIKI_TARGETS;
+  }
+
   /** The host is being asked about these paths. */
   public ask(paths: Iterable<string>): void {
     if (this.asked.size > MAX_KNOWN_WIKI_TARGETS) this.asked.clear();
@@ -93,7 +102,10 @@ export class WikiLinkAnswers {
 
   /** The host's answers, one for each target it was asked about. */
   public apply(targets: readonly string[], statuses: readonly (boolean | null)[]): void {
-    if (this.answers.size + targets.length > MAX_KNOWN_WIKI_TARGETS) this.answers.clear();
+    for (const oldest of this.answers.keys()) {
+      if (this.answers.size + targets.length <= MAX_KNOWN_WIKI_TARGETS) break;
+      this.answers.delete(oldest);
+    }
     targets.forEach((target, index) => {
       this.asked.delete(target);
       this.stale.delete(target);

@@ -1,4 +1,4 @@
-import { parse } from "yaml";
+import { parse, parseDocument, visit } from "yaml";
 
 /**
  * What a note says about itself that other notes are offered: its tags and
@@ -64,6 +64,26 @@ function withoutCodeSpans(line: string): string {
   return line.replace(/(`+)(?:(?!\1)[^])*?\1/gu, match => " ".repeat(match.length));
 }
 
+/** The properties of a front matter's text; none when it is not valid YAML. */
+function yamlRecord(body: string): Record<string, unknown> {
+  let yaml: unknown;
+  try { yaml = parse(body, { uniqueKeys: false, prettyErrors: false }); } catch { yaml = undefined; }
+  return yaml && typeof yaml === "object" && !Array.isArray(yaml) ? yaml as Record<string, unknown> : {};
+}
+
+/** The properties at the top of a note, with a number as it is written: `1.10` is a version and `0012` an identifier. */
+export function noteProperties(text: string): Readonly<Record<string, unknown>> {
+  const frontmatter = frontmatterBody(text);
+  if (!frontmatter) return {};
+  try {
+    const document = parseDocument(frontmatter.body, { uniqueKeys: false, prettyErrors: false });
+    if (document.errors.length) return {};
+    visit(document, { Scalar(_key, node) { if (typeof node.value === "number" && node.source) node.value = node.source; } });
+    const yaml: unknown = document.toJS();
+    return yaml && typeof yaml === "object" && !Array.isArray(yaml) ? yaml as Record<string, unknown> : {};
+  } catch { return {}; }
+}
+
 /**
  * The tags and aliases a note declares: `tags` and `aliases` (or `tag` and
  * `alias`) in its front matter, and `#tags` in its text outside code. Front
@@ -79,16 +99,12 @@ export function extractNoteMetadata(text: string, options: { properties?: boolea
   };
   const frontmatter = frontmatterBody(text);
   if (frontmatter && options.properties !== false) {
-    let yaml: unknown;
-    try { yaml = parse(frontmatter.body, { uniqueKeys: false, prettyErrors: false }); } catch { yaml = undefined; }
-    if (yaml && typeof yaml === "object" && !Array.isArray(yaml)) {
-      const record = yaml as Record<string, unknown>;
-      for (const value of values(property(record, "tags", "tag"), /[,\s]+/u)) addTag(value);
-      for (const value of values(property(record, "aliases", "alias"), /,/u)) {
-        const alias = value.trim();
-        if (alias && alias.length <= MAX_ALIAS_LENGTH && aliases.size < MAX_NOTE_ALIASES && !aliases.has(alias.toLowerCase())) {
-          aliases.set(alias.toLowerCase(), alias);
-        }
+    const record = yamlRecord(frontmatter.body);
+    for (const value of values(property(record, "tags", "tag"), /[,\s]+/u)) addTag(value);
+    for (const value of values(property(record, "aliases", "alias"), /,/u)) {
+      const alias = value.trim();
+      if (alias && alias.length <= MAX_ALIAS_LENGTH && aliases.size < MAX_NOTE_ALIASES && !aliases.has(alias.toLowerCase())) {
+        aliases.set(alias.toLowerCase(), alias);
       }
     }
   }

@@ -3,7 +3,8 @@ import { focusedElementIn } from "../editorScope";
 import { Compartment, Extension, Facet } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { getParsedTables } from "../../shared/tableModel";
-import { findMarkdownLinkAt, MarkdownSourceLink, resolveMarkdownSourceLink } from "../../shared/markdownLinkValidation";
+import { findMarkdownLinkAt, markdownLinkDefinitions, MarkdownSourceLink, resolveMarkdownSourceLink } from "../../shared/markdownLinkValidation";
+import { findCellLink, TableCellPlace } from "../../shared/tableCellLinks";
 import { isMarkdownPreviewActive } from "./markdownLivePreview";
 import { getDocumentSelectionProjection } from "../documentSelectionState";
 
@@ -17,6 +18,8 @@ export interface MarkdownLinkIntent {
   from: number;
   to: number;
   activation: "command" | "pointer";
+  /** For a link in a table cell: which one. The range is then in the cell's text. */
+  cell?: TableCellPlace;
 }
 interface LinkConfiguration {
   options: MarkdownLinkOptions;
@@ -74,6 +77,22 @@ export function openMarkdownLinkAtCaret(view: EditorView): boolean {
   // the host derives it again and explains its bounded opening policy.
   configurationValue(view)?.post({ from: link.from, to: link.to, activation: "command" });
   return true;
+}
+
+/** The link at an offset of a cell's text, when links can be followed now. */
+export function linkInCell(view: EditorView, value: string, position: number): MarkdownSourceLink | null {
+  if (configurationValue(view)?.options.enabled !== true || view.compositionStarted || view.composing || view.plugin(linkPlugin)?.composing) return null;
+  const { doc } = view.state;
+  return findCellLink(value, position, () => syntaxTreeAvailable(view.state, doc.length) ? markdownLinkDefinitions(doc, syntaxTree(view.state), getParsedTables(doc)) : null);
+}
+
+/** Whether a press on this link does something: its destination can be opened from this document. */
+export function linkLeadsSomewhere(view: EditorView, link: MarkdownSourceLink): boolean {
+  return resolveMarkdownSourceLink(link, configurationValue(view)?.options.documentUri ?? null).ok;
+}
+
+export function followCellLink(view: EditorView, link: MarkdownSourceLink, cell: TableCellPlace, activation: MarkdownLinkIntent["activation"]): void {
+  configurationValue(view)?.post({ from: link.from, to: link.to, activation, cell });
 }
 
 class LinkInteraction {

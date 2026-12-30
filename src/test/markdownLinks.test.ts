@@ -236,9 +236,13 @@ async function host(initialText = "[site](https://example.test)", files?: string
     entries: any[] = [];
     replace(uri: any, range: any, insert: string) { this.entries.push({ uri, range, insert }); }
   }
+  /** What the disk holds beyond the listing, and the notes that were written. */
+  const onDisk = new Set(["readme.md"]), written: string[] = [];
+  let hangingSearches = false;
+  class FileSystemError extends Error { constructor(public code: string) { super(code); } }
   let readTarget: () => Promise<any> = () => Promise.resolve({ uri: makeUri("test:///work/other.md") });
   const api: any = {
-    Disposable, TabInputCustom, FilePermission: { Readonly: 1 }, EndOfLine: { LF: 1, CRLF: 2 }, WorkspaceEdit,
+    Disposable, TabInputCustom, FileSystemError, FileType: { File: 1, Directory: 2 }, FilePermission: { Readonly: 1 }, EndOfLine: { LF: 1, CRLF: 2 }, WorkspaceEdit,
     Uri: { parse: makeUri, joinPath: (base: any, ...parts: string[]) => base.path === undefined
       ? { fsPath: path.join(base.fsPath, ...parts) }
       : makeUri(`${base.toString()}/${parts.map(part => encodeURIComponent(part)).join("/")}`) },
@@ -260,7 +264,12 @@ async function host(initialText = "[site](https://example.test)", files?: string
     extensions: { onDidChange: () => new Disposable() },
     workspace: {
       fs: { isWritableFileSystem: () => true,
-        stat: async (target: any) => ({ permissions: 0, size: sizes[workPath(target)] ?? (contents[workPath(target)] ?? "").length }),
+        writeFile: async (target: any, bytes: Uint8Array) => { assert.equal(bytes.length, 0, "a new note is empty"); written.push(workPath(target)); onDisk.add(workPath(target)); },
+        stat: async (target: any) => {
+          const name = workPath(target);
+          if (files && !files.includes(name) && !(name in contents) && !onDisk.has(name)) throw new FileSystemError("FileNotFound");
+          return { type: 1, permissions: 0, size: sizes[workPath(target)] ?? (contents[workPath(target)] ?? "").length };
+        },
         readFile: async (target: any) => {
           const name = workPath(target);
           reads.push(name);
@@ -272,11 +281,14 @@ async function host(initialText = "[site](https://example.test)", files?: string
       onDidChangeTextDocument: changes.event, onDidChangeConfiguration: hub().event,
       workspaceFolders: files ? [workFolder] : undefined, onDidChangeWorkspaceFolders: hub().event,
       getWorkspaceFolder: (uri: any) => files && uri.toString().startsWith("test:///work/") ? workFolder : undefined,
-      findFiles: async () => {
-        listings++;
+      findFiles: async (_include: unknown, exclude: string | null) => {
+        // A search that leaves nothing out sees the disk itself, and is no listing.
+        const all = exclude === null;
+        if (all && hangingSearches) return new Promise(() => {});
+        if (!all) listings++;
         if (hangingListings) return new Promise(() => {});
         if (failingListings > 0) { failingListings--; throw new Error("listing failed"); }
-        return (files ?? []).map(file => { const value = `test:///work/${file.split("/").map(encodeURIComponent).join("/")}`;
+        return (all ? [...files ?? [], ...onDisk] : files ?? []).map(file => { const value = `test:///work/${file.split("/").map(encodeURIComponent).join("/")}`;
           return { path: `/work/${file}`, toString: () => value }; });
       },
       createFileSystemWatcher: () => { watchers++; return { onDidCreate: created.event, onDidDelete: deleted.event,
@@ -320,18 +332,19 @@ async function host(initialText = "[site](https://example.test)", files?: string
     return messages.find(message => message.type === "wikiLinkStatus" && message.requestId === requestId)?.statuses;
   };
   /** A second live editor of the same provider: for a note that is already open, or for this document again. */
-  const openSecond = async (uri: string, secondText: string) => {
+  const openSecond = async (uri: string, secondText: string, active = false) => {
     const secondMessages: any[] = [], revealed: unknown[] = [];
-    const secondReceived = hub(), secondClosed = hub();
+    const secondReceived = hub(), secondClosed = hub(), secondViewState = hub();
     const secondDocument = uri === document.uri.toString() ? document
       : { uri: makeUri(uri), fileName: uri, isClosed: false, isUntitled: false, eol: 1, version: 1, getText: () => secondText };
-    const secondPanel: any = { active: false, viewColumn: 2, onDidDispose: secondClosed.event, onDidChangeViewState: hub().event,
+    const secondPanel: any = { active, viewColumn: 2, onDidDispose: secondClosed.event, onDidChangeViewState: secondViewState.event,
       reveal: (...args: unknown[]) => { revealed.push(args); },
       webview: { cspSource: "test:", asWebviewUri: (value: { fsPath: string }) => value.fsPath, onDidReceiveMessage: secondReceived.event,
         postMessage: (message: unknown) => { secondMessages.push(message); return Promise.resolve(true); }, html: "" } };
     await provider.resolveCustomTextEditor(secondDocument, secondPanel);
     const html: string = secondPanel.webview.html;
     return { document: secondDocument, messages: secondMessages, revealed, html, send: secondReceived.fire,
+      leave: () => { secondPanel.active = false; secondViewState.fire({ webviewPanel: secondPanel }); },
       close: () => secondClosed.fire(undefined), token: /"clipboardDocumentToken":"([^"]+)"/.exec(html)?.[1] };
   };
   /** Asks for suggestions as the webview does; undefined when no answer came. */
@@ -347,8 +360,8 @@ async function host(initialText = "[site](https://example.test)", files?: string
     contents[file] = value;
     changedOnDisk.fire({ path: `/work/${file}`, toString: () => `test:///work/${file.split("/").map(encodeURIComponent).join("/")}` });
   };
-  return { panel, messages, external, openedDocuments, shownDocuments, errors, document, commands, liveOpened, status, openSecond, suggest, saveFile,
-    reads: () => reads,
+  return { token: initial.editorOptions.clipboardDocumentToken as string, revision: initial.revision as number, panel, messages, external, openedDocuments, shownDocuments, errors, document, commands, liveOpened, status, openSecond, suggest, saveFile,
+    reads: () => reads, written: () => written, putOnDisk: (file: string) => { onDisk.add(file); }, hangSearches: () => { hangingSearches = true; },
     listings: () => listings, watchers: () => watchers, fileCreated: () => created.fire(undefined), fileDeleted: () => deleted.fire(undefined),
     addFile: (file: string) => { files?.push(file); }, failListings: (count: number) => { failingListings = count; },
     hangListings: (value: boolean) => { hangingListings = value; },
@@ -461,14 +474,63 @@ async function wikiVaultChecks() {
     assert.deepEqual(value.liveOpened(), [expected], source);
     assert.equal(value.messages.at(-1).ok, true); value.close();
   }
-  {
-    const value = await listed("[[Nope#Heading]]"); value.send(value.request()); await flush();
-    assert.equal(value.openedDocuments.length, 0, "a missing note is reported, and nothing is opened or created");
-    assert.equal(value.liveOpened().length, 0); assert.equal(value.messages.at(-1).ok, false);
-    assert.match(value.errors.at(-1) ?? "", /“Nope” was not found in this workspace folder/); value.close();
+  const created = (value: { deferTarget(read: () => Promise<any>): void; openedDocuments: string[] }): void =>
+    value.deferTarget(async () => { const uri = value.openedDocuments.at(-1)!; return { uri: { toString: () => uri }, getText: () => "" }; });
+  for (const [source, note] of [["[[Nope#Heading]]", "Nope.md"], ["[[/sub/readme]]", "sub/readme.md"], ["[[new folder/Nope|its alias]]", "new folder/Nope.md"]] as const) {
+    // Following a link to a missing note creates it. It has no headings yet, which is no reason not to open it.
+    const value = await listed(source); created(value); value.send(value.request()); await flush();
+    assert.deepEqual(value.written(), [note], source);
+    assert.deepEqual(value.liveOpened(), [`test:///work/${note.split("/").map(encodeURIComponent).join("/")}`]);
+    assert.equal(value.errors.length, 0); assert.equal(value.messages.at(-1).ok, true); value.close();
   }
-  for (const source of ["[[../readme]]", "[[/sub/readme]]", "[[javascript:alert(1)]]"]) {
+  {
+    // The same from a table cell: the page names the cell, and the host finds the link in its own document.
+    const source = "| a | b |\n| --- | --- |\n| x | see [[Nope\\|it]] |";
+    const cell = { table: 0, row: 1, column: 1 }, value = await listed(source); created(value);
+    const ask = (overrides: Record<string, unknown>) => ({ type: "openMarkdownLink", sessionToken: value.token, requestId: 1, baseRevision: value.revision,
+      beforeText: source, from: 4, to: 16, activation: "pointer", cell, ...overrides });
+    assert.ok(isMarkdownOpenLinkRequest(ask({})));
+    assert.equal(isMarkdownOpenLinkRequest(ask({ cell: { table: 0, row: -1, column: 1 } })), false);
+    for (const [index, wrong] of [{ cell: { ...cell, row: 0 } }, { cell: { ...cell, column: 0 } }, { cell: { ...cell, table: 1 } }, { to: 15 }, { cell: undefined }].entries()) {
+      value.send(ask({ requestId: index + 1, ...wrong })); await flush();
+      assert.equal(value.messages.at(-1).ok, false, JSON.stringify(wrong));
+    }
+    assert.equal(value.written().length + value.openedDocuments.length, 0);
+    value.send(ask({ requestId: 9 })); await flush();
+    assert.deepEqual(value.written(), ["Nope.md"]); assert.deepEqual(value.liveOpened(), ["test:///work/Nope.md"]); value.close();
+  }
+  {
+    // A file the listing leaves out is opened as it is, and never written over.
+    const value = await listed("[[Hidden]]"); created(value); value.putOnDisk("Hidden.md");
+    value.send(value.request()); await flush();
+    assert.deepEqual(value.written(), []); assert.deepEqual(value.liveOpened(), ["test:///work/Hidden.md"]); value.close();
+  }
+  for (const [source, file, opened] of [["[[old idea]]", "archive/Old Idea.md", true], ["[[new/Idea]]", "far/new/Idea.md", true],
+    ["[[Idea]]", "node_modules/x/Idea.md", false], ["[[./Idea]]", "archive/Idea.md", false]] as const) {
+    // So is one in another folder, instead of a second note of its name. A dependency's file is no note.
+    const value = await listed(source); created(value); value.putOnDisk(file);
+    value.send(value.request()); await flush();
+    assert.deepEqual(value.written(), opened ? [] : ["Idea.md"], source);
+    assert.deepEqual(value.liveOpened(), [`test:///work/${(opened ? file : "Idea.md").split("/").map(encodeURIComponent).join("/")}`], source); value.close();
+  }
+  {
+    // A search that does not answer in time creates nothing, and the queue goes on.
+    const value = await listed("[[Nope]]"); created(value); value.hangSearches();
+    value.send(value.request()); await flush(); await value.runTimers(); await flush();
+    assert.equal(value.written().length + value.liveOpened().length, 0);
+    assert.match(value.errors.at(-1) ?? "", /could not be searched/); assert.equal(value.messages.at(-1).ok, false); value.close();
+  }
+  {
+    // A listing that was cut off cannot say that a note is missing, so nothing is created.
+    const value = await listed("[[Nope]]", Array.from({ length: 50_001 }, (_, index) => `n${index}.md`));
+    value.deferTarget(() => Promise.reject(new Error("no such file")));
+    value.send(value.request()); await flush();
+    assert.deepEqual(value.written(), []); assert.equal(value.liveOpened().length, 0);
+    assert.match(value.errors.at(-1) ?? "", /that could be listed/); value.close();
+  }
+  for (const source of ["[[../readme]]", "[[../../etc/Nope]]", "[[pic2.png]]", "[[notes.txt]]", "[[.hidden]]", "[[javascript:alert(1)]]"]) {
     const value = await listed(source); value.send(value.request()); await flush();
+    assert.deepEqual(value.written(), [], source);
     assert.equal(value.openedDocuments.length + value.liveOpened().length + value.external.length, 0, source);
     assert.equal(value.messages.at(-1).ok, false, source); value.close();
   }
@@ -568,6 +630,19 @@ async function wikiVaultChecks() {
     assert.equal(open.revealed.length, 1); assert.equal(value.liveOpened().length, 0);
     assert.deepEqual(reveals(open.messages), [{ type: "revealSourcePosition", position: { line: 2, character: 0 } }]);
     assert.equal(value.messages.at(-1).ok, true); value.close();
+  }
+  for (const how of ["leave", "close"] as const) {
+    // Another note is opened and left or closed so quickly that VS Code never says this one was hidden
+    // and shown again. Its links work all the same.
+    const value = await listed("[[Alpha]]");
+    value.panel.active = false;
+    const other = await value.openSecond("test:///work/sub/Beta.md", "# Beta\n", true);
+    value.panel.active = true;
+    other[how]();
+    value.deferTarget(async () => ({ uri: { toString: () => "test:///work/Alpha.md" }, getText: () => "# One\n" }));
+    value.send(value.request()); await flush();
+    assert.deepEqual(value.liveOpened(), ["test:///work/Alpha.md"], `a link works after another note's ${how}`);
+    value.close();
   }
   {
     // A note that was not open is told where to start: the editor that opens for it begins at the heading.

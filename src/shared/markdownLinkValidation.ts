@@ -1,6 +1,7 @@
 import MarkdownIt from "markdown-it";
 import { SyntaxNode, Tree } from "@lezer/common";
 import { MarkdownRange, MarkdownSource } from "../editor/markdown/markdownSyntax";
+import { isTableCellPlace, TableCellPlace } from "./tableCellLinks";
 
 // Reuse the existing dependency's CommonMark escaping/reference utilities.
 // No markdown-it parse/render pass participates in editor link recognition.
@@ -25,6 +26,8 @@ export interface MarkdownOpenLinkRequest {
   from: number;
   to: number;
   activation: "command" | "pointer";
+  /** For a link in a table cell: which one. The range is then in the cell's text. */
+  cell?: TableCellPlace;
 }
 
 export interface MarkdownLinkResult {
@@ -84,11 +87,20 @@ function referenceDefinitions(
   return definitions;
 }
 
+/** Where the references of a document lead, by their normalized labels. */
+export type LinkDefinitions = Pick<ReadonlyMap<string, string>, "get">;
+
+/** The document's reference definitions, for a table cell that names one. Null until the whole of it is parsed. */
+export function markdownLinkDefinitions(source: MarkdownSource, tree: Tree, protectedRanges: readonly MarkdownRange[]): LinkDefinitions | null {
+  return tree.length < source.length ? null : referenceDefinitions(source, tree, protectedRanges);
+}
+
 function linkFromNode(
   source: MarkdownSource,
   tree: Tree,
   node: SyntaxNode,
   protectedRanges: readonly MarkdownRange[],
+  definitions: () => LinkDefinitions | null = () => markdownLinkDefinitions(source, tree, protectedRanges),
 ): MarkdownSourceLink | null {
   if (protectedLink(node, protectedRanges)) return null;
   if (node.name === "WikiLink") {
@@ -100,7 +112,8 @@ function linkFromNode(
     if (url) return { from: node.from, to: node.to, destination: destinationText(source, url), kind: "link" };
     // A reference can point beyond the parsed viewport. Do not expose an
     // action until the configured tree has converged for the whole document.
-    if (tree.length < source.length) return null;
+    const known = definitions();
+    if (!known) return null;
     const explicitLabel = node.getChild("LinkLabel");
     const marks = node.getChildren("LinkMark");
     const closingLabelMark = marks.find(mark => slice(source, mark.from, mark.to) === "]");
@@ -108,8 +121,7 @@ function linkFromNode(
     const visibleLabel = slice(source, node.from + 1, closingLabelMark.from);
     const label = explicitLabel && explicitLabel.to - explicitLabel.from > 2
       ? labelText(source, explicitLabel) : visibleLabel;
-    const destination = referenceDefinitions(source, tree, protectedRanges)
-      .get(markdownUtils.normalizeReference(label));
+    const destination = known.get(markdownUtils.normalizeReference(label));
     return destination === undefined ? null
       : { from: node.from, to: node.to, destination, kind: "reference" };
   }
@@ -133,6 +145,7 @@ export function findMarkdownLinkAt(
   tree: Tree,
   position: number,
   protectedRanges: readonly MarkdownRange[] = [],
+  definitions?: () => LinkDefinitions | null,
 ): MarkdownSourceLink | null {
   if (!Number.isInteger(position) || position < 0 || position > source.length || position > tree.length ||
       protectedRanges.some(range => range.from <= position && position < range.to)) return null;
@@ -146,7 +159,7 @@ export function findMarkdownLinkAt(
       if (node.name === "Link" || node.name === "Autolink" || node.name === "WikiLink") candidate = node;
       else if (node.name === "URL" && !candidate) candidate = node;
     }
-    if (candidate) return linkFromNode(source, tree, candidate, protectedRanges);
+    if (candidate) return linkFromNode(source, tree, candidate, protectedRanges, definitions);
   }
   return null;
 }
@@ -156,6 +169,7 @@ export function collectMarkdownLinks(
   tree: Tree,
   protectedRanges: readonly MarkdownRange[] = [],
   visibleRanges: readonly MarkdownRange[] = [{ from: 0, to: source.length }],
+  definitions?: () => LinkDefinitions | null,
 ): MarkdownSourceLink[] {
   const links: MarkdownSourceLink[] = [];
   const seen = new Set<number>();
@@ -164,7 +178,7 @@ export function collectMarkdownLinks(
       const node = reference.node;
       if (literalNodes.has(node.name) || node.name === "Image" || node.name === "WikiEmbed") return false;
       if (node.name !== "Link" && node.name !== "Autolink" && node.name !== "URL" && node.name !== "WikiLink") return;
-      const link = linkFromNode(source, tree, node, protectedRanges);
+      const link = linkFromNode(source, tree, node, protectedRanges, definitions);
       if (link && overlaps(link, window) && !seen.has(link.from)) {
         seen.add(link.from);
         links.push(link);
@@ -258,5 +272,6 @@ export function isMarkdownOpenLinkRequest(value: unknown): value is MarkdownOpen
     Number.isSafeInteger(message.baseRevision) && (message.baseRevision as number) >= 0 &&
     Number.isSafeInteger(message.from) && (message.from as number) >= 0 &&
     Number.isSafeInteger(message.to) && (message.to as number) > (message.from as number) &&
-    (message.activation === "command" || message.activation === "pointer");
+    (message.activation === "command" || message.activation === "pointer") &&
+    (message.cell === undefined || isTableCellPlace(message.cell));
 }

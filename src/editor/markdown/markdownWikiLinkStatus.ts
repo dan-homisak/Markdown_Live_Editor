@@ -43,6 +43,25 @@ function visibleWikiLinks(view: EditorView): { from: number; to: number; path: s
   return result;
 }
 
+/** A link in a table cell at rest, which the table draws. `data-note` holds the path a wikilink looks for. */
+export const CELL_LINK_CLASS = "mlrt-table-link";
+const CELL_WIKI_LINKS = `.mlrt-table-cell .${CELL_LINK_CLASS}[data-note]`;
+
+/**
+ * Dims the links of table cells whose note is known to be missing, and asks
+ * about those not asked about yet. The table calls this for the cells it drew.
+ */
+export function markCellLinks(view: EditorView, drawn: ParentNode): void {
+  const enabled = view.state.facet(configuration)?.enabled === true, answers = answersFor(view);
+  let unanswered = false;
+  for (const link of Array.from(drawn.querySelectorAll<HTMLElement>(CELL_WIKI_LINKS))) {
+    const note = link.dataset.note!;
+    link.classList.toggle("mlrt-markdown-link-unresolved", enabled && answers.missing(note));
+    unanswered ||= note.length <= MAX_WIKI_TARGET_LENGTH && answers.unanswered(note);
+  }
+  if (enabled && unanswered && answers.room) view.plugin(statusPlugin)?.schedule();
+}
+
 class WikiLinkStatus {
   decorations: DecorationSet;
   private composing = false;
@@ -62,6 +81,7 @@ class WikiLinkStatus {
     if (refresh || wasComposing || update.docChanged || update.viewportChanged ||
         update.startState.facet(configuration) !== update.state.facet(configuration) ||
         markdownRenderTree(update.startState) !== markdownRenderTree(update.state)) this.decorations = this.build();
+    if (refresh || wasComposing || update.startState.facet(configuration) !== update.state.facet(configuration)) markCellLinks(this.view, this.view.dom);
   }
 
   private build(): DecorationSet {
@@ -76,7 +96,7 @@ class WikiLinkStatus {
     return Decoration.set(marks, true);
   }
 
-  private schedule(): void {
+  schedule(): void {
     if (this.timer !== undefined) return;
     this.timer = setTimeout(() => { this.timer = undefined; this.ask(); }, REQUEST_DELAY_MS);
   }
@@ -88,6 +108,10 @@ class WikiLinkStatus {
     for (const link of visibleWikiLinks(this.view)) {
       if (targets.size >= MAX_WIKI_STATUS_TARGETS) break;
       if (answers.unanswered(link.path)) targets.add(link.path);
+    }
+    for (const { dataset } of answers.room ? Array.from(this.view.dom.querySelectorAll<HTMLElement>(CELL_WIKI_LINKS)) : []) {
+      if (targets.size >= MAX_WIKI_STATUS_TARGETS) break;
+      if (dataset.note!.length <= MAX_WIKI_TARGET_LENGTH && answers.unanswered(dataset.note!)) targets.add(dataset.note!);
     }
     if (!targets.size) return;
     answers.ask(targets);

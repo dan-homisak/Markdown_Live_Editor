@@ -2,7 +2,7 @@ import type { NoteMetadata } from "./noteMetadata";
 import { resolveWikiLinkPath, WikiNoteIndex } from "./wikiLinkResolution";
 
 /**
- * Suggestions while typing a wikilink or a tag, ranked from the vault's
+ * Suggestions while typing a wikilink, a note title or a tag, ranked from the vault's
  * listing and its notes' tags and aliases. Nothing here knows about VS Code.
  */
 
@@ -11,9 +11,19 @@ export const MAX_SUGGESTIONS = 50;
 export const MAX_SUGGESTION_QUERY_LENGTH = 200;
 export const MAX_SUGGESTION_EXCLUDES = 500;
 
-export type SuggestionKind = "note" | "tag";
+export type SuggestionKind = "note" | "tag" | "title";
 
-/** The webview asks for what may complete a wikilink or a tag. */
+/** Where a title is to be written, for the parts of a template that depend on it. */
+export interface NoteTitleRequest {
+  /** The line of the document the caret is on, from 0. */
+  line: number;
+  /** The selected text, which the title replaces. */
+  selection: string;
+  /** The one template to write, by name; all of them without it. */
+  template?: string;
+}
+
+/** The webview asks for what may complete a wikilink or a tag, or for the note titles. */
 export interface SuggestionRequest {
   type: "requestSuggestions";
   sessionToken: string;
@@ -23,6 +33,8 @@ export interface SuggestionRequest {
   query: string;
   /** Tags the note already lists, which are not offered again. */
   exclude: string[];
+  /** Only with the kind `title`. */
+  title?: NoteTitleRequest;
 }
 
 export interface Suggestion {
@@ -30,10 +42,10 @@ export interface Suggestion {
   label: string;
   /** Shown after the label, quieter: a note's folder, or the note an alias names. */
   detail: string;
-  /** What is written: a wikilink's target, with `|alias` for an alias, or a tag. */
+  /** What is written: a wikilink's target, with `|alias` for an alias, a tag, or a title. */
   insert: string;
-  /** A note, another file, a note's alias, or a tag. */
-  type: "note" | "file" | "alias" | "tag";
+  /** A note, another file, a note's alias, a tag, or the title of a new note. */
+  type: "note" | "file" | "alias" | "tag" | "title";
   /** Where the label matched the query, as pairs of offsets: from, to, from, to. */
   matches: number[];
 }
@@ -47,17 +59,24 @@ export interface SuggestionResult {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object";
 
+function isNoteTitleRequest(value: unknown): value is NoteTitleRequest {
+  return isRecord(value) && Number.isSafeInteger(value.line) && (value.line as number) >= 0 &&
+    typeof value.selection === "string" && value.selection.length <= MAX_SUGGESTION_QUERY_LENGTH &&
+    (value.template === undefined || typeof value.template === "string" && value.template.length <= MAX_SUGGESTION_QUERY_LENGTH);
+}
+
 export function isSuggestionRequest(value: unknown): value is SuggestionRequest {
   if (!isRecord(value)) return false;
   return value.type === "requestSuggestions" && typeof value.sessionToken === "string" &&
     Number.isSafeInteger(value.requestId) && (value.requestId as number) > 0 &&
-    (value.kind === "note" || value.kind === "tag") &&
+    (value.kind === "note" || value.kind === "tag" || value.kind === "title") &&
+    (value.kind === "title" ? isNoteTitleRequest(value.title) : value.title === undefined) &&
     typeof value.query === "string" && value.query.length <= MAX_SUGGESTION_QUERY_LENGTH &&
     Array.isArray(value.exclude) && value.exclude.length <= MAX_SUGGESTION_EXCLUDES &&
     value.exclude.every(item => typeof item === "string" && item.length <= MAX_SUGGESTION_QUERY_LENGTH);
 }
 
-const SUGGESTION_TYPES = new Set(["note", "file", "alias", "tag"]);
+const SUGGESTION_TYPES = new Set(["note", "file", "alias", "tag", "title"]);
 export function isSuggestionResult(value: unknown): value is SuggestionResult {
   if (!isRecord(value) || value.type !== "suggestions" || !Number.isSafeInteger(value.requestId) ||
       !Array.isArray(value.items) || value.items.length > MAX_SUGGESTIONS) return false;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { extractNoteMetadata, normalizeTag } from "../shared/noteMetadata";
+import { extractNoteMetadata, normalizeTag, noteProperties } from "../shared/noteMetadata";
 import {
   countTags, isSuggestionRequest, isSuggestionResult, matchSuggestion, replaceNoteTags, suggestNotes, suggestTags, wikiLinkText,
 } from "../shared/noteSuggestions";
@@ -110,6 +110,10 @@ assert.equal(isSuggestionRequest({ ...request, kind: "heading" }), false);
 assert.equal(isSuggestionRequest({ ...request, requestId: 0 }), false);
 assert.equal(isSuggestionRequest({ ...request, query: "x".repeat(201) }), false);
 assert.equal(isSuggestionRequest({ ...request, exclude: [1] }), false);
+assert.ok(isSuggestionRequest({ ...request, kind: "title", title: { line: 4, selection: "", template: "Date" } }));
+assert.equal(isSuggestionRequest({ ...request, kind: "title" }), false, "a title needs its place");
+assert.equal(isSuggestionRequest({ ...request, kind: "title", title: { line: -1, selection: "" } }), false);
+assert.equal(isSuggestionRequest({ ...request, title: { line: 4, selection: "" } }), false, "and nothing else does");
 const result = { type: "suggestions", requestId: 1, items: [{ label: "ab", detail: "", insert: "ab", type: "note", matches: [0, 1] }] };
 assert.ok(isSuggestionResult(result));
 assert.equal(isSuggestionResult({ ...result, items: [{ ...result.items[0], matches: [0, 3] }] }), false, "offsets stay in the label");
@@ -117,3 +121,7 @@ assert.equal(isSuggestionResult({ ...result, items: [{ ...result.items[0], match
 assert.equal(isSuggestionResult({ ...result, items: [{ ...result.items[0], type: "heading" }] }), false);
 
 console.log("Note suggestion checks passed: metadata, matching, link text, notes, aliases, tags and messages.");
+
+// A property is what was written, not the number it can be read as.
+assert.deepEqual(noteProperties("---\nversion: 1.10\nid: 0012\nlist: [1.0, two]\nyes: true\nday: 2026-12-30\n---\n"),
+  { version: "1.10", id: "0012", list: ["1.0", "two"], yes: true, day: "2026-12-30" });

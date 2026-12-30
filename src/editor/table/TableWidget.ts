@@ -16,6 +16,8 @@ import {
 } from "./cellSelection";
 import { bindTableCellPresentation, presentTableCell } from "./tableCellPresentation";
 import { bindTableEditing } from "./tableCellEditing";
+import { bindTableCellLinks } from "./tableCellLinks";
+import { markCellLinks } from "../markdown/markdownWikiLinkStatus";
 import { queryCell, syncCellSourceMetadata } from "./tableCellMetadata";
 import {
   appendColumnSizing,
@@ -117,6 +119,7 @@ export class RenderedTableWidget extends WidgetType {
       dom.dataset.markdownPreviewEnabled !== String(this.preview);
     setTableWidgetIdentity(dom, view, this.id);
     patchTableDOM(dom, this.table, this.preview);
+    if (contentChanged) markCellLinks(view, dom);
     setDataValue(dom, "heightEstimateRevision", String(this.heightEstimateMetrics.revision));
     setDataValue(dom, "estimatedHeightPx", String(this.estimatedHeight));
     // A table that only moved keeps its layout; its rows and wrapping are
@@ -217,7 +220,9 @@ export class RenderedTableWidget extends WidgetType {
     bindTableEditing(wrapper, view, scheduleTableLayout);
     for (const cell of Array.from(wrapper.querySelectorAll<HTMLElement>(".mlrt-table-cell")))
       presentTableCell(cell, cell.dataset.sourceValue ?? "", this.preview);
+    markCellLinks(view, wrapper);
     const presentationCleanup = bindTableCellPresentation(wrapper, view, scheduleTableLayout);
+    const linksCleanup = bindTableCellLinks(wrapper, view);
     const rangeSelectionCleanup = bindTableRangeSelection(wrapper, view);
     const clipboardCleanup = bindTableClipboard(wrapper, view, this.table);
     const layoutCleanup = getTableWidgetCleanup(wrapper);
@@ -230,6 +235,7 @@ export class RenderedTableWidget extends WidgetType {
     setTableWidgetCleanup(wrapper, () => {
       layoutCleanup?.();
       presentationCleanup();
+      linksCleanup();
       rangeSelectionCleanup();
       clipboardCleanup();
       structureControlsCleanup();

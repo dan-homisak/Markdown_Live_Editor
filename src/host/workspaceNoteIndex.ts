@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import * as vscode from "vscode";
-import { createWikiNoteIndex, WikiNoteIndex } from "../shared/wikiLinkResolution";
+import { createWikiNoteIndex, resolveWikiLinkPath, WikiNoteIndex } from "../shared/wikiLinkResolution";
 
 /** The most files one workspace folder contributes; beyond it the listing is marked incomplete. */
 export const MAX_INDEXED_FILES = 50_000;
@@ -55,6 +55,28 @@ export function pathInFolder(folder: vscode.WorkspaceFolder, uri: vscode.Uri): s
   // Drive letters differ in case between sources; the rest came from one listing.
   return uri.path.length > base.length && uri.path.slice(0, base.length).toLowerCase() === base.toLowerCase()
     ? uri.path.slice(base.length) : null;
+}
+
+/** The files a note's name can mean, with and without `.md`, anywhere in a folder, whatever its case and however its accents are stored. */
+export function noteFileGlob(name: string): string {
+  const literal = (text: string): string => Array.from(text, char => {
+    const forms = Array.from(new Set([char, char.toLowerCase(), char.toUpperCase()])).filter(form => Array.from(form).length === 1);
+    return forms.length > 1 ? `[${forms.join("")}]` : /[{},*?]/u.test(char) ? `[${char}]` : char;
+  }).join("");
+  const spellings = Array.from(new Set([name.normalize("NFC"), name.normalize("NFD")]));
+  return `**/{${spellings.flatMap(each => [literal(each), literal(`${each}.md`)]).join(",")}}`;
+}
+
+/**
+ * The file a link names on the disk now, or null: looked for before a note is
+ * created, because a listing can be a moment old, and leaves out what
+ * `files.exclude` hides.
+ */
+export async function findLinkedFile(folder: vscode.WorkspaceFolder, linkPath: string, sourcePath: string): Promise<string | null> {
+  const name = linkPath.trim().split("/").at(-1)!.trim();
+  const files = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, noteFileGlob(name)), null);
+  const paths = files.map(file => pathInFolder(folder, file)).filter(path => path !== null && !path.split("/").includes("node_modules"));
+  return resolveWikiLinkPath(linkPath, sourcePath, createWikiNoteIndex(paths as string[]));
 }
 
 /**

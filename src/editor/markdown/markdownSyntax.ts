@@ -7,7 +7,7 @@ import {
   TaskList,
 } from "@lezer/markdown";
 import { markdownFrontmatterParserExtension } from "./markdownBlockSyntax";
-import { markdownWikiExtension } from "./markdownWikiSyntax";
+import { markdownCellWikiExtension, markdownWikiExtension } from "./markdownWikiSyntax";
 import { markdownStandardSyntax } from "./markdownStandardSyntax";
 import { markdownLineBoundaries } from "./markdownLineBoundaries";
 
@@ -24,6 +24,10 @@ export const markdownParserExtensions: readonly MarkdownExtension[] = [
 
 /** For on-demand source actions and tests; the view uses its own syntaxTree. */
 export const markdownRenderingParser = parser.configure(markdownParserExtensions);
+
+/** The same grammar for the text of one table cell, where a link's label follows `\|`. */
+export const markdownCellParser = parser.configure(markdownParserExtensions.map(extension =>
+  extension === markdownWikiExtension ? markdownCellWikiExtension : extension));
 
 /** Accept CodeMirror Text without materializing the entire document. */
 export type MarkdownSource = string | {

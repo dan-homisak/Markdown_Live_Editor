@@ -41,7 +41,10 @@ import {
 import {
   applyWikiLinkStatus, createWikiLinkStatusExtension, invalidateWikiLinkStatus,
 } from "../editor/markdown/markdownWikiLinkStatus";
-import { markdownSuggestionProvider } from "../editor/markdown/markdownSuggestions";
+import { isSuggestEvent } from "../editor/suggest/suggestEvents";
+import { followLinkAtCellCaret } from "../editor/table/tableCellLinks";
+import { commandCell, insertDate, insertNoteTitle } from "../editor/suggest/suggestController";
+import { inlineSuggestionOptions, markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
 import { createVscodeCodeHighlighting } from "../editor/markdown/vscodeCodeHighlighting";
@@ -55,7 +58,10 @@ import { mountComparisonPanes } from "../editor/diff/comparisonPanes";
 import { OriginalEditor } from "../editor/diff/originalEditor";
 import { MarkdownOpenLinkRequest } from "../shared/markdownLinkValidation";
 import { isRevealSourcePositionMessage, isWikiLinkStatusResult, WikiLinkStatusRequest } from "../shared/wikiLinkStatus";
-import { isSuggestionResult, Suggestion, SuggestionKind, SuggestionRequest } from "../shared/noteSuggestions";
+import {
+  DEFAULT_INLINE_SUGGESTION_OPTIONS, InlineSuggestionOptions, isInlineSuggestionCommandMessage, normalizeInlineSuggestionOptions,
+} from "../shared/inlineSuggestionOptions";
+import { isSuggestionResult, NoteTitleRequest, Suggestion, SuggestionKind, SuggestionRequest } from "../shared/noteSuggestions";
 import {
   tableNavigationModifierCompartment,
   tableNavigationModifierFacet,
@@ -197,6 +203,7 @@ type HostUndoRestoreTarget =
 
 interface EditorOptions {
   markdownLinks: Omit<MarkdownLinkOptions, "enabled">;
+  inlineSuggestions: InlineSuggestionOptions;
   lineWrapping: boolean;
   lineHighlight: boolean;
   occurrenceHighlight: boolean;
@@ -662,10 +669,11 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
   if (message && typeof message === "object" && "type" in message &&
       message.type === "markdownLinkCommand" && "action" in message && message.action === "open") {
     if (refusedInOriginal()) return;
-    if (editorCompositionActive || view.compositionStarted || pendingEditorComposition ||
-        deferredHostDocumentDuringEditorComposition || !openMarkdownLinkAtCaret(view)) {
-      announceEditorStatus(document, "Place a single caret in a Markdown link to open it after editing finishes.");
-    }
+    const refuse = (): void => announceEditorStatus(document, "Place a single caret in a Markdown link to open it after editing finishes.");
+    if (editorCompositionActive || view.compositionStarted || pendingEditorComposition || deferredHostDocumentDuringEditorComposition) { refuse(); return; }
+    const cell = commandCell(view);
+    if (cell) void cell.then(found => { if (!found || !followLinkAtCellCaret(view, found)) refuse(); });
+    else if (!openMarkdownLinkAtCaret(view)) refuse();
     return;
   }
   if (message && typeof message === "object" && "type" in message && message.type === "findCommand" &&
@@ -673,6 +681,13 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     // Inline there is one document to look in.
     if (comparison && !comparison.controller.isInline && originalHasFocus()) openFind(comparison.original.view);
     else openFind(view, { replace: message.action === "replace" });
+    return;
+  }
+  if (isInlineSuggestionCommandMessage(message)) {
+    if (refusedInOriginal()) return;
+    if (editorCompositionActive || view.compositionStarted || deferredHostDocumentDuringEditorComposition) return;
+    if (message.command === "insertTitle") insertNoteTitle(view, message.template);
+    else insertDate(view, message.date);
     return;
   }
   if (isHostMarkdownTaskCommandMessage(message)) {
@@ -896,6 +911,7 @@ function installEditorCommandBridge(root: HTMLElement): void {
   ownerDocument.addEventListener(
     "pointerdown",
     (event) => {
+      if (isSuggestEvent(event)) return;
       if (event.target instanceof Element) {
         if (event.target.closest(`${TABLE_CELL_SELECTOR}, .mlrt-table-controls-layer, .mlrt-table-structure-menu`)) {
           return;
@@ -914,7 +930,8 @@ function installEditorCommandBridge(root: HTMLElement): void {
     "keydown",
     (event) => {
       // The find widget handles Undo for its own boxes, from its own history.
-      if (isFindWidgetEvent(event)) {
+      // The date picker's boxes have none.
+      if (isFindWidgetEvent(event) || isSuggestEvent(event)) {
         return;
       }
       const command = getUndoRedoCommand(event);
@@ -935,9 +952,9 @@ function installEditorCommandBridge(root: HTMLElement): void {
       if (!(event instanceof InputEvent)) {
         return;
       }
-      if (isFindWidgetEvent(event)) {
+      if (isFindWidgetEvent(event) || isSuggestEvent(event)) {
         // The browser keeps one history for the whole page. Run from the find
-        // widget, its Undo could take back text typed into the document.
+        // widget or the date picker, its Undo could take back text typed into the document.
         if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -1068,11 +1085,12 @@ function markdownLinkExtensions(): Extension {
     createMarkdownLinkExtensions({ ...editorOptions.markdownLinks, enabled }, postMarkdownLinkIntent),
     createWikiLinkStatusExtension({ enabled: inFolder, request: requestWikiLinkStatus }),
     markdownSuggestionProvider(inFolder ? requestSuggestions : null),
+    inlineSuggestionOptions.of(enabled ? editorOptions.inlineSuggestions : null),
   ];
 }
 
-/** Asks the host for notes or tags; null when it has not answered in time. */
-function requestSuggestions(kind: SuggestionKind, query: string, exclude: readonly string[]): Promise<readonly Suggestion[] | null> {
+/** Asks the host for notes, tags or note titles; null when it has not answered in time. */
+function requestSuggestions(kind: SuggestionKind, query: string, exclude: readonly string[], title?: NoteTitleRequest): Promise<readonly Suggestion[] | null> {
   const requestId = nextSuggestionRequestId++;
   return new Promise(resolve => {
     const timer = window.setTimeout(() => settle(null), SUGGESTION_TIMEOUT_MS);
@@ -1084,7 +1102,7 @@ function requestSuggestions(kind: SuggestionKind, query: string, exclude: readon
     pendingSuggestions.set(requestId, settle);
     vscode.postMessage({
       type: "requestSuggestions", sessionToken: editorOptions.clipboardDocumentToken,
-      requestId, kind, query, exclude: [...exclude],
+      requestId, kind, query, exclude: [...exclude], title,
     } satisfies SuggestionRequest);
   });
 }
@@ -1357,6 +1375,7 @@ function readEditorOptions(): EditorOptions {
   const options = window.__MLRT_EDITOR_OPTIONS__;
   const defaults: EditorOptions = {
     markdownLinks: { documentUri: null, multiCursorModifier: "alt", isMac: false },
+    inlineSuggestions: DEFAULT_INLINE_SUGGESTION_OPTIONS,
     lineWrapping: true,
     lineHighlight: false,
     occurrenceHighlight: true,
@@ -1403,6 +1422,7 @@ function readEditorOptions(): EditorOptions {
       tableResizeDelay: optionRecord.tableResizeDelay,
       markdownRendering: optionRecord.markdownRendering,
       markdownLinks: optionRecord.markdownLinks,
+      inlineSuggestions: optionRecord.inlineSuggestions,
     },
     defaults,
   );
@@ -1432,6 +1452,7 @@ function normalizeEditorOptions(
         ? markdownLinks.multiCursorModifier : fallback.markdownLinks.multiCursorModifier,
       isMac: typeof markdownLinks.isMac === "boolean" ? markdownLinks.isMac : fallback.markdownLinks.isMac,
     },
+    inlineSuggestions: normalizeInlineSuggestionOptions(record.inlineSuggestions, fallback.inlineSuggestions),
     lineWrapping:
       typeof record.lineWrapping === "boolean"
         ? record.lineWrapping
@@ -1535,7 +1556,8 @@ function updateEditorOptions(value: unknown): void {
   const linksChanged = nextOptions.markdownRendering.enabled !== editorOptions.markdownRendering.enabled ||
     nextOptions.markdownLinks.documentUri !== editorOptions.markdownLinks.documentUri ||
     nextOptions.markdownLinks.multiCursorModifier !== editorOptions.markdownLinks.multiCursorModifier ||
-    nextOptions.markdownLinks.isMac !== editorOptions.markdownLinks.isMac;
+    nextOptions.markdownLinks.isMac !== editorOptions.markdownLinks.isMac ||
+    JSON.stringify(nextOptions.inlineSuggestions) !== JSON.stringify(editorOptions.inlineSuggestions);
   const lineHighlightChanged = nextOptions.lineHighlight !== editorOptions.lineHighlight;
   const occurrenceHighlightChanged = nextOptions.occurrenceHighlight !== editorOptions.occurrenceHighlight;
   const whitespaceChanged = (nextOptions.renderWhitespace !== "none") !== view.state.facet(selectionWhitespaceFacet);

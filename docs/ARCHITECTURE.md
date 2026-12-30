@@ -45,10 +45,11 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | Path | Role |
 | --- | --- |
 | `src/extension.ts` | The host side: activation, commands, the editor provider, the edit queue, link opening, settings, and the HTML shell with its Content Security Policy |
-| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), which stock comparisons open rendered by themselves (`src/host/automaticComparisons.ts`), the view commands that write the stock diff settings (`src/host/diffSettings.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), the wrapper around the diff engine (`src/host/diffComputer.ts`), and the worker thread it runs in (`src/host/diffService.ts`, `src/host/diffWorker.ts`) |
+| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), the titles written from templates (`src/host/noteTitles.ts`), the creation of notes (`src/host/noteCreation.ts`), which stock comparisons open rendered by themselves (`src/host/automaticComparisons.ts`), the view commands that write the stock diff settings (`src/host/diffSettings.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), the wrapper around the diff engine (`src/host/diffComputer.ts`), and the worker thread it runs in (`src/host/diffService.ts`, `src/host/diffWorker.ts`) |
 | `src/webview/liveEditor.ts` | Webview entry: creates the editor, talks to the host, tracks pending edits and acknowledgements |
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
+| `src/editor/suggest/` | Suggestions at the caret, in the text and in table cells: the controller, the two lists, the sources for links and dates, and the date picker |
 | `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview; which blocks an edit changed (`src/editor/markdown/markdownRenderTree.ts`), headings, footnotes and list numbers (`src/editor/markdown/markdownDocumentIndex.ts`), suggestions (`src/editor/markdown/markdownSuggestions.ts`), dimmed wikilinks (`src/editor/markdown/markdownWikiLinkStatus.ts`), and what counts as inside code (`src/editor/markdown/markdownCodeContext.ts`) |
 | `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, what cell highlights share (`src/editor/cellHighlight.ts`), the height of a row around its letters (`src/editor/rowMetrics.ts`), which of two editors on a page an event belongs to (`src/editor/editorScope.ts`), lines left out of view (`src/editor/hiddenLines.ts`), and refusing edits in a read-only document (`src/editor/readOnlyDocument.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
@@ -91,7 +92,7 @@ string on both sides before changing it.
 | `viewState` | Scroll and caret state: sent at the start and while scrolling, and as the reply to `captureViewState`, then after pending edits are flushed |
 | `openMarkdownLink` | Request to open a link; the host derives the target from source again |
 | `resolveWikiLinks` | Ask which wikilink targets in view name an existing file. It changes nothing and does not wait behind edits |
-| `requestSuggestions` | Ask for notes matching what is typed after `[[`, or for tags matching a tag being typed, with the tags the note already lists. It carries no file name, changes nothing and does not wait behind edits |
+| `requestSuggestions` | Ask for notes matching what is typed after `[[`, for the titles the templates write at a caret, or for tags matching a tag being typed, with the tags the note already lists. It carries no file name, changes nothing and does not wait behind edits |
 | `requestCodeHighlightingConfiguration`, `requestCodeHighlighting` | Ask for grammar data; the page no longer sends the second, which asks for tokens |
 | `openClipboardSettings`, `debug` | Open the settings page; diagnostics for the output channel |
 
@@ -273,15 +274,37 @@ search that fails, or does not answer in thirty seconds, is tried again with a g
 Dimming is separate and cosmetic. A view plugin (`src/editor/markdown/markdownWikiLinkStatus.ts`)
 collects the wikilinks in the visible ranges, asks the host about the note paths it has no
 answer for, and marks the ones the host says do not exist. Its answers are kept per view, up
-to 2,000, by a small class that needs no editor (`WikiLinkAnswers` in
+to 2,000 of which the oldest go first, by a small class that needs no editor (`WikiLinkAnswers` in
 `src/shared/wikiLinkStatus.ts`). When the host reports that a folder's names changed, which it does only to the editors
 that asked about that folder, the answers are asked for again and the old ones stay painted
-until they are replaced. It adds a mark, which changes no layout.
+until they are replaced. It adds a mark, which changes no layout. A table draws its links itself
+and marks them with the same answers; since it draws all of them, it asks only while there is
+room, so a table with more links than are kept cannot ask without end.
 
-Suggestions are one CodeMirror completion with three sources
-(`src/editor/markdown/markdownSuggestions.ts`): property names, tags and notes. The same file
-holds the input handler that adds `]]`, the Backspace and `]` handling, and the keys held while
-an answer is on its way. Notes and tags come from a provider the webview supplies, which posts
+A link in a cell is followed by `src/editor/table/tableCellLinks.ts`. The request carries the
+table's start, the row and the column besides the range, and the host finds the link again with
+its own table parser (`src/shared/tableCellLinks.ts`).
+
+Notes are created by `src/host/noteCreation.ts` alone, for a followed link, the Explorer command
+and daily notes. The rules for the path are pure (`src/shared/newNotes.ts`). For a followed link
+`findLinkedFile` in `src/host/workspaceNoteIndex.ts` searches the disk for the name first; this
+is the one search that a link request, and the edits behind it, wait for, five seconds at most.
+
+Property names and tags are one CodeMirror completion
+(`src/editor/markdown/markdownSuggestions.ts`). Notes, titles and dates are not, because
+CodeMirror's list follows the text's caret and cannot work in a table cell, which is an editable
+element of its own. They belong to one controller (`src/editor/suggest/suggestController.ts`) that
+owns up to two lists, the keys while they are open and the keys held while an answer is on its
+way. What it needs of the text or a cell goes through one interface with two implementations
+(`src/editor/suggest/suggestPlace.ts`): the line and caret, the way back after the focus was
+elsewhere, and writing. The text writes one CodeMirror transaction; a cell writes through
+`editTableCell`, so the table's claim, its refusal and its single Undo step stay as they are. What
+is written is planned by pure functions over a line (`src/shared/inlineSuggestions.ts`,
+`src/shared/dateSuggestions.ts`), and each source only says what can be completed and what a row
+writes (`src/editor/suggest/linkSuggestions.ts`, `src/editor/suggest/dateSuggestions.ts`). The
+folder must not import `src/editor/table/tableCellEditing.ts`, which imports it in turn. Dates are
+parsed in the webview, by `chrono-node` behind `src/shared/naturalDates.ts`; titles are written by
+the host (`src/host/noteTitles.ts`), which knows the folder. Notes, titles and tags come from a provider the webview supplies, which posts
 `requestSuggestions` and resolves on the matching `suggestions` or after five seconds; without a
 provider (a document in no folder, rendering off) only property names are offered. The host
 answers from the listing and from `WorkspaceNoteMetadata`, which reads the folder's notes when

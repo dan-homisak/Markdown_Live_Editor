@@ -35,7 +35,7 @@
 .cm-content .mlrt-markdown-role-heading.mlrt-markdown-heading-5 { color: var(--mlrt-markdown-heading-5, var(--mlrt-markdown-heading)); }
 .cm-content .mlrt-markdown-role-heading.mlrt-markdown-heading-6 { color: var(--mlrt-markdown-heading-6, var(--mlrt-markdown-heading)); }
 .cm-content .mlrt-markdown-role-punctuation { color: var(--mlrt-markdown-punctuation); }
-.cm-content .mlrt-markdown-role-link { color: var(--mlrt-markdown-link); }
+.cm-content :is(.mlrt-markdown-role-link, .mlrt-table-link) { color: var(--mlrt-markdown-link); }
 .cm-content .mlrt-markdown-role-destination { color: var(--mlrt-markdown-destination); }
 .cm-content .mlrt-markdown-role-title { color: var(--mlrt-markdown-title); }
 .cm-content .mlrt-markdown-role-code { color: var(--mlrt-markdown-inline-code-foreground); }

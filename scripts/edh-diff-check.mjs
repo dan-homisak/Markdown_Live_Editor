@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2021,6 +2021,30 @@ try {
     assert.equal(await page.run("return now.state.doc.toString();"), before, "typing in it does nothing");
     await api(`await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab => tab.input instanceof vscode.TabInputTextDiff));`);
     await until(async () => (await tabs()).length === 0, "the rendered one closes with the tab it belongs to").catch(async error => { throw new Error(`${error.message} ${JSON.stringify(await tabs())}`); });
+  });
+
+  await section("links: a comparison says that a note is missing and creates none", async () => {
+    await closeAll();
+    const text = version => ["# Links", "", `Text ${version} [[Nowhere text]]`, "", "| Key | Link |", "| --- | --- |", `| ${version} | [[Nowhere cell]] |`, ""].join("\n");
+    await writeFile(small.original, text("old")); await writeFile(small.modified, text("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(small.original)}, ${uri(small.modified)}, "links", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered(), names = async () => (await readdir(workspace, { recursive: true })).filter(name => !name.includes(".git")).sort(), start = await names();
+    const said = name => until(() => evaluate(workbench, `[...document.querySelectorAll(".notifications-toasts, .notifications-center, .statusbar")].some(element => element.textContent.includes("${name}") && element.textContent.includes("was not found"))`), `the report about ${name}`);
+    const open = () => api(`await vscode.commands.executeCommand("markdownLiveRenderTables.openMarkdownLinkAtCaret");`);
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.toString().indexOf('Nowhere text') + 2 } }); return true;");
+    await open();
+    await said("Nowhere text");
+    // The cell as it is while it is edited: its text is the source, and the caret is in the link.
+    // A real click, beside the link: a script inside the page cannot take the focus for it.
+    await mouse(await page.run("const box = [...now.dom.querySelectorAll('.mlrt-table-cell')].at(-1).getBoundingClientRect(); return { x: box.right - 6, y: box.top + box.height / 2 };"));
+    await until(() => page.run("return doc.activeElement.textContent === '[[Nowhere cell]]';"), "the cell's source")
+    await page.run("const node = doc.createTreeWalker(doc.activeElement, 4).nextNode(); win.getSelection().collapse(node, 5); return true;");
+    await open();
+    await said("Nowhere cell");
+    assert.deepEqual(await names(), start, "no file was created");
+    assert.equal((await tabs()).length, 1, "and none was opened");
   });
 
   await section("reload: a comparison comes back after the window reloads", async () => {
