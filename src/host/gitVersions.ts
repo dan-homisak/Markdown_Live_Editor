@@ -100,12 +100,16 @@ export class GitVersions {
   private async base(): Promise<Partial<Versions>> {
     const { HEAD } = this.repository.state;
     if (!HEAD?.name || !HEAD.commit) return {};
-    const from = await this.repository.getBranchBase(HEAD.name);
-    if (!from?.name) return {};
-    const name = from.remote ? `${from.remote}/${from.name}` : from.name;
-    const commit = await this.repository.getMergeBase(HEAD.commit, name);
-    // Without commits of its own the branch begins at the last commit.
-    return !commit || commit === HEAD.commit ? {} : { base: { kind: "base", ref: commit, name, hash: shortHash(commit), from: name } };
+    const from = await this.repository.getBranchBase(HEAD.name).catch(() => undefined);
+    // Git knows it only for a branch from a remote. Without one it is the main branch, by its usual names.
+    const names = from?.name ? [from.remote ? `${from.remote}/${from.name}` : from.name] : ["main", "master"].filter(name => name !== HEAD.name);
+    for (const name of names) {
+      const commit = await this.repository.getMergeBase(HEAD.commit, name);
+      if (!commit) continue;
+      // Without commits of its own the branch begins at the last commit.
+      return commit === HEAD.commit ? {} : { base: { kind: "base", ref: commit, name, hash: shortHash(commit), from: name } };
+    }
+    return {};
   }
 }
 
