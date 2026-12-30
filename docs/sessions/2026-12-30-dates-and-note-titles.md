@@ -4,11 +4,12 @@ Status: open · Updated: 2026-12-30
 
 ## State now
 
-- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), step 3 (cells), on branch `dates-and-note-titles`.
-- Next step: get `scripts/edh-titles-dates-check.mjs` to run (it times out looking for the live editor), then
-  pass it for links in cells; then titles, dates, cell links and note creation.
+- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), step 5 (dates), on branch `dates-and-note-titles`.
+  Steps 1 to 4 are done: the rules, the controller in the text and in cells, and note titles with their shortcuts.
+- Next step: the date source for the controller, then the date picker and the date commands. After that links in
+  cells, note creation, the Explorer command and daily notes; then documents, review and the full checks.
 - Waiting on a decision: nothing
-- Uncommitted: see `git status`
+- Uncommitted: clean at checkpoint 3
 - Installed: unchanged by this session
 
 ## Direction
@@ -48,3 +49,22 @@ Status: open · Updated: 2026-12-30
   other changes by the input event that came before.
 - Checks: `npm run test:host:wikilinks`, 18 of 18 with only the controller replaced and no assertion changed;
   its screenshots match the stock widget.
+
+### 3. Cells and note titles
+
+- Fixed: a click on a row of a list did nothing in a cell, because the page takes the focus from a cell on any press
+  outside a table. Presses on the lists are now exempt (`src/editor/suggest/suggestEvents.ts`).
+- Decided (agent): the titles for a link are asked for once and kept while that link is typed, so that a random part
+  or the minute does not change while the list is read. The host writes them, in `src/host/noteTitles.ts`.
+- Decided (agent): a title asked for by a shortcut goes in front of what was typed before the host answered.
+- Decided (agent): a template's shortcut with Alt also matches by the physical key, because macOS reports the
+  character Option types.
+- Learned: when the command palette closes, the page gives the focus to the text, never back to a cell. Commands that
+  write at the caret return to the cell first (`commandPlace` in `src/editor/suggest/suggestController.ts`).
+- Learned: with one note in the list, Down stays on it and Up enters the titles.
+- Decided (agent), for the date picker: it is mounted in the editor's shell like the find widget, inserts on Enter or a
+  click on a day, starts with the format of `dates.format`, and remembers its format and link switch while the editor is open.
+- Decided (agent): the commands for the current date and time write plain text, as the plugin's do.
+- Checks: `npm run test:unit`, 272 pass; the wikilink check, 18 of 18; `scripts/edh-titles-dates-check.mjs`, 30 of 30, with
+  its screenshots of both lists opened. Not yet covered: the window's edges, light and high contrast, a table
+  scrolled sideways, text composition, comparisons.
