@@ -11,12 +11,13 @@ import { MarkdownRange } from "./markdownSyntax";
 import { markdownAlertForQuote } from "./markdownBlockSyntax";
 import { markdownListField, markdownListRangeHidden } from "./markdownListStructure";
 import { findMarkdownLinkAt } from "../../shared/markdownLinkValidation";
-import { decodeMarkdownEntity, footnoteForReference, markdownDocumentIndex, MarkdownHeading } from "./markdownDocumentIndex";
+import { decodeMarkdownEntity, footnoteForReference, markdownDocumentIndex, MarkdownDocumentIndex, MarkdownFootnote, MarkdownHeading, sameFootnoteDefinitions } from "./markdownDocumentIndex";
 
 export interface PreviewPart extends MarkdownRange {
   owner: MarkdownRange;
   kind: "hide" | "conceal" | "code-header" | "code-end" | "callout" | "text" | "toc" | "footnote";
   target?: number;
+  footnote?: string;
   superscript?: boolean;
   orderedNumber?: boolean;
   headings?: readonly MarkdownHeading[];
@@ -31,6 +32,8 @@ export interface PreviewPart extends MarkdownRange {
   insertion?: boolean;
   copy?: { from: number; to: number; prefix: string; indented: boolean };
 }
+const footnoteContent = (note: MarkdownFootnote, reference: boolean): Pick<PreviewPart, "footnote" | "label" | "target"> => ({
+  footnote: note.key, label: reference ? String(note.number) : `${note.number}. `, target: reference ? note.labelTo : note.firstReference });
 const overlaps = (a: MarkdownRange, b: MarkdownRange): boolean => a.from < b.to && b.from < a.to;
 const layoutNodes = new Set(["Document", "Blockquote", "BulletList", "OrderedList", "ListItem",
   "FootnoteDefinition", "MarkdownTOC", "MarkdownFrontmatter", "FencedCode", "CodeBlock", "SetextHeading1", "SetextHeading2"]);
@@ -75,13 +78,13 @@ export function classifyMarkdownPreview(doc: Text, tree: Tree, tables: readonly 
     }
     if (node.name === "FootnoteReference") {
       const note = footnoteForReference(doc, node, index);
-      if (note) add({ ...owner, owner, kind: "footnote", label: String(note.number), target: note.labelTo, superscript: true });
+      if (note) add({ ...owner, owner, kind: "footnote", superscript: true, ...footnoteContent(note, true) });
       return false;
     }
     if (node.name === "FootnoteDefinition") {
       const note = [...index.footnotes.values()].find(note => note.from === node.from);
       if (note) {
-        if (!layoutOnly) add({ from: note.labelFrom, to: note.labelTo, owner, kind: "footnote", label: `${note.number}. `, target: note.firstReference });
+        if (!layoutOnly) add({ from: note.labelFrom, to: note.labelTo, owner, kind: "footnote", ...footnoteContent(note, false) });
         for (let from = doc.lineAt(node.from).to + 1; !layoutOnly && from < node.to;) {
           const line = doc.lineAt(from), indent = /^(?: {4}|\t)/u.exec(line.text);
           if (indent) hide(line.from, line.from + indent[0].length, owner);
@@ -106,7 +109,8 @@ export function classifyMarkdownPreview(doc: Text, tree: Tree, tables: readonly 
       // body rows. The prefix also includes quote marks and code indentation.
       const prefix = read(first.from, node.from).replace(/(?:[-+*]|\d+[.)])(?=[ \t])/gu, marker => " ".repeat(marker.length));
       const language = info ? read(info.from, info.to).trim().split(/\s/u)[0] : "text";
-      const start = node.name === "FencedCode" ? first.to + 1 : first.from;
+      // A fence that opens on the last line has no row after it to point at.
+      const start = node.name === "FencedCode" ? Math.min(doc.length, first.to + 1) : first.from;
       const end = marks.length > 1 ? doc.lineAt(marks[marks.length - 1].from).from : node.to;
       const copy = { from: start, to: Math.max(start, end), prefix, indented: node.name === "CodeBlock" };
       if (node.name === "FencedCode") {
@@ -199,6 +203,14 @@ function mapPreviewPart(part: PreviewPart, changes: ChangeDesc): PreviewPart {
     fence: part.fence && range(part.fence), copy: part.copy && { ...part.copy, ...range(part.copy) },
     editAt: part.editAt === undefined ? undefined : changes.mapPos(part.editAt),
     foldTo: part.foldTo === undefined ? undefined : changes.mapPos(part.foldTo) };
+}
+
+/** What a kept part takes from elsewhere in the document: a contents list its headings, a
+ * footnote its number and the place it leads to. */
+function refreshPreviewPart(part: PreviewPart, index: MarkdownDocumentIndex): PreviewPart {
+  if (part.kind === "toc") return { ...part, headings: index.headings };
+  const note = part.footnote === undefined ? undefined : index.footnotes.get(part.footnote);
+  return note ? { ...part, ...footnoteContent(note, !!part.superscript) } : part;
 }
 
 /** Remove only structural columns, retaining any additional code indentation. */
@@ -431,17 +443,20 @@ export const markdownPreviewField = StateField.define<PreviewState>({
         transaction.state.field(markdownListField, false) === transaction.startState.field(markdownListField, false)) return value;
     let parts = value.parts;
     if (transaction.docChanged && !value.composing) {
-      // Generated content can depend on an offscreen heading, footnote, or
-      // reference definition. Reproject dependencies with the same ready tree.
+      // A block the edit did not touch keeps its parts; a list's numbers depend on nothing outside
+      // its block. Headings and footnotes elsewhere are read again from the index. Only a changed
+      // link or footnote definition can alter which parts a distant block has.
       const before = markdownDocumentIndex(transaction.startState.doc, syntaxTree(transaction.startState), getParsedTables(transaction.startState.doc));
       const after = markdownDocumentIndex(transaction.state.doc, syntaxTree(transaction.state), getParsedTables(transaction.state.doc));
-      const dependent = value.parts.some(part => part.kind === "toc" || part.kind === "footnote") ||
-        after.footnotes.size > 0 || before.orderedNumbers.size > 0 || after.orderedNumbers.size > 0 ||
-        before.referenceSignature !== after.referenceSignature;
-      const changedWindows = dependent ? [{ from: 0, to: transaction.state.doc.length }] : markdownChangedWindows(transaction);
-      parts = [...parts.map(part => mapPreviewPart(part, transaction.changes)).filter(part =>
-        part.from < part.to && part.owner.from < part.owner.to && !changedWindows.some(window => overlaps(part.owner, window))),
-        ...previewParts(transaction.state, changedWindows)]
+      const changedWindows = before.referenceSignature === after.referenceSignature && sameFootnoteDefinitions(before, after, transaction.changes)
+        ? markdownChangedWindows(transaction) : [{ from: 0, to: transaction.state.doc.length }];
+      const kept = parts.flatMap(old => {
+        const part = mapPreviewPart(old, transaction.changes);
+        // An empty code block owns no text, so its emptiness alone does not say that it was deleted.
+        const deleted = part.from >= part.to || part.owner.from >= part.owner.to && old.owner.from < old.owner.to;
+        return deleted || changedWindows.some(window => overlaps(part.owner, window) || overlaps(part, window)) ? [] : [refreshPreviewPart(part, after)];
+      });
+      parts = [...kept, ...previewParts(transaction.state, changedWindows)]
         .sort((a, b) => a.from - b.from || b.to - a.to);
     } else if (changed) parts = previewParts(transaction.state, windows);
     const next = { parts, windows, focused, composing, projected, folds, estimates: value.estimates };

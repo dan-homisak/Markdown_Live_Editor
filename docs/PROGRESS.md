@@ -1,6 +1,6 @@
 # Progress and handoff
 
-Updated: 2026-12-29.
+Updated: 2026-12-30.
 
 ## Actual repository state
 
@@ -11,7 +11,8 @@ Updated: 2026-12-29.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  rendered comparisons in milestones 15 to 17, 19 and 20, and the faster classification of milestone 18.
+  rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18, and
+  the kept preview of milestone 21.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1375,6 +1376,57 @@ changes code:
 Not exercised: `code --wait --diff`, which can stop waiting early; Windows and Linux windows; a window with the
 real focus; a screen reader; input methods; the fading of a scrollbar when the pointer leaves the tab.
 
+## Milestone 21: the preview an edit keeps (2026-12-30)
+
+A numbered list, a footnote or a contents list anywhere in a document made each key project the
+preview of the whole document again. A list's numbers depend only on its own block, so they need no
+such thing. Contents lists and footnotes keep their parts now and read their headings, numbers
+and targets again from the document index. The whole document is projected again only when a
+footnote definition is added, removed or moved, or a link definition is changed in any way.
+
+The way that keeps untouched blocks had faults of its own, which documents with numbered lists had
+been shielded from. They are corrected in `markdownChangedWindows` and in the preview field:
+
+- A code fence indented by one to three spaces lost the preview of its further rows when the row above
+  it was deleted.
+- A row that entered or left a table, because a row beside it changed, kept its old preview.
+- A row of spaces in a quote, which is an empty code block, lost its preview at any edit elsewhere.
+
+**Text typed after a code fence on the last line was lost.** When the last line of a document opened
+a fence, the preview pointed one position past the end. Mapping it through the next edit threw, so
+the typed text stood on the screen and reached neither the editor's document nor the file. Any edit
+anywhere in such a document did it.
+
+### Verification
+
+Typing on macOS with VS Code 1.150: 60 letters into a paragraph far below the top of 18,338 lines,
+the document of milestone 18 with one such construct at its top. Two runs of each build, alternately.
+
+| At the top of the document | Before, median | After, median |
+| --- | --- | --- |
+| Nothing more | 34.6 and 31.2 ms | 30.9 and 32.2 ms |
+| A numbered list | 57.4 and 59.0 ms | 31.9 and 33.1 ms |
+| A footnote | 66.1 and 67.0 ms | 38.3 and 36.5 ms |
+| A contents list | 61.2 and 61.8 ms | 32.6 and 32.6 ms |
+| A numbered list and a link by reference | 60.0 and 63.2 ms | 32.0 and 34.9 ms |
+
+- Red first: `src/test/markdownPreviewUpdates.test.ts` counts the nodes one letter projects again, and
+  `src/test/markdownConstructs.test.ts` edits documents that end in a fence. Each part of the change
+  removed in turn makes one of them fail.
+- Same result: the kept preview equals a whole projection of the same syntax tree after 1.2 million
+  random edits of documents mixed from such constructs and lines of the fixtures; the test repeats
+  2,400 of them. The text styles, which share the changed windows, equal it after 192,000.
+- In a real window, two letters typed after a last-line fence: in the file with this change, and only
+  on the screen, with two exceptions, before it.
+- `npm test` exit 0 with both bundle checks; `npm run test:agent`, `npm run check:docs` and
+  `npm run check:privacy` exit 0. In a real window, exit 0 each: the visual check with both
+  screenshots opened, rendering (25 of 25), release (17 of 17), structure controls, comparisons (39
+  sections, default theme), editor state (12), editing surface (7), toggle, save and typing, find (22)
+  and wikilinks (18). The preview-only run: 15 of 15, exit 1 on the console warning of Q10.
+
+Not exercised: the code-highlighting check; Windows and Linux windows; input methods beyond the
+composition sections of those checks.
+
 ## Known gaps and findings
 
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
@@ -1399,9 +1451,12 @@ real focus; a screen reader; input methods; the fading of a scrollbar when the p
   list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 18).
   It now grows with the length of the document and is spread over several passes over all of it:
   the lists and the index, the list markers, the preview parts, and CodeMirror's comparison of
-  decorations and table heights. A numbered list or a footnote anywhere in the document makes
-  each key project the preview of the whole document again; that is about half of the 58 ms
-  measured with one.
+  decorations and table heights. Numbered lists, footnotes and contents lists no longer double it
+  (milestone 21).
+- **Indented code on the first line can stay code after its indentation is shortened.** Deleting two
+  of the four spaces of a document's very first line keeps it a code block until a later edit parses
+  it again. The Markdown parser does this with its own defaults too; no other place in a document
+  was found to do it (milestone 21).
 - **A replacement rewrites the whole of each cell it changes**, as an edit typed into the cell
   does: elsewhere in that cell `<br/>` becomes `<br>`, `&vert;` the numeric entity, and a
   non-breaking space a space. Replace All does this in every cell it touches. The README says

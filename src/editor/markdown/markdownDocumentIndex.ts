@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import { ChangeDesc } from "@codemirror/state";
 import { SyntaxNode, Tree } from "@lezer/common";
 import { markdownRangeContained, MarkdownRange, MarkdownSource } from "./markdownSyntax";
 
@@ -26,6 +27,7 @@ export function markdownNodeText(source: MarkdownSource, node: SyntaxNode): stri
 
 export interface MarkdownHeading extends MarkdownRange { level: number; label: string }
 export interface MarkdownFootnote extends MarkdownRange {
+  key: string;
   number: number;
   labelFrom: number;
   labelTo: number;
@@ -68,7 +70,7 @@ export function markdownDocumentIndex(source: MarkdownSource, tree: Tree, tables
       const label = ref.node.getChild("FootnoteLabel");
       if (label) {
         const key = labelKey(read(source, label.from + 2, label.to).split("]:", 1)[0]);
-        if (!value.footnotes.has(key)) value.footnotes.set(key, { from: ref.from, to: ref.to, labelFrom: label.from, labelTo: label.to, number: 0 });
+        if (!value.footnotes.has(key)) value.footnotes.set(key, { key, from: ref.from, to: ref.to, labelFrom: label.from, labelTo: label.to, number: 0 });
       }
     } else if (name === "FootnoteReference") references.push({ from: ref.from, label: labelKey(read(source, ref.from + 2, ref.to - 1)) });
   } });
@@ -84,4 +86,12 @@ export function markdownDocumentIndex(source: MarkdownSource, tree: Tree, tables
 
 export function footnoteForReference(source: MarkdownSource, node: SyntaxNode, index: MarkdownDocumentIndex): MarkdownFootnote | undefined {
   return index.footnotes.get(labelKey(read(source, node.from + 2, node.to - 1)));
+}
+
+/** Whether an edit leaves every reference its note and every note its first definition. Then
+ * numbers and positions may differ, but no footnote outside the edit appears or disappears. */
+export function sameFootnoteDefinitions(before: MarkdownDocumentIndex, after: MarkdownDocumentIndex, changes: ChangeDesc): boolean {
+  if (before.footnotes.size !== after.footnotes.size) return false;
+  for (const [key, note] of before.footnotes) if (after.footnotes.get(key)?.from !== changes.mapPos(note.from, 1)) return false;
+  return true;
 }
