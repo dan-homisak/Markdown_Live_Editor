@@ -4,12 +4,14 @@ Status: open · Updated: 2026-12-30
 
 ## State now
 
-- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), step 5 (dates), on branch `dates-and-note-titles`.
-  Steps 1 to 4 are done: the rules, the controller in the text and in cells, and note titles with their shortcuts.
-- Next step: the date source for the controller, then the date picker and the date commands. After that links in
-  cells, note creation, the Explorer command and daily notes; then documents, review and the full checks.
+- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), its verification, on branch `dates-and-note-titles`.
+  Everything the plan builds is there: steps 1 to 6 of its build steps are done and pushed.
+- Next step: host cases for the window's edges, the other themes, a table scrolled sideways, text composition and a
+  rendered comparison; then what the two reviews of the branch find.
+- After that: `test:host:titles` in `package.json`, `test:all` and TESTING; the documents (README, spec, ARCHITECTURE, PROGRESS,
+  DECISIONS from A51 on, the license notice); the pull request, the merge and `./Build_and_Install`.
 - Waiting on a decision: nothing
-- Uncommitted: clean at checkpoint 3
+- Uncommitted: clean at checkpoint 4
 - Installed: unchanged by this session
 
 ## Direction
@@ -68,3 +70,24 @@ Status: open · Updated: 2026-12-30
 - Checks: `npm run test:unit`, 272 pass; the wikilink check, 18 of 18; `scripts/edh-titles-dates-check.mjs`, 30 of 30, with
   its screenshots of both lists opened. Not yet covered: the window's edges, light and high contrast, a table
   scrolled sideways, text composition, comparisons.
+
+### 4. Dates, links in cells, and new notes
+
+- Decided (agent): a choice in the list tells the controller what follows: the lists close, they ask again, or the date
+  picker opens. The trigger and the words after it stay until the picker writes over them, in one Undo step.
+- Decided (agent): the picker counts as part of the suggestions (`isSuggestEvent`), which also keeps the document's
+  clipboard, Undo and typing handlers out of its boxes.
+- Decided (agent): the page names a cell's link by where the table starts, the row and the column; the host finds the
+  link again in its own document (`src/shared/tableCellLinks.ts`). A reference link in a cell takes its definition from the document.
+- Decided (agent): a press on a link in a cell gives the cell no focus. The table still sees the press, so a drag from
+  a link selects cells. With something selected, the first click only takes the selection away, as in the text.
+- Decided (agent): Open Markdown Link at Caret also works from a cell.
+- Decided (agent): only a wikilink creates a note. A path in it is taken from the root of the workspace folder, or from
+  the note for `./` and `../`. An extension other than `.md` creates nothing. A heading in the link does not stop the note from opening.
+- Decided (agent): a new file on disk is written with the flag that fails when the file exists, so a file that appears
+  in the meantime is safe (`src/host/noteCreation.ts`). A workspace edit was rejected: Undo in the new note could then remove the file.
+- Decided (agent): the Explorer and daily note commands open the live editor. Both take an argument from a keyboard
+  shortcut: a template's name, or a day in words.
+- Checks: `npm run test:unit`, 285 pass; `scripts/edh-titles-dates-check.mjs`, 42 of 42 for lists, titles and dates and 8 of 8 for
+  links and new notes; screenshots of the date list, the picker, a dimmed and a hovered link in a cell, the Explorer's
+  menu, the name box and the daily note box opened.
