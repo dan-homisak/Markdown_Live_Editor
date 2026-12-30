@@ -22,7 +22,7 @@ test("typing narrows to phrases, whatever their capitals", () => {
   assert.deepEqual(list("next fr"), ["Next Friday=2027-01-08"]);
   assert.deepEqual(list("last mon"), ["Last month=2026-11-01", "Last Monday=2026-12-28"]);
   assert.deepEqual(list("fri"), ["Friday=2027-01-01"]);
-  assert.deepEqual(list("mid ju"), ["Mid June=2027-06-15", "Mid July=2026-07-15"].map(item => item.replace("2026-07-15", "2027-07-15")));
+  assert.deepEqual(list("mid ju"), ["Mid June=2027-06-15", "Mid July=2026-07-15"], "a month alone is the nearest one");
   assert.deepEqual(list("end of mar"), ["End of March=2027-03-31"]);
   assert.deepEqual(labels("pick"), ["Pick a date…"]);
 });
