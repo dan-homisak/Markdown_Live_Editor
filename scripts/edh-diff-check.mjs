@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2049,6 +2049,29 @@ try {
     const page = await rendered();
     assert.equal(await page.run("return old.state.doc.toString();"), original);
     assert.deepEqual((await tabs()).map(({ kind, label }) => ({ kind, label })), [{ kind: "Markdown Diff Editor", label: "before.md ↔ note.md" }]);
+  });
+
+  await section("links: a comparison says that a note is missing and creates none", async () => {
+    await closeAll();
+    const text = version => ["# Links", "", `Text ${version} [[Nowhere text]]`, "", "| Key | Link |", "| --- | --- |", `| ${version} | [[Nowhere cell]] |`, ""].join("\n");
+    await writeFile(small.original, text("old")); await writeFile(small.modified, text("new"));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(small.original)}, ${uri(small.modified)}, "links", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered(), names = async () => (await readdir(workspace, { recursive: true })).filter(name => !name.includes(".git")).sort(), start = await names();
+    const said = name => until(() => evaluate(workbench, `[...document.querySelectorAll(".notifications-toasts, .notifications-center, .statusbar")].some(element => element.textContent.includes("${name}") && element.textContent.includes("was not found"))`), `the report about ${name}`);
+    const open = () => api(`await vscode.commands.executeCommand("markdownLiveRenderTables.openMarkdownLinkAtCaret");`);
+    await page.run("now.focus(); now.dispatch({ selection: { anchor: now.state.doc.toString().indexOf('Nowhere text') + 2 } }); return true;");
+    await open();
+    await said("Nowhere text");
+    // The cell as it is while it is edited: its text is the source, and the caret is in the link.
+    await page.run("const cell = [...now.dom.querySelectorAll('.mlrt-table-cell')].at(-1); cell.focus(); return true;");
+    await until(() => page.run("return doc.activeElement.textContent === '[[Nowhere cell]]';"), "the cell's source");
+    await page.run("const node = doc.createTreeWalker(doc.activeElement, 4).nextNode(); win.getSelection().collapse(node, 5); return true;");
+    await open();
+    await said("Nowhere cell");
+    assert.deepEqual(await names(), start, "no file was created");
+    assert.equal((await tabs()).length, 1, "and none was opened");
   });
 
   await section("missing: an original that is gone is said, and the file can still be edited", async () => {

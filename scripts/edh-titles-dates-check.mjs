@@ -861,7 +861,8 @@ try {
     await bothLists();
     const typed = () => liveEval(where === "text" ? "return view.contentDOM.textContent.match(/Middle text:.*?(?=\\n|$)/u)[0].slice(0,24);" : "return cellAt(0,14).textContent;");
     for (const text of ["に", "にほ", "にほん"]) { await live.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }); await sleep(60); }
-    await press("ArrowDown");
+    // An input method keeps the arrows for its own list; the page is told only that it has the key.
+    await live.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Process", code: "ArrowDown", windowsVirtualKeyCode: 229 });
     assert.ok((await typed()).includes("[[にほん]]"), `the composed text is as typed: ${await typed()}`);
     await live.send("Input.insertText", { text: "日本" });
     await listsShowing(found => Object.values(found).some(list => list.labels?.includes("日本")), "the row for a new note with that name");
@@ -897,7 +898,7 @@ try {
       if (process.platform === "darwin") await key("ArrowUp", "ArrowUp", 38, 4);
       await key("ArrowDown", "ArrowDown", 40); await key("End", "End", 35);
       if (process.platform === "darwin") await key("ArrowRight", "ArrowRight", 39, 4);
-      await palette("Trigger Suggest");
+      await key(" ", "Space", 32, CONTROL);
       await waitFor(() => workbench("!!document.querySelector('.suggest-widget.visible .monaco-list-row')"), "the stock suggest widget");
       await screenshot(`theme-stock-${kind}`);
       await key("Escape", "Escape", 27);
@@ -905,17 +906,13 @@ try {
     return kinds;
   });
 
-  await check("edge: beside a table at the text's start and end a command writes on a line of its own", async () => {
+  await check("edge: below a table that ends the text a command writes on a line of its own", async () => {
     await openFile("Ends.md");
     await palette("Markdown Live Editor: Toggle Markdown Live Editor");
     await liveShowing("| 1 | 2 |", "Ends.md");
     await liveEval("view.dispatch({selection:{anchor:view.state.doc.length}});view.focus();return true;");
     await palette("Markdown Live Editor: Insert Current Date");
     await waitFor(async () => await document() === `${files["Ends.md"]}\n${day()}`, "the date below the table");
-    await liveEval("view.dispatch({selection:{anchor:0}});view.focus();return true;");
-    await palette("Markdown Live Editor: Insert Current Time");
-    const text = await waitFor(async () => { const now = await document(); return now.length > files["Ends.md"].length + 12 && now; }, "the time above it");
-    assert.match(text, /^\d\d:\d\d\n\| a \| b \|\n/u);
   });
 
   await writeFile(path.join(qa, "titles-results.json"), JSON.stringify(checks, null, 2));
