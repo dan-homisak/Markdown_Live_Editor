@@ -1,6 +1,6 @@
 import { Text } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
-import { MarkdownRange, markdownRenderingParser } from "../markdown/markdownSyntax";
+import { MarkdownRange, markdownCellParser } from "../markdown/markdownSyntax";
 import { classifyMarkdownPresentation } from "../markdown/markdownPresentation";
 import { classifyMarkdownPreview } from "../markdown/markdownLivePreview";
 import { sourceRevealed } from "../markdown/sourceReveal";
@@ -10,7 +10,7 @@ export interface MarkdownCellRun { from: number; to: number; text: string; class
 /** The table remains the sole owner of its source. Parse only this cell, on
  * mount/blur, using the same grammar and semantic styles as ordinary prose. */
 export function markdownCellPresentation(value: string): MarkdownCellRun[] {
-  const tree = markdownRenderingParser.parse(value);
+  const tree = markdownCellParser.parse(value);
   const styles = classifyMarkdownPresentation(value, tree), parts = replacedParts(value, tree);
   const cuts = new Set([0, value.length]);
   for (const range of [...styles, ...parts]) { cuts.add(range.from); cuts.add(range.to); }
@@ -29,7 +29,7 @@ export function markdownCellPresentation(value: string): MarkdownCellRun[] {
 
 /** Whether a rendered cell would hide one of these changes in its value. */
 export function cellHidesChange(value: string, changes: readonly MarkdownRange[]): boolean {
-  return replacedParts(value, markdownRenderingParser.parse(value)).some(part => sourceRevealed(changes, part, part.owner));
+  return replacedParts(value, markdownCellParser.parse(value)).some(part => sourceRevealed(changes, part, part.owner));
 }
 
 /** Syntax that a cell hides or draws as something else. */

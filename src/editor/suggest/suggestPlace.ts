@@ -4,7 +4,7 @@ import { applyInlinePlan, InlinePlan } from "../../shared/inlineSuggestions";
 import { CaretBox } from "../../shared/suggestionLayout";
 import { focusedElementIn } from "../editorScope";
 import { markdownRenderTree } from "../markdown/markdownRenderTree";
-import { markdownRenderingParser } from "../markdown/markdownSyntax";
+import { markdownCellParser } from "../markdown/markdownSyntax";
 import { cellRangeForOffsets, findCell, getCellSelectionOffsets, readCellDisplayValue } from "../table/cellSelection";
 import { editTableCell } from "../table/cellEditors";
 import { getTableWidgetId, TABLE_WIDGET_SELECTOR } from "../table/tableWidgetState";
@@ -106,7 +106,7 @@ export class CellPlace implements SuggestPlace {
   inCode(offset: number): boolean {
     const current = this.current();
     // Only a cell with a backtick, a tag or a comment can hold code.
-    return !!current && /[`<]/u.test(current.value) && codeAt(markdownRenderingParser.parse(current.value), current.from + offset);
+    return !!current && /[`<]/u.test(current.value) && codeAt(markdownCellParser.parse(current.value), current.from + offset);
   }
 
   write(plan: InlinePlan): void {
