@@ -5,21 +5,21 @@ Status: open · Updated: 2026-12-30
 ## State now
 
 - Working on: the follow-up to milestone 24, on the branch `dates-links-and-popups`.
-- Next step: adapt `scripts/edh-titles-dates-check.mjs` to the new default (dates without links) and add cases for
-  links switched on, the columns of the lists and the settings page; then the README, the spec, A51 and PROGRESS;
-  then the pull request, the merge and `./Build_and_Install`.
+- Next step: make the last case of `scripts/edh-titles-dates-check.mjs` (the settings page) find the page, which may open in a
+  window of its own over the editors; open `qa/titles-settings-*.png`; run the whole check, the wikilink check and the others TESTING
+  names; add milestone 25 to PROGRESS and the new cases to the TESTING row; then the pull request, the merge, `./Build_and_Install`.
 - Waiting on a decision: nothing
 - Uncommitted: nothing
 - Installed: 0.1.269
 
 ## Direction
 
-- 2026-12-30, pending: dates after the trigger are plain text by default; `dates.link` is off.
-- 2026-12-30, pending: a date with a time can link to a note of its own, apart from the day's note. Which of the
+- 2026-12-30 → A54: dates after the trigger are plain text by default; `dates.link` is off.
+- 2026-12-30 → A54: a date with a time can link to a note of its own, apart from the day's note. Which of the
   two it links to is a setting.
-- 2026-12-30, pending: the lists after `@` and `[[` are narrower than the stock suggest widget. The text a row writes is
+- 2026-12-30 → A54: the lists after `@` and `[[` are narrower than the stock suggest widget. The text a row writes is
   blue, and stands in one column with a fixed gap between it and what names it.
-- 2026-12-30, pending: the settings are in sections and say what each one writes.
+- 2026-12-30 → A54: the settings are in sections and say what each one writes.
 
 ## Checkpoints
 
@@ -36,3 +36,12 @@ Status: open · Updated: 2026-12-30
 - Learned: spaces at the ends of lines that vanish on save come from VS Code's Format on Save with a formatter such as
   Prettier, which applies to custom editors as well. The extension removes nothing. The README is to say so.
 - Checks: `npm test`, everything passes but the README test, which waits for the README.
+
+### 2. Checks in a real window, and the documents
+
+- Passed: the date, picker, link and column cases of the titles check, in the text and in a cell; the lists in four themes, with a
+  contrast of at least 5 between what is written and its row.
+- Learned: a long note name on a row out of sight widened the whole notes list. A name beside a folder is cut at 24
+  characters, and a list is at most 40 characters wide.
+- Done: README (dates, settings by section, spaces that vanish on save), spec sections 14, A54, `src/test/settingsManifest.test.ts`.
+- Not done: PROGRESS, TESTING, the full host runs.

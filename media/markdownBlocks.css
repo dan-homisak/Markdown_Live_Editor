@@ -271,7 +271,8 @@
   --mlrt-suggest-focus-highlight: var(--vscode-editorSuggestWidget-focusHighlightForeground, var(--mlrt-suggest-highlight));
   /* The text a row writes. The highlight colors of the suggest widget are not blue in every theme. */
   --mlrt-suggest-value: var(--vscode-textLink-foreground, #4daafc);
-  --mlrt-suggest-focus-value: var(--vscode-editorSuggestWidget-focusHighlightForeground, var(--mlrt-suggest-value));
+  /* On the chosen row, closer to that row's own text, or it is too faint there. */
+  --mlrt-suggest-focus-value: color-mix(in srgb, var(--vscode-editorSuggestWidget-focusHighlightForeground, var(--mlrt-suggest-value)) 65%, var(--mlrt-suggest-selected-foreground));
   --mlrt-suggest-gap: 3ch;
   --mlrt-suggest-hover: var(--vscode-list-hoverBackground, rgb(90 93 94 / 31%));
   --mlrt-suggest-focus-outline: var(--vscode-list-focusOutline, transparent);
@@ -295,7 +296,7 @@
 }
 /* The stock widget has a thicker border in high contrast, and no shadow. */
 body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-tooltip.cm-tooltip-autocomplete.mlrt-suggest-widget, .mlrt-date-picker) {
-  --mlrt-suggest-focus-value: var(--mlrt-suggest-value);
+  --mlrt-suggest-focus-value: color-mix(in srgb, var(--mlrt-suggest-value) 45%, var(--mlrt-suggest-selected-foreground));
   border-width: 2px;
   box-shadow: none;
 }
@@ -307,7 +308,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
   box-sizing: border-box;
   width: max-content;
   min-width: 14ch;
-  max-width: min(44ch, calc(100vw - 24px));
+  max-width: min(40ch, calc(100vw - 24px));
   max-height: calc(var(--mlrt-suggest-row-height) * 12);
   padding: 0;
   font: inherit;
@@ -367,8 +368,10 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
 .cm-editor .mlrt-suggest-list .mlrt-suggest-value { color: var(--mlrt-suggest-value); opacity: 1; }
 .cm-editor .mlrt-suggest-list li[aria-selected] .mlrt-suggest-value { color: var(--mlrt-suggest-focus-value); }
 .cm-editor .mlrt-suggest-list li .cm-completionLabel .cm-completionMatchedText { color: inherit; }
-/* A phrase or the name of a template leaves room for the text it stands for. */
+/* A phrase or the name of a template leaves room for the text it stands for. One long
+   note name, often on a row further down, does not push all folders away. */
 .cm-editor .mlrt-suggest-list .cm-completionLabel:not(.mlrt-suggest-value) { max-width: 22ch; }
+.cm-editor .mlrt-suggest-list > ul:has(.cm-completionDetail) .cm-completionLabel.mlrt-suggest-value { max-width: 24ch; }
 .cm-editor .mlrt-suggest-widget > ul > li.mlrt-suggest-option:not([aria-selected]):hover {
   background: var(--mlrt-suggest-hover);
 }
