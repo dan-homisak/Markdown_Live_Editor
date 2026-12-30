@@ -59,6 +59,7 @@ const vscode = {
   Position: class { constructor(line, character) { this.line = line; this.character = character; } },
   Range: class { constructor(start, end) { this.start = start; this.end = end; } },
   WorkspaceEdit: class { replace() {} },
+  EventEmitter: class { event = eventHub().event; fire() {} dispose() {} },
   window: {
     onDidChangeActiveColorTheme() { return new Disposable(); },
     createOutputChannel() { return { dispose() {}, appendLine() {}, show() {} }; },
@@ -87,6 +88,7 @@ const vscode = {
     getWorkspaceFolder() { return { name: "notes", uri: { path: "/notes" } }; },
     onDidChangeTextDocument: workspaceChanges.event,
     onDidCloseTextDocument: closings.event,
+    registerTextDocumentContentProvider() { return new Disposable(); },
     onDidChangeConfiguration: configChanges.event,
     openTextDocument(uri) { return originals.has(uri.toString()) ? Promise.resolve(originals.get(uri.toString())) : Promise.reject(new Error("gone")); },
     applyEdit() { applied++; return Promise.resolve(true); },

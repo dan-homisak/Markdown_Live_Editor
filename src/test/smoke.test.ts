@@ -824,6 +824,8 @@ assert.deepEqual(
     ["toggleEditor", "resourceExtname == .md || resourceExtname == .markdown"],
     ["undo", "markdownLiveRenderTables.liveEditor"],
     ["redo", "markdownLiveRenderTables.liveEditor"],
+    // Always there: nothing in its condition asks Git.
+    ["compareWith", "resourceExtname == .md || resourceExtname == .markdown"],
     ["previousChange", "'Markdown Diff Editor'"],
     ["nextChange", "'Markdown Diff Editor'"],
     ["toggleCollapseUnchangedRegions", "'Markdown Diff Editor'"],
