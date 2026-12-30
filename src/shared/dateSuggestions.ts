@@ -161,9 +161,12 @@ const linkLabel = (text: string, cell: boolean): string =>
 export function dateText(value: NaturalDate, settings: DateSettings, options: { alias?: string; cell?: boolean; plain?: boolean } = {}): string {
   const shown = plainDate(value, settings);
   if (options.plain || !settings.link) return shown;
-  const target = linkTarget(value, settings), cell = options.cell === true;
-  const label = linkLabel(options.alias || (value.hasTime && settings.appendTime ? shown
-    : settings.linkAlias ? formatDate(value.date, settings.linkAlias, settings.weekStart) : ""), cell);
+  return wikilink(linkTarget(value, settings), options.alias || (value.hasTime && settings.appendTime ? shown
+    : settings.linkAlias ? formatDate(value.date, settings.linkAlias, settings.weekStart) : ""), options.cell === true);
+}
+
+function wikilink(target: string, shown: string, cell: boolean): string {
+  const label = linkLabel(shown, cell);
   return label && label !== target ? `[[${target}${cell ? "\\|" : "|"}${label}]]` : `[[${target}]]`;
 }
 
@@ -190,7 +193,12 @@ const writesTime = (format: string): boolean => /[HhksSmaAxX]|LT|L{3,4}/u.test(f
 export function pickedDateText(value: NaturalDate & { readonly alias?: string }, settings: DateSettings,
     choice: { readonly format: string; readonly link: boolean }, cell: boolean): string {
   const format = choice.format.trim() || settings.format;
-  return dateText(value, { ...settings, format, link: choice.link, appendTime: settings.appendTime && !writesTime(format) }, { alias: value.alias, cell });
+  if (value.hasTime && writesTime(format)) {
+    // The format is how the time reads; the note is the one that any other link to this time names.
+    const shown = formatDate(value.date, format, settings.weekStart);
+    return choice.link ? wikilink(linkTarget(value, { ...settings, appendTime: true }), value.alias || shown, cell) : shown;
+  }
+  return dateText(value, { ...settings, format, link: choice.link }, { alias: value.alias, cell });
 }
 
 /** The words a chosen suggestion keeps as its link's label: as typed when they were typed in full. */

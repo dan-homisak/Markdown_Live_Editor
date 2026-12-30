@@ -1586,11 +1586,11 @@ Decision A54. The spec has the contract in section 14, the README the use.
 - With links on, `@now` linked to the note of its day, so a time could not have a note of its own. It now
   links to one, named after the new `dates.timeNoteFormat`; the new `dates.timeNote` can set it back.
 - The lists after `@` and `[[` were 430 pixels wide with their details at the far edge. They are as wide as their
-  rows, at most 40 characters, in two columns with a gap of three characters. What a row writes is in the color of links.
+  rows, at most 40 characters for notes and 46 for dates and titles, in two columns with a gap of three characters. What a row writes is in the color of links.
 - The settings stand in six sections, in the order they are used, and their descriptions show what a value
   writes. No setting was renamed. The two new ones are the only additions.
 - A defect found by the checks, older than this milestone: when a change from outside brought back a text that an
-  Undo was known for, the text took the keyboard from an open date picker or find box. They keep it now.
+  Undo was known for, the text took the keyboard from an open date picker or find box, and moved the caret. Neither happens now.
 - Spaces that vanish at the ends of lines on save were traced to VS Code's Format on Save with Prettier, which
   runs for custom editors too. The editor itself removes none. The README says how to keep them.
 

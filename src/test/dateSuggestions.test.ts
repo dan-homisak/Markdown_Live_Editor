@@ -121,6 +121,8 @@ test("the picker writes its own format, once with a time", () => {
   assert.equal(pickedDateText(at(true), settings, choice("YYYY-MM-DD", false), false), "2026-12-30 14:05");
   assert.equal(pickedDateText(at(true), settings, choice("D MMM HH:mm", false), false), "30 Dec 14:05", "not a second time");
   assert.equal(pickedDateText(at(true), settings, choice("[Homework] DDDD", false), false), "Homework 364 14:05", "letters in brackets are no time");
+  assert.equal(pickedDateText(at(true), settings, choice("D MMM HH:mm"), false), "[[2026-12-30 14-05|30 Dec 14:05]]", "the note that @now links to");
+  assert.equal(pickedDateText(at(true), { ...settings, timeNote: "day" }, choice("D MMM HH:mm"), true), "[[2026-12-30\\|30 Dec 14:05]]");
   assert.equal(pickedDateText(at(false, "then"), settings, choice("YYYY-MM-DD"), true), "[[2026-12-30\\|then]]");
   assert.equal(pickedDateText(at(false), settings, choice("  "), false), "[[2026-12-30]]", "an empty format is the usual one");
 });

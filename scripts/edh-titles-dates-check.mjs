@@ -501,7 +501,7 @@ try {
     const text=element=>{if(!element)return null;const range=root.createRange();range.selectNodeContents(element);const box=element.getBoundingClientRect(),inner=range.getBoundingClientRect(),value=element.classList.contains('mlrt-suggest-value');
       return {left:inner.left,right:Math.min(inner.right,box.right),cut:element.scrollWidth>element.clientWidth+1,value,blue:win.getComputedStyle(element).color===blue};};
     return {ch,width:tip.getBoundingClientRect().width,scrolls:list.scrollHeight>list.clientHeight+1,sideways:list.scrollWidth>list.clientWidth,
-      rows:rows.map(row=>({right:row.getBoundingClientRect().right,chosen:row.hasAttribute('aria-selected'),label:text(row.querySelector('.cm-completionLabel')),detail:text(row.querySelector('.cm-completionDetail'))}))};`);
+      rows:rows.map(row=>({matched:Array.from(row.querySelectorAll('.cm-completionMatchedText')).every(each=>win.getComputedStyle(each).color===win.getComputedStyle(each.parentElement).color),right:row.getBoundingClientRect().right,chosen:row.hasAttribute('aria-selected'),label:text(row.querySelector('.cm-completionLabel')),detail:text(row.querySelector('.cm-completionDetail'))}))};`);
   /** The contrast of what is written with its row, on the chosen row and on the others: each color painted over the ones below it. */
   const contrasts = name => liveEval(`const list=root.querySelector('ul[aria-label="${name}"]'),canvas=root.createElement('canvas');canvas.width=canvas.height=1;
     const paint=canvas.getContext('2d',{willReadFrequently:true}),over=(...colors)=>{for(const color of colors){paint.fillStyle=color;paint.fillRect(0,0,1,1);}
@@ -511,13 +511,14 @@ try {
     const chosen=list.querySelector('li[aria-selected]');return {chosen:ratio(chosen),row:win.getComputedStyle(chosen).backgroundColor,text:win.getComputedStyle(chosen.querySelector('.mlrt-suggest-value')).color,other:ratio(list.querySelector('li:not([aria-selected])'))};`);
   /** Labels in one column, details in another, a gap between them, and only what is written in blue. */
   function inColumns({ ch, width, sideways, rows }, writes) {
+    assert.ok(rows.every(row => row.matched), "matched letters have no color of their own");
     const details = rows.map(row => row.detail).filter(Boolean), round = value => Math.round(value * 10) / 10;
     assert.equal(new Set(rows.map(row => round(row.label.left))).size, 1, "the labels start in one column");
     assert.ok(new Set(details.map(each => round(each.left))).size <= 1, `the details start in one column: ${JSON.stringify(details)}`);
     const gap = details.length ? details[0].left - Math.max(...rows.map(row => row.label.right)) : null;
     assert.ok(gap === null || gap >= 3 * ch - 0.5, `the gap is three characters wide: ${gap} of ${ch}`);
     assert.equal(sideways, false, "nothing is wider than the list");
-    assert.ok(width <= 40 * ch + 5, `not too wide: ${width}`);
+    assert.ok(width <= (writes === "label" ? 40 : 46) * ch + 5, `not too wide: ${width}`);
     for (const { label, detail, chosen } of rows) {
       assert.equal(label.value, writes === "label", "the label is what is written");
       if (detail) assert.equal(detail.value, writes === "detail", "the detail is what is written");
@@ -532,8 +533,13 @@ try {
     assert.ok(dates.rows.every(row => !row.label.cut && !row.detail?.cut), "nothing is cut off");
     result.contrast = await contrasts("Dates");
     assert.ok(result.contrast.chosen >= 4.5 && result.contrast.other >= 4.5, JSON.stringify(result.contrast));
-    await press("Backspace");
-    await type("[[");
+    await type("next friday at 5pm");
+    await listsShowing(lists => lists.Dates?.labels[0] === "next friday at 5pm", "a long phrase");
+    const phrase = await columns("Dates");
+    result.phrase = inColumns(phrase, "detail");
+    assert.ok(!phrase.rows[0].label.cut && !phrase.rows[0].detail.cut, "neither the phrase nor its date is cut off");
+    await open(place);
+    await type(" [[");
     await listsShowing(lists => lists["Note titles"] && lists.Notes?.labels.length > 12, "both lists");
     const titles = await columns("Note titles"), notes = await columns("Notes");
     Object.assign(result, { titles: inColumns(titles, "detail"), notes: inColumns(notes, "label") });
@@ -756,14 +762,19 @@ try {
       await writeFile(path.join(vault, "Draft.md"), other);
       await palette("File: Revert File");
       await waitFor(async () => await document() === other, "the other text, with an Undo for the first one still known");
+      // Far from where was typed: the date belongs where the picker was opened.
+      await liveEval("view.dispatch({selection:{anchor:view.state.doc.toString().indexOf('## Part one')+11}});view.focus();return true;");
       await palette("Markdown Live Editor: Insert Date from Picker...");
       await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+      await linked(false);
+      await liveEval("root.querySelector('.mlrt-date-box').focus();return true;");
       await writeFile(path.join(vault, "Draft.md"), draft);
       await waitFor(async () => await document() === draft, "the first text again");
       await sleep(100);
       assert.equal((await picker()).focus, "mlrt-date-box");
-      await press("Escape");
+      await press("Enter");
       await waitFor(async () => await picker() === null, "the picker closed by its key");
+      assert.equal(await document(), draft.replace("## Part one", `## Part one${day()}`));
     } finally {
       await writeFile(path.join(vault, "Draft.md"), draft);
       if (await document() !== draft) await palette("File: Revert File");
@@ -818,6 +829,17 @@ try {
     assert.equal(await liveEval("return cellAt(0,2);"), null, "the table has no new column");
   });
 
+  await check("a long date format is shown in full", async () => {
+    await useSettings({ "markdownLiveRenderTables.dates.format": "MMMM D, YYYY" });
+    const now = new Date(), name = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][now.getMonth()];
+    await datesAre(`${name} ${now.getDate()}, ${now.getFullYear()}`, PLACES.text);
+    await type(" @");
+    await listsShowing(lists => lists.Dates, "the dates");
+    const found = await columns("Dates");
+    assert.ok(found.rows.every(row => !row.label.cut && !row.detail?.cut), JSON.stringify(found));
+    await screenshot("long-format");
+    return inColumns(found, "detail");
+  });
   await both("a setting has a time link to the note of its day", async (place, where) => {
     await useSettings({ "markdownLiveRenderTables.dates.link": true, "markdownLiveRenderTables.dates.timeNote": "day", "markdownLiveRenderTables.dates.linkFolder": "journal" });
     await datesAre(`[[journal/${day()}]]`, place);

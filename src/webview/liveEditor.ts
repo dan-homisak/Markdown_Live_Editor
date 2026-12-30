@@ -839,7 +839,12 @@ function setEditorDocument(
   // - all other host changes leave focus and let CodeMirror map the
   //   selection through the change. Dispatching a cursor into hidden table
   //   source would make the selection guard bounce the active line.
-  const returnFocusToEditor = undoFocus?.restore.kind === "editor";
+  // - a change from outside can bring back a text that an Undo is known for,
+  //   while the date picker or the find box has the keyboard. It is no Undo
+  //   then: the keyboard, the caret and the view stay where they are.
+  const active = document.activeElement;
+  const keyboardElsewhere = document.hasFocus() && !!active && active !== document.body && !view.dom.contains(active);
+  const returnFocusToEditor = undoFocus?.restore.kind === "editor" && !keyboardElsewhere;
   if (returnFocusToEditor) {
     blurActiveTableCell();
   }
@@ -848,7 +853,7 @@ function setEditorDocument(
   view.dispatch({
     changes: hostChange,
     selection:
-      undoFocus?.restore.kind === "editor"
+      undoFocus?.restore.kind === "editor" && returnFocusToEditor
         ? EditorSelection.cursor(
             clampEditorPosition(undoFocus.restore.anchor, text.length),
             1,
@@ -871,10 +876,7 @@ function setEditorDocument(
   if (undoFocus?.restore.kind === "tableCell") {
     focusTableCellAfterRender(undoFocus.restore.detail);
   } else if (returnFocusToEditor) {
-    // A change from outside can bring back a text that an Undo is known for.
-    // The find box or the date picker then keeps the keyboard.
-    const active = document.activeElement;
-    if (!active || active === document.body || view.dom.contains(active)) view.focus();
+    view.focus();
   }
   return undoFocus;
 }

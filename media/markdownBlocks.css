@@ -302,7 +302,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
 }
 .cm-editor .cm-tooltip.mlrt-suggest-widget > ul {
   display: grid;
-  /* Icon, label, detail. A label that is too long gives way to the details. */
+  /* Icon, label, detail. */
   grid-template-columns: max-content minmax(0, max-content) minmax(auto, 1fr);
   align-content: start;
   box-sizing: border-box;
@@ -367,10 +367,15 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
 /* In the lists at the caret one color says one thing: this text is written. */
 .cm-editor .mlrt-suggest-list .mlrt-suggest-value { color: var(--mlrt-suggest-value); opacity: 1; }
 .cm-editor .mlrt-suggest-list li[aria-selected] .mlrt-suggest-value { color: var(--mlrt-suggest-focus-value); }
-.cm-editor .mlrt-suggest-list li .cm-completionLabel .cm-completionMatchedText { color: inherit; }
-/* A phrase or the name of a template leaves room for the text it stands for. One long
-   note name, often on a row further down, does not push all folders away. */
+.cm-editor .cm-tooltip.mlrt-suggest-list li .cm-completionLabel .cm-completionMatchedText { color: inherit; }
+/* The date or title that a phrase or a template writes is shown in full, before its label is. */
+.cm-editor .mlrt-suggest-list > ul:has(.cm-completionDetail.mlrt-suggest-value) {
+  grid-template-columns: max-content minmax(0, max-content) minmax(min-content, 1fr);
+  max-width: min(46ch, calc(100vw - 24px));
+}
+.cm-editor .mlrt-suggest-list .cm-completionDetail.mlrt-suggest-value { max-width: calc(var(--mlrt-suggest-gap) + 30ch); }
 .cm-editor .mlrt-suggest-list .cm-completionLabel:not(.mlrt-suggest-value) { max-width: 22ch; }
+/* One long note name, often on a row further down, does not push all folders away. */
 .cm-editor .mlrt-suggest-list > ul:has(.cm-completionDetail) .cm-completionLabel.mlrt-suggest-value { max-width: 24ch; }
 .cm-editor .mlrt-suggest-widget > ul > li.mlrt-suggest-option:not([aria-selected]):hover {
   background: var(--mlrt-suggest-hover);
