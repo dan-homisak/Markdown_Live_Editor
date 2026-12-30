@@ -6,12 +6,12 @@ Status: open · Updated: 2026-12-30
 
 - Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), its verification, on branch `dates-and-note-titles`.
   Everything the plan builds is there: steps 1 to 6 of its build steps are done and pushed.
-- Next step: host cases for the window's edges, the other themes, a table scrolled sideways, text composition and a
-  rendered comparison; then what the two reviews of the branch find.
+- Next step: fix what the two reviews found (checkpoint 5), each with a failing test first where the logic is pure; then
+  run the edge, sideways, composition and theme cases of `scripts/edh-titles-dates-check.mjs` and open their screenshots.
 - After that: `test:host:titles` in `package.json`, `test:all` and TESTING; the documents (README, spec, ARCHITECTURE, PROGRESS,
-  DECISIONS from A51 on, the license notice); the pull request, the merge and `./Build_and_Install`.
+  new entries in DECISIONS, the license notice); the pull request, the merge and `./Build_and_Install`.
 - Waiting on a decision: nothing
-- Uncommitted: clean at checkpoint 4
+- Uncommitted: clean at checkpoint 5
 - Installed: unchanged by this session
 
 ## Direction
@@ -91,3 +91,30 @@ Status: open · Updated: 2026-12-30
 - Checks: `npm run test:unit`, 285 pass; `scripts/edh-titles-dates-check.mjs`, 42 of 42 for lists, titles and dates and 8 of 8 for
   links and new notes; screenshots of the date list, the picker, a dimmed and a hovered link in a cell, the Explorer's
   menu, the name box and the daily note box opened.
+
+### 5. Two reviews of the branch, before their fixes
+
+- Checks: on a copy of the commit before these fixes, every older host suite passes except `scripts/edh-wikilink-check.mjs`,
+  16 of 18: its case for a missing note states the rule that was replaced, and has to be replaced with the new one. The
+  lifecycle check fails because its stand-in for a workspace folder has no `uri`.
+- Open, in the editor:
+  - The way back to a cell (`leave` in `src/editor/suggest/suggestPlace.ts`) goes by row number, so a row inserted from outside
+    while the date picker or the palette is open sends the date to another row. It must refuse when the table changed, and say so.
+  - More than 2,000 different wikilinks in one table make the page ask the host about them without end
+    (`src/editor/markdown/markdownWikiLinkStatus.ts`).
+  - The click after a followed cell link still focuses the cell (`src/editor/tableCellFocus.ts`).
+  - A drag that starts on a cell link and stays in the cell must select text, as before this branch.
+  - A command with the caret at the end of a file that ends in a table does nothing and says nothing.
+  - Composition in a cell is marked on the cell (`data-composing`), which the controller does not read.
+  - Lists hidden because their caret is out of sight still take keys; a cell drawn anew while a list is open gets no
+    attributes; a second date command while the picker is open writes at the text's caret.
+- Open, in the rules and the host:
+  - `src/shared/naturalDates.ts`: a bare weekday means today before noon and next week after it; "friday last week" and
+    "Friday, Dec 25" jump forward; "in 5 days" is off by an hour, or near midnight a day, across a clock change; "in 2 mos" and
+    "in a couple of months" overflow at the end of a month; "monday this week" ignores the week's first day.
+  - `{{number:00}}` gives a used number again once numbers outgrow the width, and counts from an incomplete listing.
+  - A note can be created although one with its name exists where the listing is out of date or leaves files out. Before
+    creating, the folder is to be searched for that one name with no excludes.
+  - `[[.]]` creates a note named after the folder. A backslash in `dates.linkFolder` writes a link that leads nowhere; a slash in
+    `dates.format` makes the Markdown link and the wikilink disagree; `DD.MMM` as a date format reads as a file type.
+  - With several templates that all come out empty, the Explorer command offers no way to type a name.

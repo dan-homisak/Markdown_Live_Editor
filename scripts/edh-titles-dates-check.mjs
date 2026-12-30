@@ -29,6 +29,11 @@ const files = {
   "Alpha.md": "# Alpha\n",
   "projects/Plan.md": "# Plan\n",
   "projects/Beta.md": "# Beta\n",
+  // The text and the table are far from both ends, so that each can be scrolled to either edge of the window.
+  "Edges.md": [...Array.from({ length: 70 }, (_, index) => `Line ${index + 1}`), "", "Middle text:", "",
+    `|${" A column |".repeat(14)} Last |`, `|${" --- |".repeat(15)}`, `|${" some value |".repeat(14)} Far: |`, "",
+    ...Array.from({ length: 70 }, (_, index) => `After ${index + 1}`), ""].join("\n"),
+  "stock.css": "a {\n  col\n}\n",
   "Tagged.md": "---\naliases: [Roadmap]\ntags: [project]\n---\n",
 };
 const settings = { ...edhSettings,
@@ -686,6 +691,170 @@ try {
     await liveShowing("kept", `${day(inDays(1))}.md`);
     assert.equal(await onDisk(`${day(inDays(1))}.md`), "kept\n");
     await back(day(inDays(1)));
+  });
+
+  // The edges of the window, a table scrolled sideways, and the other themes.
+  const openFile = async name => {
+    await key("p", "KeyP", 80, process.platform === "darwin" ? 4 : 2); await sleep(150);
+    await wb.send("Input.insertText", { text: name });
+    await inputShowing(now => now.rows[0]?.includes(name), `${name} in Quick Open`);
+    await enter();
+    await waitFor(async () => (await activeTab()).includes(name), `${name} is open`);
+  };
+  const edgeCases = ["edge", "sideways", "composed", "theme"];
+  if (!caseFilter || caseFilter.some(part => edgeCases.some(name => name.includes(part)))) {
+    await openFile("Edges.md");
+    await palette("Markdown Live Editor: Toggle Markdown Live Editor");
+    await liveShowing("Middle text:", "Edges.md");
+  }
+  const EDGES = {
+    text: { target: "Array.from(root.querySelectorAll('.cm-line')).find(line=>line.textContent.startsWith('Middle text:'))", line: 72, before: "Middle text:" },
+    cell: { target: "cellAt(0,14)", line: 76, before: "Far:" },
+  };
+  const edgesText = files["Edges.md"];
+  /** Puts the caret at the end of the place, with the place at the top or the bottom of the window. */
+  async function toEdge(where, edge) {
+    await press("Escape");
+    if (await document() !== edgesText) { await palette("File: Revert File"); await waitFor(async () => await document() === edgesText, "the file as it was"); }
+    const { target, line } = EDGES[where];
+    await liveEval(`view.scrollDOM.scrollTop=view.lineBlockAt(view.state.doc.line(${line}).from).top-300;return true;`);
+    await waitFor(() => liveEval(`return !!${target};`), "the place is drawn");
+    for (let round = 0; round < 3; round++) {
+      await liveEval(`const box=${target}.getBoundingClientRect(),shown=view.scrollDOM.getBoundingClientRect();
+        root.querySelector('.mlrt-table-scroll')?.scrollTo({left:1e6});
+        view.scrollDOM.scrollTop+=${edge === "top" ? "box.top-shown.top-2" : edge === "bottom" ? "box.bottom-shown.bottom+4" : "box.top-shown.top-shown.height/2"};return true;`);
+      await sleep(60);
+    }
+    if (where === "text") await liveEval(`view.dispatch({selection:{anchor:view.state.doc.line(72).to}});view.focus();return true;`);
+    else {
+      await clickAt(await liveEval(`const box=${target}.getBoundingClientRect();return {x:frame.left+box.left+box.width/2,y:frame.top+box.top+box.height/2};`));
+      await waitFor(() => liveEval(`return root.activeElement===${target};`), "the last cell has the focus");
+      await liveEval(`const range=root.createRange();range.selectNodeContents(${target});range.collapse(false);const selection=win.getSelection();selection.removeAllRanges();selection.addRange(range);return true;`);
+    }
+    await sleep(60);
+  }
+  const caretBox = () => liveEval("const selection=win.getSelection(),range=root.createRange();range.setStart(selection.focusNode,selection.focusOffset-1);range.setEnd(selection.focusNode,selection.focusOffset);const box=range.getBoundingClientRect();return {left:box.right,top:box.top,bottom:box.bottom};");
+  const windowSize = () => liveEval("return {width:win.innerWidth,height:win.innerHeight};");
+  /** The boxes are inside the window, apart from each other and from the line being typed on. */
+  async function standsFree(boxes) {
+    const caret = await caretBox(), { width, height } = await windowSize();
+    for (const [index, box] of boxes.entries()) {
+      assert.ok(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, `inside the window: ${JSON.stringify({ box, width, height })}`);
+      assert.ok(box.bottom <= caret.top + 1 || box.top >= caret.bottom - 1, `off the line: ${JSON.stringify({ box, caret })}`);
+      for (const other of boxes.slice(index + 1)) assert.ok(other.top >= box.bottom - 0.5, `apart: ${JSON.stringify({ box, other })}`);
+    }
+    return caret;
+  }
+  const bothLists = () => listsShowing(found => found["Note titles"] && found.Notes?.labels.length > 4, "both lists");
+  const bothPlaces = async (name, action) => { for (const where of ["text", "cell"]) await check(`${name} (${where})`, () => action(where)); };
+  await bothPlaces("at the window's top edge both lists stand below, titles first", async where => {
+    await toEdge(where, "top");
+    await type(" [[");
+    const found = await bothLists(), caret = await standsFree([found["Note titles"].box, found.Notes.box]);
+    await screenshot(`edge-top-${where}`);
+    assert.ok(found["Note titles"].box.top >= caret.bottom - 1, "titles are below the caret");
+    await press("ArrowUp");
+    assert.equal((await lists())[0].selected, 2, "Up still enters the titles");
+    await press("ArrowDown", "Escape");
+  });
+  await bothPlaces("at the window's bottom edge both lists stand above, titles first", async where => {
+    await toEdge(where, "bottom");
+    await type(" [[");
+    const found = await bothLists(), caret = await standsFree([found["Note titles"].box, found.Notes.box]);
+    await screenshot(`edge-bottom-${where}`);
+    assert.ok(found.Notes.box.bottom <= caret.top + 1, "notes are above the caret");
+    await press("Escape");
+  });
+  await bothPlaces("the date picker stays inside the window at its bottom edge", async where => {
+    await toEdge(where, "bottom");
+    await type(" @pick");
+    await listsShowing(found => found.Dates?.labels[0] === "Pick a date…", "the picker's row");
+    const caret = await caretBox();
+    await press("Enter");
+    await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+    const box = await liveEval("const box=root.querySelector('.mlrt-date-picker').getBoundingClientRect();return {left:box.left,right:box.right,top:box.top,bottom:box.bottom};"), { width, height } = await windowSize();
+    await screenshot(`edge-picker-${where}`);
+    assert.ok(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height && box.bottom <= caret.top + 1, JSON.stringify({ box, caret, width, height }));
+    await press("Escape");
+  });
+  await check("near the right edge the lists keep inside the window", async () => {
+    await toEdge("text", "middle");
+    const { left } = await caretBox(), { width } = await windowSize();
+    await type("x".repeat(8));
+    const step = ((await caretBox()).left - left) / 8;
+    await live.send("Input.insertText", { text: "x".repeat(Math.floor((width - left) / step) - 22) });
+    await type(" [[");
+    const found = await bothLists(), caret = await standsFree([found["Note titles"].box, found.Notes.box]);
+    await screenshot("edge-right");
+    assert.ok(caret.left > found.Notes.box.left + 20, "they moved to the left of the caret to fit");
+    await press("Escape");
+  });
+  await check("a table scrolled sideways takes the lists with its cell, and out of sight with it", async () => {
+    await toEdge("cell", "middle");
+    const scroll = left => liveEval(`const scroller=root.querySelector('.mlrt-table-scroll');scroller.scrollLeft=${left};return scroller.scrollLeft;`);
+    const most = await scroll(1e6);
+    assert.ok(most > 200, `the table is wider than the window: ${most}`);
+    await type(" [[");
+    const first = await bothLists();
+    await scroll(most - 40);
+    const moved = await waitFor(async () => { const now = await lists(); return now.length === 2 && now[1].box.left !== first.Notes.box.left ? now : null; }, "the lists moved with the cell").catch(() => lists());
+    await standsFree(moved.map(list => list.box));
+    await scroll(0);
+    await waitFor(async () => (await lists()).length === 0, "no list floats without its cell");
+    await scroll(1e6);
+    await type("pl");
+    await listsShowing(found => found.Notes?.labels[0] === "Plan", "typing goes on");
+    await press("Enter");
+    assert.match(await liveEval("return view.state.doc.line(76).text;"), /Far: \[\[Plan\]\] \|$/u);
+  });
+  await bothPlaces("text being composed is left alone, and counts once it is settled", async where => {
+    await toEdge(where, "middle");
+    await type(" [[");
+    await bothLists();
+    const typed = () => liveEval(where === "text" ? "return view.contentDOM.textContent.match(/Middle text:.*?(?=\\n|$)/u)[0].slice(0,24);" : "return cellAt(0,14).textContent;");
+    for (const text of ["に", "にほ", "にほん"]) { await live.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }); await sleep(60); }
+    await press("ArrowDown");
+    assert.ok((await typed()).includes("[[にほん]]"), `the composed text is as typed: ${await typed()}`);
+    await live.send("Input.insertText", { text: "日本" });
+    await listsShowing(found => Object.values(found).some(list => list.labels?.includes("日本")), "the row for a new note with that name");
+    await press("Enter");
+    await waitFor(async () => (await liveEval(`return view.state.doc.line(${EDGES[where].line}).text;`)).includes(`${EDGES[where].before} [[日本]]`), "the finished link");
+  });
+  await check("themes: the lists and the picker, beside the stock suggest widget", async () => {
+    const themes = [["Default Light Modern", "vscode-light"], ["Default High Contrast", "vscode-high-contrast"], ["Default High Contrast Light", "vscode-high-contrast-light"]];
+    const use = async theme => writeFile(path.join(user, "settings.json"), JSON.stringify({ ...settings, "workbench.colorTheme": theme }, null, 2));
+    const kinds = [];
+    for (const [theme, kind] of themes) {
+      await use(theme);
+      await waitFor(() => liveEval(`return root.body.dataset.vscodeThemeKind==='${kind}';`), `the theme ${theme}`);
+      await toEdge("text", "middle");
+      await type(" [[");
+      await bothLists();
+      await screenshot(`theme-lists-${kind}`);
+      await press("Escape");
+      await type("x]] @pick");
+      await listsShowing(found => found.Dates, "the dates");
+      await press("Enter");
+      await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+      await screenshot(`theme-picker-${kind}`);
+      await press("Escape");
+      kinds.push(kind);
+    }
+    await openFile("stock.css");
+    for (const [theme, kind] of [...themes, ["Default Dark Modern", "vscode-dark"]]) {
+      await use(theme);
+      await waitFor(() => workbench(`document.querySelector('.monaco-workbench').classList.contains('${kind === "vscode-light" ? "vs" : kind === "vscode-dark" ? "vs-dark" : kind === "vscode-high-contrast" ? "hc-black" : "hc-light"}')`), `the workbench in ${theme}`);
+      await sleep(200);
+      await key("End", "End", 35, CONTROL); await key("Home", "Home", 36, CONTROL);
+      if (process.platform === "darwin") await key("ArrowUp", "ArrowUp", 38, 4);
+      await key("ArrowDown", "ArrowDown", 40); await key("End", "End", 35);
+      if (process.platform === "darwin") await key("ArrowRight", "ArrowRight", 39, 4);
+      await palette("Trigger Suggest");
+      await waitFor(() => workbench("!!document.querySelector('.suggest-widget.visible .monaco-list-row')"), "the stock suggest widget");
+      await screenshot(`theme-stock-${kind}`);
+      await key("Escape", "Escape", 27);
+    }
+    return kinds;
   });
 
   await writeFile(path.join(qa, "titles-results.json"), JSON.stringify(checks, null, 2));
