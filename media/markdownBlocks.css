@@ -287,6 +287,11 @@
   overflow: hidden;
   user-select: none;
 }
+/* The stock widget has a thicker border in high contrast, and no shadow. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-tooltip.cm-tooltip-autocomplete.mlrt-suggest-widget, .mlrt-date-picker) {
+  border-width: 2px;
+  box-shadow: none;
+}
 .cm-editor .cm-tooltip.mlrt-suggest-widget > ul {
   box-sizing: border-box;
   width: min(430px, calc(100vw - 24px));
