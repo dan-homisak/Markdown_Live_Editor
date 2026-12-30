@@ -76,4 +76,12 @@ let referenceState = EditorState.create({ doc: "[label][ref]\n\nOther text.", ex
 assert.equal(referenceState.field(markdownPreviewField).parts.length, 0);
 referenceState = referenceState.update({ changes: { from: referenceState.doc.length, insert: "\n\n[ref]: https://example.com" } }).state;
 assert(referenceState.field(markdownPreviewField).parts.some(part => part.kind === "hide" && part.from === 0), "adding a distant reference definition updates its resting label");
+// A fence that opens on the last line has no line of code yet. Every later edit must still work.
+for (const fence of ["```", "~~~js", "Text\n\n```", "> ```"]) for (const insert of ["j", "\ncode"]) for (const at of [0, fence.length]) {
+  const fenced = EditorState.create({ doc: fence, extensions: [
+    markdown({ extensions: markdownParserExtensions }), markdownRenderTreeField, createMarkdownLivePreviewExtensions(false),
+  ] }).update({ changes: { from: at, insert } }).state;
+  assert.equal(fenced.doc.toString(), fence.slice(0, at) + insert + fence.slice(at));
+  assert(fenced.field(markdownPreviewField).parts.every(part => !part.copy || part.copy.to <= fenced.doc.length), `${JSON.stringify(fence)} then ${JSON.stringify(insert)} at ${at}`);
+}
 console.log("Markdown construct checks passed: fixture source preserved, nested quotes, TOC, footnotes, numbering, entities and cell presentation.");

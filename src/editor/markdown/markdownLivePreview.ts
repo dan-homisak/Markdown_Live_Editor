@@ -106,7 +106,8 @@ export function classifyMarkdownPreview(doc: Text, tree: Tree, tables: readonly 
       // body rows. The prefix also includes quote marks and code indentation.
       const prefix = read(first.from, node.from).replace(/(?:[-+*]|\d+[.)])(?=[ \t])/gu, marker => " ".repeat(marker.length));
       const language = info ? read(info.from, info.to).trim().split(/\s/u)[0] : "text";
-      const start = node.name === "FencedCode" ? first.to + 1 : first.from;
+      // A fence that opens on the last line has no row after it to point at.
+      const start = node.name === "FencedCode" ? Math.min(doc.length, first.to + 1) : first.from;
       const end = marks.length > 1 ? doc.lineAt(marks[marks.length - 1].from).from : node.to;
       const copy = { from: start, to: Math.max(start, end), prefix, indented: node.name === "CodeBlock" };
       if (node.name === "FencedCode") {
