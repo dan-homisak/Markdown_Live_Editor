@@ -4,9 +4,9 @@ Status: open · Updated: 2026-12-30
 
 ## State now
 
-- Working on: Home and End in table cells, branch `home-end-in-cells`; then the choice of a comparison's original, in a
-  branch of its own
-- Next step: finish the checks of the keys, merge and install, then start the branch `compare-with`
+- Working on: the choice of a comparison's original, branch `compare-with`, which starts from `home-end-in-cells`
+- Next step: the host part (`src/host/savedVersions.ts`, `gitVersions.ts`, `compareWith.ts`), the command and its button, a
+  section in `scripts/edh-diff-check.mjs`. The keys are done on `home-end-in-cells`: when its host checks passed, merge it first
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the first commit of the branch
 - Installed: 0.1.266 or newer; the keys are not in it
@@ -47,3 +47,15 @@ Status: open · Updated: 2026-12-30
   file's own, with the scheme `vscode-local-history` and a JSON query of `location` and `associatedResource`. The folder is two
   levels above `globalStorageUri`. In a remote window it is on the other computer, so the list goes without saves there.
 - Learned, for the choice: the Git API also has `getBranchBase` and `getMergeBase`, enough to offer the place where a branch began.
+
+### 2. The rules of the list
+
+- `src/shared/comparisonChoices.ts` with its test: sections with five rows each and a row that opens the rest, typing searches all
+  rows, the last repeatable choice (branch, last commit, ...) stands first, a commit can be typed that is not in the list.
+- Learned: the hash of the folder matches real history on this version of VS Code. The `source` of an entry is absent for an
+  ordinary save, an identifier like `undoRedo.source`, or a text that can be long; an edit by an assistant has its description there.
+- Decided (agent): the button never replaces the tab of the file. From an open rendered comparison or the live editor it opens
+  rendered; from a stock diff it stays stock; from the stock text editor it follows `diff.openAutomatically`.
+- Decided (agent): `vscode-local-history` and the scheme of the last save join the documents whose stock comparison is replaced,
+  so that VS Code's Timeline opens rendered too and the eye button leads back from raw.
+- Decided (agent): a version in which the file does not exist opens nothing and is said in a message.
