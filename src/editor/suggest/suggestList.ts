@@ -9,8 +9,10 @@ export type SuggestNext = "close" | "more" | "pick";
 export interface SuggestRow {
   readonly type: SuggestRowType;
   readonly label: string;
-  /** Shown after the label, quieter. */
+  /** In a column of its own after the label. */
   readonly detail: string;
+  /** Which of the two is the text that choosing the row writes; it is colored. */
+  readonly writes?: "label" | "detail";
   /** Where the label matched what was typed, as pairs of offsets. */
   readonly matches: readonly number[];
   /** Writes the row where the caret is. `keepWords` is set for Shift+Enter and Shift+click. */
@@ -61,7 +63,7 @@ export class SuggestList {
     item.setAttribute("role", "option");
     item.className = "mlrt-suggest-option";
     const label = document.createElement("span");
-    label.className = "cm-completionLabel";
+    label.className = `cm-completionLabel${row.writes === "label" ? " mlrt-suggest-value" : ""}`;
     let at = 0;
     for (let index = 0; index < row.matches.length; index += 2) {
       const [from, to] = [row.matches[index], row.matches[index + 1]];
@@ -76,7 +78,7 @@ export class SuggestList {
     item.append(suggestIcon(document, row.type), label);
     if (row.detail) {
       const detail = document.createElement("span");
-      detail.className = "cm-completionDetail";
+      detail.className = `cm-completionDetail${row.writes === "detail" ? " mlrt-suggest-value" : ""}`;
       detail.textContent = row.detail;
       item.append(detail);
     }

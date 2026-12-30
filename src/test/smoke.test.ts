@@ -723,14 +723,16 @@ const packageJson = JSON.parse(
       displayName?: string;
       priority?: string;
     }>;
-    configuration?: {
-      properties?: Record<
+    configuration?: Array<{
+      properties: Record<
         string,
         { default?: unknown; enum?: unknown[]; type?: string }
       >;
-    };
+    }>;
   };
 };
+const manifestSettings = Object.assign({}, ...(packageJson.contributes?.configuration ?? []).map((section) => section.properties)) as
+  Record<string, { default?: unknown; enum?: unknown[]; type?: string } | undefined>;
 const extensionSource = fs.readFileSync(
   path.join(process.cwd(), "src", "extension.ts"),
   "utf8",
@@ -765,25 +767,25 @@ assert.equal(
   "markdownLiveRenderTables.liveEditor",
 );
 assert.deepEqual(
-  packageJson.contributes?.configuration?.properties?.[
+  manifestSettings[
     "markdownLiveRenderTables.clipboard.defaultCopyMode"
   ]?.enum,
   ["smart", "rich", "plain", "markdown"],
 );
 assert.equal(
-  packageJson.contributes?.configuration?.properties?.[
+  manifestSettings[
     "markdownLiveRenderTables.clipboard.defaultCopyMode"
   ]?.default,
   "smart",
 );
 assert.deepEqual(
-  packageJson.contributes?.configuration?.properties?.[
+  manifestSettings[
     "markdownLiveRenderTables.clipboard.defaultPasteMode"
   ]?.enum,
   ["auto", "rich", "plain", "markdown"],
 );
 assert.equal(
-  packageJson.contributes?.configuration?.properties?.[
+  manifestSettings[
     "markdownLiveRenderTables.clipboard.defaultPasteMode"
   ]?.default,
   "auto",

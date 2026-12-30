@@ -17,6 +17,10 @@ export interface DateSettings {
   readonly weekStart: number;
   /** Write dates as wikilinks. */
   readonly link: boolean;
+  /** What a date with a time links to: a note of its own, or the note of the day. */
+  readonly timeNote: "own" | "day";
+  /** The name of a time's own note. */
+  readonly timeNoteFormat: string;
   /** The folder a date's link names; empty names none. */
   readonly linkFolder: string;
   /** The format of a link's label; empty gives it none. */
@@ -27,7 +31,7 @@ export interface DateSettings {
 
 export const DEFAULT_DATE_SETTINGS: DateSettings = {
   enabled: true, trigger: "@", format: "YYYY-MM-DD", timeFormat: "HH:mm", separator: " ", appendTime: true, weekStart: 0,
-  link: true, linkFolder: "", linkAlias: "", suggestions: ["Now", "Today", "Yesterday", "Tomorrow", "In 1 hour", "1 hour ago"], showDatePicker: true,
+  link: false, timeNote: "own", timeNoteFormat: "YYYY-MM-DD HH-mm", linkFolder: "", linkAlias: "", suggestions: ["Now", "Today", "Yesterday", "Tomorrow", "In 1 hour", "1 hour ago"], showDatePicker: true,
 };
 const MAX_CUSTOM_SUGGESTIONS = 50;
 
@@ -42,7 +46,7 @@ export function normalizeDateSettings(value: unknown): DateSettings {
     enabled: flag("enabled"), trigger: text("trigger").trim(), format: filled("format"), timeFormat: filled("timeFormat"),
     separator: text("separator") || base.separator, appendTime: flag("appendTime"),
     weekStart: Number.isInteger(weekday) && (weekday as number) >= 0 && (weekday as number) < 7 ? weekday as number : base.weekStart,
-    link: flag("link"), linkFolder: text("linkFolder").trim(), linkAlias: text("linkAlias").trim(),
+    link: flag("link"), timeNote: record.timeNote === "day" ? "day" : base.timeNote, timeNoteFormat: filled("timeNoteFormat"), linkFolder: text("linkFolder").trim(), linkAlias: text("linkAlias").trim(),
     suggestions: Array.isArray(record.suggestions)
       ? record.suggestions.filter((item): item is string => typeof item === "string" && !!item.trim()).map(item => item.trim()).slice(0, MAX_CUSTOM_SUGGESTIONS)
       : base.suggestions,
@@ -136,9 +140,13 @@ export function suggestDates(typed: string, settings: DateSettings, now: Date): 
   return items;
 }
 
-/** A path a link can name: no character that ends the link or that a file name cannot hold. */
+/**
+ * The note a date's link names: the day's, or for a date with a time one of its
+ * own. No character that ends the link or that a file name cannot hold.
+ */
 function linkTarget(value: NaturalDate, settings: DateSettings): string {
-  const name = formatDate(value.date, settings.format, settings.weekStart).replace(/[:\\|]/gu, "-").replace(/[[\]#^*?"<>\r\n]/gu, "").trim();
+  const ownNote = value.hasTime && settings.appendTime && settings.timeNote === "own";
+  const name = formatDate(value.date, ownNote ? settings.timeNoteFormat : settings.format, settings.weekStart).replace(/[:\\|]/gu, "-").replace(/[[\]#^*?"<>\r\n]/gu, "").trim();
   const folder = settings.linkFolder.replace(/\\/gu, "/").replace(/^\/+|\/+$/gu, "").replace(/[[\]|#^\r\n]/gu, "");
   return folder ? `${folder}/${name}` : name;
 }
@@ -147,8 +155,8 @@ const linkLabel = (text: string, cell: boolean): string =>
   text.replace(/[[\]\r\n]/gu, "").replace(/\\?\|/gu, cell ? "\\|" : "|").trim();
 
 /**
- * A date as it is written into the text: a wikilink named by the day, or the
- * date alone. `alias` keeps the words that were typed as the link's label.
+ * A date as it is written into the text: the date alone, or a wikilink to its
+ * note. `alias` keeps the words that were typed as the link's label.
  */
 export function dateText(value: NaturalDate, settings: DateSettings, options: { alias?: string; cell?: boolean; plain?: boolean } = {}): string {
   const shown = plainDate(value, settings);
@@ -159,7 +167,7 @@ export function dateText(value: NaturalDate, settings: DateSettings, options: { 
   return label && label !== target ? `[[${target}${cell ? "\\|" : "|"}${label}]]` : `[[${target}]]`;
 }
 
-/** The words as a Markdown link to the day's file, from the note at `notePath` in the workspace folder. */
+/** The words as a Markdown link to the file of the date's note, from the note at `notePath` in the workspace folder. */
 export function markdownDateLink(value: NaturalDate, words: string, settings: DateSettings, notePath: string): string {
   const target = linkTarget(value, settings);
   // A wikilink with a folder in it is read from the root of the workspace folder.

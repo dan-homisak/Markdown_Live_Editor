@@ -6,7 +6,7 @@ import {
 } from "../shared/dateSuggestions";
 
 const now = new Date(2026, 11, 30, 14, 5);
-const settings: DateSettings = DEFAULT_DATE_SETTINGS;
+const settings: DateSettings = { ...DEFAULT_DATE_SETTINGS, link: true };
 const list = (query: string, options = settings): string[] => suggestDates(query, options, now).map(item => `${item.label}=${item.detail}`);
 const labels = (query: string, options = settings): string[] => suggestDates(query, options, now).map(item => item.label);
 
@@ -57,7 +57,11 @@ test("a date is written as the settings say", () => {
   assert.equal(text(day), "[[2026-12-31]]");
   assert.equal(text(day, {}, { alias: "tomorrow" }), "[[2026-12-31|tomorrow]]");
   assert.equal(text(day, {}, { alias: "tomorrow", cell: true }), "[[2026-12-31\\|tomorrow]]");
-  assert.equal(text(time), "[[2026-12-31|2026-12-31 09:00]]", "a note is named by the day, the time shows");
+  assert.equal(text(time), "[[2026-12-31 09-00|2026-12-31 09:00]]", "a time has a note of its own, whose name cannot hold a colon");
+  assert.equal(text(time, {}, { alias: "at nine", cell: true }), "[[2026-12-31 09-00\\|at nine]]");
+  assert.equal(text(time, { timeNoteFormat: "YYYYMMDDHHmm", linkFolder: "log" }), "[[log/202612310900|2026-12-31 09:00]]");
+  assert.equal(text(time, { timeFormat: "HHmm", timeNoteFormat: "YYYY-MM-DD HHmm" }), "[[2026-12-31 0900]]", "no label that says the same");
+  assert.equal(text(time, { timeNote: "day" }), "[[2026-12-31|2026-12-31 09:00]]", "or it links to the day's note");
   assert.equal(text(time, { appendTime: false }), "[[2026-12-31]]");
   assert.equal(text(day, { linkFolder: "/Daily/" }), "[[Daily/2026-12-31]]");
   assert.equal(text(day, { linkFolder: "journal\\days\\" }), "[[journal/days/2026-12-31]]");
@@ -69,11 +73,26 @@ test("a date is written as the settings say", () => {
   assert.equal(text(day, {}, { alias: "a]]b[c" }), "[[2026-12-31|ab c]]".replace("ab c", "abc"), "an alias cannot end its link");
 });
 
+test("a date is plain text unless the settings ask for links", () => {
+  const plain = DEFAULT_DATE_SETTINGS, value = suggestDates("now", plain, now)[0].value!;
+  assert.equal(dateText(value, plain), "2026-12-30 14:05");
+  assert.equal(dateText(value, plain, { alias: "now" }), "2026-12-30 14:05");
+  assert.equal(dateText({ date: now, hasTime: false }, plain), "2026-12-30");
+  assert.equal(dateCommandText("wikilink", "today", plain, now, { cell: false, notePath: "" }), "[[2026-12-30]]", "a command that says link writes one");
+});
+
+test("now and today are two notes, and as many as there are times", () => {
+  const target = (words: string, at: Date): string => /^\[\[([^|\]]+)/u.exec(dateText(suggestDates(words, settings, at)[0].value!, settings))![1];
+  const later = new Date(2026, 11, 30, 15, 49);
+  assert.deepEqual([target("today", now), target("now", now), target("now", later)], ["2026-12-30", "2026-12-30 14-05", "2026-12-30 15-49"]);
+});
+
 test("a Markdown link keeps the words and points at the day's file", () => {
   const day = { date: new Date(2026, 11, 31, 12), hasTime: false };
   assert.equal(markdownDateLink(day, "tomorrow", settings, "Home.md"), "[tomorrow](2026-12-31.md)");
   assert.equal(markdownDateLink(day, "to[m]", { ...settings, linkFolder: "My days" }, "a/b/Home.md"), "[to\\[m\\]](../../My%20days/2026-12-31.md)");
   assert.equal(markdownDateLink(day, "tomorrow", { ...settings, format: "YYYY/MM-DD" }, "a/Home.md"), "[tomorrow](../2026/12-31.md)", "the same file as the wikilink's");
+  assert.equal(markdownDateLink({ ...day, hasTime: true }, "at noon", settings, "Home.md"), "[at noon](2026-12-31%2012-00.md)", "for a time as well");
 });
 
 test("the picker's box reads a date, with | for an alias", () => {
@@ -83,7 +102,7 @@ test("the picker's box reads a date, with | for an alias", () => {
 });
 
 test("settings that make no sense fall back", () => {
-  const read = normalizeDateSettings({ enabled: "yes", trigger: "", format: "  ", weekStart: "monday", suggestions: ["Today", 5, " "], separator: "", timeFormat: 5 });
+  const read = normalizeDateSettings({ enabled: "yes", trigger: "", format: "  ", weekStart: "monday", suggestions: ["Today", 5, " "], separator: "", timeFormat: 5, timeNote: "week", timeNoteFormat: " " });
   assert.equal(read.enabled, true);
   assert.equal(read.trigger, "", "an empty trigger turns the list off");
   assert.equal(read.format, "YYYY-MM-DD");
@@ -91,6 +110,8 @@ test("settings that make no sense fall back", () => {
   assert.deepEqual(read.suggestions, ["Today"]);
   assert.equal(read.separator, " ");
   assert.equal(read.timeFormat, "HH:mm");
+  assert.deepEqual([read.timeNote, read.timeNoteFormat], ["own", "YYYY-MM-DD HH-mm"]);
+  assert.equal(normalizeDateSettings({ timeNote: "day" }).timeNote, "day");
   assert.equal(normalizeDateSettings(null).weekStart, 0);
 });
 
@@ -119,7 +140,7 @@ test("a month is shown in whole weeks", () => {
 test("commands write the selected words as a date", () => {
   const run = (command: Exclude<DateCommand, "pick">, words = "", cell = false) => dateCommandText(command, words, settings, now, { cell, notePath: "projects/Plan.md" });
   assert.equal(run("wikilink", "tomorrow"), "[[2026-12-31]]");
-  assert.equal(run("wikilink", "today at 5pm", true), "[[2026-12-30\\|2026-12-30 17:00]]");
+  assert.equal(run("wikilink", "today at 5pm", true), "[[2026-12-30 17-00\\|2026-12-30 17:00]]");
   assert.equal(run("markdownLink", "Tomorrow"), "[Tomorrow](2026-12-31.md)");
   assert.equal(run("plain", "today at 5pm"), "2026-12-30 17:00");
   assert.equal(run("parsedTime", "in 15 minutes"), "14:20");
