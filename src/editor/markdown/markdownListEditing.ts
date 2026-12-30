@@ -202,12 +202,13 @@ function deleteListBoundary(view: EditorView): boolean {
   // merge two hanging-indent DOM blocks and temporarily import their styling.
   return deleteCharForward(view);
 }
-function home(view: EditorView): boolean {
-  if (!ownsSource(view) || !view.state.selection.main.empty) return false;
-  const head = view.state.selection.main.head;
+function home(view: EditorView, extend = false): boolean {
+  if (!ownsSource(view) || view.state.selection.ranges.length !== 1) return false;
+  const { anchor, head } = view.state.selection.main;
   const list = markdownListLine(view.state.doc, syntaxTree(view.state), head, getParsedTables(view.state.doc));
   if (!list) return false;
-  view.dispatch({ selection: { anchor: head === list.contentFrom ? list.from : list.contentFrom }, scrollIntoView: true }); return true;
+  const target = head === list.contentFrom ? list.from : list.contentFrom;
+  view.dispatch({ selection: { anchor: extend ? anchor : target, head: target }, scrollIntoView: true, userEvent: "select" }); return true;
 }
 type KeyDistance = "character" | "word" | "line";
 /**
@@ -262,7 +263,7 @@ export function createMarkdownListEditing(readOnly = false): Extension {
   return [keymap.of([
     { key: "ArrowUp", run: view => vertical(view, false) },
     { key: "ArrowDown", run: view => vertical(view, true) },
-    { key: "Home", run: home },
+    { key: "Home", run: view => home(view), shift: view => home(view, true) },
     { key: "End", run: view => end(view), shift: view => end(view, true) },
     { key: "ArrowLeft", ...moves("character", false) },
     { key: "ArrowRight", ...moves("character", true) },

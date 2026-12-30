@@ -289,6 +289,7 @@ text wraps inside its cell, and the table resizes once you pause or move to anot
 | `Enter` | Down one row; leaves the table after the last row |
 | `Shift+Enter` | Line break inside the cell |
 | Arrow keys | Move through text; cross into the next cell at a cell's edge |
+| `Home` / `End` | Start or end of the visible row of text; with cells selected, the first or last cell of the row |
 | `F2` + arrow key | Jump straight to the neighboring cell (the key is [configurable](#settings)) |
 | `Escape` | Select the current cell |
 
@@ -296,7 +297,7 @@ Wide tables scroll sideways on their own, with a trackpad, `Shift`+wheel or the 
 
 ### Selecting
 
-- With a cell selected, arrow keys move the selection and `Shift`+arrow extends it.
+- With a cell selected, arrow keys, `Home` and `End` move the selection, and with `Shift` they extend it.
 - Drag across cells, or `Shift`+click, to select a range.
 - Click a row or column handle and choose **Select row** or **Select column**, or click a row's line
   number.
