@@ -7,7 +7,7 @@ Status: closed · Updated: 2026-12-30
 - Working on: nothing; the synchronization with the remote is built and documented.
 - Next step: see the SessionStart report and the Stop check once in a live session, then correct the
   status line in `.claude/README.md`.
-- Waiting on a decision: P15, two settings on GitHub.
+- Waiting on a decision: nothing.
 - Uncommitted: clean.
 - Installed: not part of this session's change; nothing that ships was touched.
 
@@ -15,6 +15,7 @@ Status: closed · Updated: 2026-12-30
 
 - 2026-12-30 → A49: a session starts from the newest code on the remote and ends with all of its work
   there, on every computer and for every agent.
+- 2026-12-30 → A50: GitHub deletes merged branches and refuses force pushes on every branch.
 
 ## Checkpoints
 
@@ -30,4 +31,4 @@ Status: closed · Updated: 2026-12-30
 - Rejected: joining lines of DECISIONS and PROGRESS automatically with git's union merge, because two
   edits of one line would both stay without a conflict to show it.
 - Checks: in PROGRESS, milestone 23.
-- Open: P15.
+- Open: nothing; P15 was carried out under A50.
