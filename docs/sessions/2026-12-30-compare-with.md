@@ -5,8 +5,8 @@ Status: open · Updated: 2026-12-30
 ## State now
 
 - Working on: the choice of a comparison's original, branch `compare-with`, which starts from `home-end-in-cells`
-- Next step: the host part (`src/host/savedVersions.ts`, `gitVersions.ts`, `compareWith.ts`), the command and its button, a
-  section in `scripts/edh-diff-check.mjs`. The keys are done on `home-end-in-cells`: when its host checks passed, merge it first
+- Next step: make the section "choose" of `scripts/edh-diff-check.mjs` pass (`--only=choose`), open its pictures, then README,
+  spec, ARCHITECTURE, TESTING, DECISIONS and a milestone in PROGRESS, all checks, pull request, merge, install. The keys are done on `home-end-in-cells`: when its host checks passed, merge it first
 - Waiting on a decision: nothing
 - Uncommitted: nothing after the first commit of the branch
 - Installed: 0.1.266 or newer; the keys are not in it
@@ -59,3 +59,12 @@ Status: open · Updated: 2026-12-30
 - Decided (agent): `vscode-local-history` and the scheme of the last save join the documents whose stock comparison is replaced,
   so that VS Code's Timeline opens rendered too and the eye button leads back from raw.
 - Decided (agent): a version in which the file does not exist opens nothing and is said in a message.
+
+### 3. The host part and the command
+
+- Written, not yet run in a window: the command `compareWith` ("Compare with...", icon `git-compare`, `navigation@4`, shown on every
+  Markdown file), the list in `src/host/compareWith.ts`, saves in `savedVersions.ts`, Git in `gitVersions.ts`, and a section
+  "choose" in the comparison check.
+- Checks of `home-end-in-cells` so far: unit 299 pass; keys, visual, find and rendering checks exit 0; `--arrow-navigation-only`
+  fails to set up a cell with four rows. Whether `main` fails the same way is being checked in the worktree `base-check`, which is
+  removed afterwards.

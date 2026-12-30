@@ -71,7 +71,7 @@ export function comparisonFingerprint(text: string): string {
 export interface ComparisonSide { scheme: string; path: string }
 
 /** Documents whose comparisons no other extension is waiting on. */
-const REPLACEABLE_SCHEMES = new Set(["file", "vscode-remote", "untitled", "git", "gitlens"]);
+const REPLACEABLE_SCHEMES = new Set(["file", "vscode-remote", "untitled", "git", "gitlens", "vscode-local-history", "markdown-live-saved"]);
 
 export function isMarkdownSide(side: ComparisonSide): boolean {
   return /\.(?:md|markdown)$/iu.test(side.path);

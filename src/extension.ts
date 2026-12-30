@@ -1,8 +1,10 @@
+import { chooseComparison, comparedFile } from "./host/compareWith";
 import { ComparisonSession, ComparisonStore } from "./host/comparisonSession";
 import { diffSettingCommands } from "./host/diffSettings";
+import { SavedTextProvider } from "./host/savedVersions";
 import { DiffService } from "./host/diffService";
 import { AutomaticComparisons, DiffTab } from "./host/automaticComparisons";
-import { ComparisonCommandMessage, comparisonPlacement, ComparisonState, StoredComparison } from "./shared/comparison";
+import { ComparisonCommandMessage, comparisonPlacement, ComparisonState, isMarkdownSide, StoredComparison } from "./shared/comparison";
 import { DOCUMENT_ACCESS_SETTINGS, DocumentAccess, readDocumentAccess } from "./host/documentAccess";
 import { HistoryAvailability } from "./shared/historyAvailability";
 import { editorFontFeatureSettings, editorFontVariationSettings, editorLineHeight, inlineScriptJson, sanitizeCssValue } from "./shared/editorHtml";
@@ -137,6 +139,9 @@ export function activate(context: vscode.ExtensionContext): void {
         await toggleQueue;
       },
     ),
+    new SavedTextProvider(),
+    vscode.commands.registerCommand("markdownLiveRenderTables.compareWith", (uri?: unknown) =>
+      compareWith(uri instanceof vscode.Uri ? uri : undefined, context, provider, automatic)),
     vscode.window.tabGroups.onDidChangeTabs(({ opened, changed, closed }) => {
       automatic.closed(stockComparisons(closed), stockComparisons(allTabs()));
       const on = vscode.workspace.getConfiguration("markdownLiveRenderTables").get<boolean>("diff.openAutomatically", true);
@@ -255,6 +260,18 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       panel.title = comparison.title;
       if (!await open.compareWith(comparison)) void vscode.window.showWarningMessage(ORIGINAL_UNAVAILABLE);
     }
+  }
+
+  /** Opens a comparison where the file is on show now, at the place that is in view there. */
+  public async openComparison(comparison: StoredComparison, options: vscode.TextDocumentShowOptions): Promise<void> {
+    const modified = vscode.Uri.parse(comparison.modified, true), key = editorKey(LIVE_DIFF_VIEW_TYPE, modified);
+    if (!this.comparisonSessions.has(key)) {
+      const view = await this.captureLiveView(modified);
+      if (view && this.getActiveDocumentUri()?.toString() === modified.toString()) this.initialViewStates.set(key, view);
+      else this.rememberSourceView(modified, LIVE_DIFF_VIEW_TYPE);
+    }
+    await this.rememberComparison(comparison);
+    await this.showComparison(modified, options);
   }
 
   /** Opens the rendered diff of a remembered comparison, or shows the open one of the same file. */
@@ -1215,6 +1232,49 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     const text = fs.readFileSync(fileUri.fsPath, "utf8");
     this.mediaTextByFileName.set(fileName, text);
     return text;
+  }
+}
+
+/**
+ * Asks what to compare the file in front with, and shows it. The comparison opens in a tab of its own; one that is
+ * open changes in place. It is rendered, except from a stock diff, which was chosen, and where the setting is off.
+ */
+async function compareWith(
+  uri: vscode.Uri | undefined,
+  context: vscode.ExtensionContext,
+  provider: MarkdownLiveEditorProvider,
+  automatic: AutomaticComparisons,
+): Promise<void> {
+  const tab = vscode.window.tabGroups.activeTabGroup.activeTab, input = tab?.input;
+  const shown = uri ?? (input instanceof vscode.TabInputTextDiff ? input.modified
+    : input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri : undefined);
+  if (!shown || !isMarkdownSide(shown)) {
+    void vscode.window.showWarningMessage("Open a Markdown file before choosing what to compare it with.");
+    return;
+  }
+  const file = comparedFile(shown), rendered = input instanceof vscode.TabInputCustom && isLiveEditorViewType(input.viewType);
+  let comparison: StoredComparison | undefined;
+  try {
+    comparison = await chooseComparison(context, file, rendered && input.viewType === LIVE_DIFF_VIEW_TYPE ? provider.comparisonFor(shown) : undefined);
+  } catch (error) {
+    logDebug(`Choosing what to compare with failed: ${error}`);
+    void vscode.window.showErrorMessage(`"${file.path.split("/").pop()}" could not be compared.`);
+  }
+  if (!comparison) return;
+  const viewColumn = tab?.group.viewColumn ?? vscode.ViewColumn.Active;
+  const on = vscode.workspace.getConfiguration("markdownLiveRenderTables").get<boolean>("diff.openAutomatically", true);
+  if (rendered || (on && !(input instanceof vscode.TabInputTextDiff))) {
+    await provider.openComparison(comparison, { viewColumn, preview: false });
+    return;
+  }
+  const original = vscode.Uri.parse(comparison.original, true), modified = vscode.Uri.parse(comparison.modified, true);
+  automatic.keepRaw({ original, modified });
+  await vscode.commands.executeCommand("vscode.diff", original, modified, comparison.title, { viewColumn, preview: false } satisfies vscode.TextDocumentShowOptions);
+  // The stock diff that was in front has given its place, unless another extension waits on it.
+  if (input instanceof vscode.TabInputTextDiff && comparisonPlacement(input.original, input.modified) === "replace" &&
+      (input.original.toString() !== comparison.original || input.modified.toString() !== comparison.modified)) {
+    await closeReplacedTab(viewColumn, other => other instanceof vscode.TabInputTextDiff &&
+      other.original.toString() === input.original.toString() && other.modified.toString() === input.modified.toString(), false);
   }
 }
 

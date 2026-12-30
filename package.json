@@ -40,6 +40,12 @@
         "icon": "$(eye)"
       },
       {
+        "command": "markdownLiveRenderTables.compareWith",
+        "title": "Compare with...",
+        "category": "Markdown Live Editor",
+        "icon": "$(git-compare)"
+      },
+      {
         "command": "markdownLiveRenderTables.showDebugLog",
         "title": "Show Debug Log",
         "category": "Markdown Live Editor"
@@ -495,6 +501,11 @@
           "command": "markdownLiveRenderTables.redo",
           "when": "activeCustomEditorId == markdownLiveRenderTables.liveEditor",
           "group": "navigation@3"
+        },
+        {
+          "command": "markdownLiveRenderTables.compareWith",
+          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "group": "navigation@4"
         },
         {
           "command": "markdownLiveRenderTables.previousChange",
