@@ -5,6 +5,7 @@ import type { ParsedTable } from "../../shared/tableModel";
 import { affectsCellHighlights, CellRing, cellRingsVisible, collectCellRings, rowAround, setCellHighlight, syncCellRings } from "../cellHighlight";
 import { cellRangeForOffsets } from "../table/cellSelection";
 import { cellHidesChange } from "../table/markdownCellPresentation";
+import { markCellLinks } from "../markdown/markdownWikiLinkStatus";
 import { presentTableCell, tableCellPreviewEnabled } from "../table/tableCellPresentation";
 import { setAdditionalSizingRows, synchronizeTableLayoutNow } from "../table/tableLayout";
 import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_HIDDEN_ROW_CLASS, TABLE_WIDGET_SELECTOR, tableBodyRows } from "../table/tableWidgetState";
@@ -165,7 +166,7 @@ export class ComparisonTables {
     if (known.hides) cell.dataset.showsSource = "true";
     else delete cell.dataset.showsSource;
     // The cell with the caret shows its source anyway.
-    if (cell.ownerDocument.activeElement !== cell) presentTableCell(cell, value, enabled);
+    if (cell.ownerDocument.activeElement !== cell) { presentTableCell(cell, value, enabled); markCellLinks(this.view, cell); }
     return true;
   }
 

@@ -69,6 +69,16 @@
         "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/ && config.markdownLiveRenderTables.markdownRendering.enabled"
       },
       {
+        "command": "markdownLiveRenderTables.newNoteFromTitle",
+        "title": "New Note from Title Template...",
+        "category": "Markdown Live Editor"
+      },
+      {
+        "command": "markdownLiveRenderTables.openDailyNote",
+        "title": "Open Daily Note...",
+        "category": "Markdown Live Editor"
+      },
+      {
         "command": "markdownLiveRenderTables.insertDateFromPicker",
         "title": "Insert Date from Picker...",
         "category": "Markdown Live Editor",
@@ -326,6 +336,12 @@
           "default": {},
           "markdownDescription": "Shortcuts for the title templates, by the template's name: modifiers and a key, for example `Ctrl+Alt+T`. The title is inserted at the caret, in the link being typed or in a new one. In a table cell a table shortcut with the same keys comes first."
         },
+        "markdownLiveRenderTables.newNotes.folder": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "markdownDescription": "The folder for a note that following a wikilink creates, when the link names none, and for **New Note from Title Template** outside the Explorer. Empty is beside the note you are in; `/` is the root of the workspace folder."
+        },
         "markdownLiveRenderTables.dates.enabled": {
           "type": "boolean",
           "scope": "resource",
@@ -417,6 +433,18 @@
           "scope": "resource",
           "default": true,
           "markdownDescription": "Offer **Pick a date…** at the end of the list."
+        },
+        "markdownLiveRenderTables.dailyNotes.folder": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "markdownDescription": "The folder of daily notes, for **Open Daily Note**. Empty is the root of the workspace folder."
+        },
+        "markdownLiveRenderTables.dailyNotes.format": {
+          "type": "string",
+          "scope": "resource",
+          "default": "YYYY-MM-DD",
+          "markdownDescription": "The name of a daily note, in the tokens of `#markdownLiveRenderTables.dates.format#`. A `/` names a folder: `YYYY/MM/YYYY-MM-DD`."
         }
       }
     },
@@ -515,6 +543,13 @@
         {
           "command": "markdownLiveRenderTables.diffViewAutomatic",
           "when": "false"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "markdownLiveRenderTables.newNoteFromTitle",
+          "when": "workspaceFolderCount != 0",
+          "group": "navigation@5"
         }
       ]
     }

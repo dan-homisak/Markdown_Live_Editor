@@ -1,5 +1,6 @@
 // Suggestions around the caret, in the text and in table cells: notes and note
-// titles after `[[`, and dates. In a real, isolated VS Code window.
+// titles after `[[`, and dates. Links in table cells, and the notes that links,
+// the Explorer and the daily note command create. In a real, isolated VS Code window.
 // Run `npm run compile` first. The folder is written into a temporary profile.
 //
 // A case given to `both` runs once in the text and once in a cell of a table,
@@ -8,22 +9,18 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhLaunchFlags, edhSettings, freePort, resolveEdhExecutable, stopWindow } from "./edh-isolation.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = path.join(repo, "qa");
 const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-titles-"));
 const vault = path.join(profile, "vault");
 const user = path.join(profile, "User"), extensions = path.join(profile, "extensions");
-const port = await new Promise((resolve, reject) => {
-  const server = createServer(); server.once("error", reject);
-  server.listen(0, "127.0.0.1", () => { const address = server.address(); server.close(() => resolve(address.port)); });
-});
+const port = await freePort();
 
 const draft = ["---", "title: Draft", "status: open", "---", "# Draft", "", "## Part one", "", "Write here:", "",
   "| Name | Note |", "| --- | --- |", "| one | Cell: |", "| two | plain |", "", "After the table.", ""].join("\n");
@@ -36,6 +33,8 @@ const files = {
 };
 const settings = { ...edhSettings,
   "workbench.startupEditor": "none", "window.restoreWindows": "none", "security.workspace.trust.enabled": false,
+  // The Explorer's menu as part of the page, where its rows can be clicked.
+  "window.menuStyle": "custom",
   "editor.wordWrap": "on", "editor.fontFamily": "Consolas, 'Courier New', monospace", "editor.fontSize": 14,
   "markdownLiveRenderTables.noteTitles.templates": { Timestamp: "{{date:YYYYMMDDHHmm}}", Date: "{{date:YYYY-MM-DD}}", Meeting: "{{date}} {{heading}} {{property:status}} " },
   // Ctrl+Enter inserts a row in a table, which comes first there.
@@ -48,6 +47,9 @@ for (const [name, text] of Object.entries(files)) {
   await writeFile(path.join(vault, name), text);
 }
 await writeFile(path.join(user, "settings.json"), JSON.stringify(settings, null, 2));
+await writeFile(path.join(user, "keybindings.json"), JSON.stringify([
+  { key: "ctrl+alt+shift+n", command: "markdownLiveRenderTables.newNoteFromTitle", args: "date" },
+  { key: "ctrl+alt+shift+j", command: "markdownLiveRenderTables.openDailyNote", args: "tomorrow" }]));
 
 /** Every file under the folder with its text, to show what was written. */
 async function snapshot(directory = vault, prefix = "") {
@@ -155,6 +157,16 @@ async function controlAlt(letter, typed) {
 }
 /** Text typed into the live editor, one character at a time. */
 async function type(text) { for (const each of text) { await live.send("Input.insertText", { text: each }); await sleep(25); } }
+/** A press at `from` that is let go at `to`, with the moves between them. */
+async function drag(from, to) {
+  await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", buttons: 0, ...from });
+  await live.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...from });
+  for (let step = 1; step <= 6; step++) {
+    await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "left", buttons: 1, x: from.x + (to.x - from.x) * step / 6, y: from.y + (to.y - from.y) * step / 6 });
+    await sleep(20);
+  }
+  await live.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...to });
+}
 async function clickAt(point, modifiers = 0) {
   await live.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, modifiers, ...point });
   await live.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, modifiers, ...point });
@@ -539,6 +551,143 @@ try {
   await palette("File: Revert File");
   await check("the folder holds the files it started with, unchanged", async () => { assert.deepEqual(await snapshot(), before); });
 
+  // Links at rest. These cases create notes and open them, and then come back to the draft.
+  const center = body => liveEval(`const element=${body};if(!element)return null;const box=element.getBoundingClientRect();return {x:frame.left+box.left+box.width/2,y:frame.top+box.top+box.height/2};`);
+  const LINKS = { text: "root.querySelectorAll('.cm-line')[8]?.querySelector('.mlrt-markdown-role-link')", cell: "cellAt(0,1).querySelector('.mlrt-table-link')" };
+  const isDim = where => liveEval(`const link=${LINKS[where]};return !!link&&!!(link.closest('.mlrt-markdown-link-unresolved')??link.querySelector('.mlrt-markdown-link-unresolved'));`);
+  const leave = async () => { await clickAt(await liveEval("const line=Array.from(root.querySelectorAll('.cm-line')).find(line=>line.textContent.startsWith('After')),box=line.getBoundingClientRect();return {x:frame.left+box.left+4,y:frame.top+box.top+box.height/2};")); await sleep(120); };
+  const noFocusedCell = () => liveEval("return !root.activeElement?.closest?.('.mlrt-table-cell');");
+  const onDisk = name => readFile(path.join(vault, name), "utf8").catch(() => null);
+  const back = async tab => {
+    await palette("View: Close Editor");
+    await waitFor(async () => !(await activeTab()).includes(tab), `${tab} closed`);
+    await liveShowing("Write here:", "Draft.md");
+  };
+  await both("a link to a missing note is dimmed, and a click creates and opens it", async (place, where) => {
+    const name = `Fresh ${where}`;
+    await type(` [[${name}`);
+    await listsShowing(lists => Object.values(lists).some(list => list.labels?.includes(name)), "the row for a new note");
+    await press("Enter");
+    await leave();
+    await waitFor(() => isDim(where), "the link is dimmed");
+    await screenshot(`missing-${where}`);
+    assert.equal(await onDisk(`${name}.md`), null, "typing a link creates nothing");
+    await clickAt(await center(LINKS[where]));
+    await waitFor(async () => (await activeTab()).includes(`${name}.md`), "the new note is open");
+    assert.equal(await onDisk(`${name}.md`), "");
+    await back(name);
+    await waitFor(async () => !await isDim(where), "the link is no longer dimmed");
+  });
+
+  await both("Open Markdown Link at Caret follows the link the caret is in", async (place, where) => {
+    await type(" [[Alpha");
+    await listsShowing(lists => lists.Notes ?? Object.values(lists).some(list => list.labels?.[0] === "Alpha"), "the note");
+    await press("Enter", "ArrowLeft", "ArrowLeft", "ArrowLeft");
+    assert.match(await place.read(), /\[\[Alph‸a\]\]$/u);
+    await palette("Markdown Live Editor: Open Markdown Link at Caret");
+    await waitFor(async () => (await activeTab()).includes("Alpha.md"), `Alpha is open (${where})`);
+    await back("Alpha.md");
+  });
+
+  await check("a link in a cell: hover, a click beside it, Cmd or Ctrl, a drag, and the click", async () => {
+    await open(PLACES.cell);
+    await type(" [[Alpha");
+    await listsShowing(lists => Object.values(lists).some(list => list.labels?.[0] === "Alpha"), "the note");
+    await press("Enter");
+    await leave();
+    const link = await waitFor(() => center(LINKS.cell), "the link at rest"), beside = await liveEval("const box=cellAt(0,1).getBoundingClientRect();return {x:frame.left+box.left+14,y:frame.top+box.top+box.height/2};");
+    const selected = () => liveEval("return root.querySelectorAll('.mlrt-table-cell-selected').length;");
+    const hovered = () => liveEval("const link=cellAt(0,1).querySelector('.mlrt-table-link'),style=link&&win.getComputedStyle(link);return !!link&&style.textDecorationLine.includes('underline')&&style.cursor==='pointer';");
+    await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", buttons: 0, ...link });
+    await waitFor(hovered, "the link is underlined under the pointer");
+    await screenshot("hover-cell");
+    await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", buttons: 0, ...beside });
+    await waitFor(async () => !await hovered(), "and not beside it");
+    await clickAt(beside);
+    await waitFor(() => liveEval("return root.activeElement===cellAt(0,1)&&cellAt(0,1).textContent==='Cell: [[Alpha]]';"), "a click beside the link edits the cell");
+    await leave();
+    await clickAt(link, process.platform === "darwin" ? 4 : CONTROL);
+    await waitFor(async () => await selected() === 1, "with Cmd or Ctrl the cell is selected");
+    await clickAt(link); // The first click takes the selection away, as in the text.
+    await waitFor(async () => await selected() === 0, "nothing is selected any more");
+    await leave();
+    await drag(link, await center("cellAt(1,0)"));
+    await waitFor(async () => await selected() === 4, "a drag from the link selects cells");
+    assert.ok((await activeTab()).includes("Draft.md"), "and none of this opened the note");
+    await leave();
+    await waitFor(async () => await selected() === 0, "the cells are let go");
+    await clickAt(link);
+    await waitFor(async () => (await activeTab()).includes("Alpha.md"), "the click opens the note");
+    await back("Alpha.md");
+    assert.equal(await noFocusedCell(), true, "the cell was not edited");
+  });
+
+  const input = () => workbench("(()=>{const widget=Array.from(document.querySelectorAll('.quick-input-widget')).find(each=>each.style.display!=='none');if(!widget)return null;const box=widget.querySelector('input.input');return {title:widget.querySelector('.quick-input-title')?.textContent,value:box?.value,caret:box?.selectionStart===box?.selectionEnd?box?.selectionEnd:null,message:widget.querySelector('.quick-input-message')?.textContent,rows:Array.from(widget.querySelectorAll('.monaco-list-row')).map(row=>row.textContent)};})()");
+  const inputShowing = (test, label) => waitFor(async () => { const now = await input(); return now && test(now) ? now : null; }, label);
+  const enter = () => key("Enter", "Enter", 13);
+  await check("New Note from Title Template on a folder in the Explorer", async () => {
+    const row = await workbench("(()=>{const row=Array.from(document.querySelectorAll('.explorer-folders-view .monaco-list-row')).find(row=>row.textContent.trim()==='projects');const box=row.getBoundingClientRect();return {x:box.left+60,y:box.top+box.height/2};})()");
+    await wb.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "right", buttons: 2, clickCount: 1, ...row });
+    await wb.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "right", buttons: 0, clickCount: 1, ...row });
+    const item = await waitFor(() => workbench("(()=>{const hosts=[document,...Array.from(document.querySelectorAll('.shadow-root-host')).map(host=>host.shadowRoot).filter(Boolean)];for(const host of hosts){const item=Array.from(host.querySelectorAll('.action-menu-item')).find(item=>item.textContent.includes('New Note from Title Template'));if(item){const box=item.getBoundingClientRect();return {x:box.left+20,y:box.top+box.height/2};}}return null;})()"), "the item in the Explorer's menu");
+    await screenshot("explorer-menu");
+    await sleep(300);
+    await wb.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", buttons: 0, ...item });
+    await wb.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...item });
+    await wb.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...item });
+    const offered = await inputShowing(now => now.rows.length === 3, "the templates");
+    assert.match(offered.rows[1], new RegExp(`Date.*${day()}`, "u"));
+    await wb.send("Input.insertText", { text: "Date" });
+    await inputShowing(now => now.rows.length === 1, "one template");
+    await enter();
+    const named = await inputShowing(now => now.value === day(), "the title in the name box");
+    assert.equal(named.caret, day().length, "with the caret after it");
+    assert.match(named.message, /vault\/projects/u);
+    await wb.send("Input.insertText", { text: " kickoff" });
+    await screenshot("explorer-name");
+    await enter();
+    await waitFor(async () => (await activeTab()).includes(`${day()} kickoff.md`), "the note is open");
+    assert.equal(await onDisk(`projects/${day()} kickoff.md`), "");
+    await liveShowing("", `${day()} kickoff.md`);
+    await back("kickoff");
+  });
+  await check("a shortcut names the template, and a name that is taken or not allowed is refused while typing", async () => {
+    await writeFile(path.join(vault, `${day()} taken.md`), "text\n");
+    await key("N", "KeyN", 78, CONTROL | ALT | SHIFT);
+    await inputShowing(now => now.value === day(), "the name box");
+    await wb.send("Input.insertText", { text: " taken" });
+    await inputShowing(now => /already there/u.test(now.message), "the warning");
+    await enter();
+    assert.ok(await input(), "Enter does not take it");
+    await wb.send("Input.insertText", { text: " #1" });
+    await inputShowing(now => /cannot contain/u.test(now.message), "the other warning");
+    await key("Escape", "Escape", 27);
+    assert.equal(await onDisk(`${day()} taken.md`), "text\n");
+  });
+  await check("Open Daily Note reads a day, creates its note once, and takes a day from a shortcut", async () => {
+    await palette("Markdown Live Editor: Open Daily Note...");
+    const usual = await inputShowing(now => now.rows.length === 3, "the usual days");
+    assert.deepEqual(usual.rows.map(row => row.includes(day()) || row.includes(day(inDays(-1))) || row.includes(day(inDays(1)))), [true, true, true]);
+    await wb.send("Input.insertText", { text: "blah" });
+    await inputShowing(now => /not a date/u.test(now.rows.join()), "it says what is no date");
+    await enter();
+    assert.ok(await input(), "and creates nothing for it");
+    await key("a", "KeyA", 65, process.platform === "darwin" ? 4 : 2);
+    await wb.send("Input.insertText", { text: "in 3 days" });
+    await inputShowing(now => now.rows.length === 1 && now.rows[0].includes(day(inDays(3))), "the day");
+    await screenshot("daily");
+    await enter();
+    await waitFor(async () => (await activeTab()).includes(`${day(inDays(3))}.md`), "its note is open");
+    assert.equal(await onDisk(`${day(inDays(3))}.md`), "");
+    await liveShowing("", `${day(inDays(3))}.md`);
+    await back(day(inDays(3)));
+    await writeFile(path.join(vault, `${day(inDays(1))}.md`), "kept\n");
+    await key("J", "KeyJ", 74, CONTROL | ALT | SHIFT);
+    await liveShowing("kept", `${day(inDays(1))}.md`);
+    assert.equal(await onDisk(`${day(inDays(1))}.md`), "kept\n");
+    await back(day(inDays(1)));
+  });
+
   await writeFile(path.join(qa, "titles-results.json"), JSON.stringify(checks, null, 2));
   const failed = checks.filter(each => !each.pass);
   console.log(`${checks.length - failed.length} of ${checks.length} title and date checks passed.`);
@@ -547,5 +696,5 @@ try {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   await sleep(300);
   for (const socket of sockets) socket.close();
-  child.kill();
+  await stopWindow(child);
 }

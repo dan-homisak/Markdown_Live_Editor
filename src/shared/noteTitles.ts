@@ -149,7 +149,7 @@ export function notePathProblem(path: string, windows: boolean): string | null {
   const parts = path.split("/");
   if (parts.some(part => !part.trim())) return "A folder or note name is missing around a /.";
   if (/[\p{Cc}\\:]/u.test(path)) return "A note's name cannot contain \\ or :.";
-  if (/[[\]|#^]/u.test(path)) return "A note's name cannot contain [ ] | # or ^, because a wikilink could not name it.";
+  if (/[[\]|#^]/u.test(path)) return "A note's name cannot contain square brackets, |, # or ^, because a wikilink could not name it.";
   if (parts.some(part => part.startsWith("."))) return "A name cannot start with a dot.";
   if (parts.some(part => new TextEncoder().encode(part).length > 250)) return "The name is too long.";
   if (windows && (/[*?"<>]/u.test(path) || parts.some(part => /[. ]$/u.test(part) || RESERVED.test(part)))) return "Windows does not allow this name.";

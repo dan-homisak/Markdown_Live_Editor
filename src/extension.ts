@@ -19,6 +19,9 @@ import {
 } from "./shared/documentChangeMapping";
 import { validateDocumentChangeClaim } from "./shared/documentChangeValidation";
 import { EditorSourcePosition, EditorViewState, isEditorViewState } from "./shared/editorViewState";
+import { createNote, dailyNote, newNoteFromTitle, newNotesFolder, WINDOWS } from "./host/noteCreation";
+import { newNotePath } from "./shared/newNotes";
+import { findTableCellLink } from "./shared/tableCellLinks";
 import { pathInFolder, WorkspaceNoteIndex } from "./host/workspaceNoteIndex";
 import { extractNoteMetadata } from "./shared/noteMetadata";
 import { isSuggestionRequest, replaceNoteTags, Suggestion, SuggestionResult, suggestNotes, suggestTags } from "./shared/noteSuggestions";
@@ -35,7 +38,7 @@ import {
 } from "./shared/wikiLinkStatus";
 import { parseMarkdownTables } from "./shared/tableModel";
 import {
-  findMarkdownLinkAt,
+  findMarkdownLinkAt, markdownLinkDefinitions,
   isMarkdownOpenLinkRequest,
   MarkdownLinkResult,
   MarkdownOpenLinkRequest,
@@ -165,6 +168,11 @@ export function activate(context: vscode.ExtensionContext): void {
       `markdownLiveRenderTables.${action}`, () => provider.runFindCommand(action))),
     vscode.commands.registerCommand("markdownLiveRenderTables.insertNoteTitle", (template?: unknown) =>
       provider.insertNoteTitle(typeof template === "string" ? template : undefined)),
+    // The Explorer gives what it was asked on; a keyboard shortcut can name a template or a day.
+    vscode.commands.registerCommand("markdownLiveRenderTables.newNoteFromTitle", (target?: unknown) => provider.openNote((index, active) =>
+      newNoteFromTitle(index, active, target instanceof vscode.Uri ? target : undefined, typeof target === "string" ? target : undefined))),
+    vscode.commands.registerCommand("markdownLiveRenderTables.openDailyNote", (day?: unknown) =>
+      provider.openNote((_index, active) => dailyNote(active, typeof day === "string" ? day : undefined))),
     ...Object.entries(dateCommands).map(([command, date]) => vscode.commands.registerCommand(`markdownLiveRenderTables.${command}`,
       () => provider.runSuggestionCommand({ type: "inlineSuggestionCommand", command: "insertDate", date }))),
   );
@@ -341,6 +349,19 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
 
   public async runSuggestionCommand(message: InlineSuggestionCommandMessage): Promise<void> {
     await this.activeEditor()?.panel.webview.postMessage(message);
+  }
+
+  /** Asks for a note's title in the Explorer or for a day, creates the note when it is missing, and opens it. */
+  public async openNote(find: (index: WorkspaceNoteIndex, active: vscode.Uri | undefined) => Promise<vscode.Uri | undefined>): Promise<void> {
+    const active = this.activeEditor(), near = active?.uri ?? vscode.window.activeTextEditor?.document.uri;
+    try {
+      const uri = await find(this.noteIndex, near), open = uri && this.panelsByDocument.get(uri.toString());
+      if (open) open.reveal(open.viewColumn, false);
+      else if (uri) await vscode.commands.executeCommand("vscode.openWith", uri, LIVE_EDITOR_VIEW_TYPE, { preview: false });
+    } catch (error) {
+      logDebug(`Opening a new note failed: ${String(error)}`);
+      void vscode.window.showErrorMessage("The note could not be created or opened.");
+    }
   }
 
   public async runMarkdownLinkCommand(): Promise<void> {
@@ -724,8 +745,10 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
             normalizeDocumentText(message.beforeText) !== currentText || message.to > currentText.length) {
           finish(false, "The document changed before this link could be opened. Try again."); return;
         }
-        const link = findMarkdownLinkAt(currentText, markdownRenderingParser.parse(currentText),
-          message.from, parseMarkdownTables(currentText));
+        const tree = markdownRenderingParser.parse(currentText), tables = parseMarkdownTables(currentText);
+        const link = message.cell
+          ? findTableCellLink(tables, message.cell, message.from, () => markdownLinkDefinitions(currentText, tree, tables))
+          : findMarkdownLinkAt(currentText, tree, message.from, tables);
         if (!link || link.from !== message.from || link.to !== message.to) {
           finish(false, "There is no current Markdown link at this source range."); return;
         }
@@ -766,6 +789,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         // Why a note that is not beside this one cannot be found, when the
         // listing cannot say that it is missing.
         let unlisted: string | undefined;
+        let created = false;
         if (vault) {
           // Nothing waits for a listing here: edits queue behind this request.
           const notes = vault.notes;
@@ -773,8 +797,17 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           if (found !== null) {
             uri = found === vault.sourcePath ? document.uri : vscode.Uri.joinPath(vault.folder.uri, ...found.split("/"));
           } else if (notes?.complete) {
-            finish(false, `The note “${notificationText(notePath)}” was not found in this workspace folder.`);
-            return;
+            const missing = `The note “${notificationText(notePath)}” was not found in this workspace folder.`;
+            // A comparison shows changes and makes none.
+            if (comparison) { finish(false, missing); return; }
+            const wanted = newNotePath(notePath, vault.sourcePath, newNotesFolder(document.uri), WINDOWS);
+            if ("problem" in wanted) { finish(false, `${missing} ${wanted.problem}`); return; }
+            try { ({ uri, created } = await createNote(vault.folder, wanted.path)); }
+            catch (error) {
+              logDebug(`Creating a note failed: ${String(error)}`);
+              finish(false, `The note “${notificationText(notePath)}” could not be created.`);
+              return;
+            }
           } else {
             // No listing yet, or one that was cut off: neither can say a note
             // is missing. The link is looked up beside this note, as it is
@@ -803,7 +836,8 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         }
         if (!stillCurrent()) { finish(false); return; }
         let position: EditorSourcePosition | undefined;
-        if (target.fragment) {
+        // A note that was just created has no headings yet.
+        if (target.fragment && !created) {
           const found = fragmentPosition(normalizeDocumentText(targetDocument.getText()), target.fragment);
           if (!found) { finish(false, missingFragment(target.fragment)); return; }
           position = found;

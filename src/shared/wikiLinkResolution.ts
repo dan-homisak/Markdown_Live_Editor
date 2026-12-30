@@ -40,7 +40,7 @@ export function splitWikiDestination(destination: string): { path: string; fragm
 const folderOf = (path: string): string[] => path.split("/").slice(0, -1);
 
 /** Folds `.` and `..`; null when the path is malformed or leaves the vault. */
-function normalizeSegments(segments: readonly string[]): string[] | null {
+export function normalizeSegments(segments: readonly string[]): string[] | null {
   const result: string[] = [];
   for (const segment of segments) {
     if (!segment) return null;

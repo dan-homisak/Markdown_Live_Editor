@@ -188,6 +188,8 @@ class SuggestController {
     return focusedPlace(view);
   }
 
+  get calledFromCell(): boolean { return this.left !== null || findCell(focusedElementIn(this.view)) !== null; }
+
   /** Writes a template's title at the caret, in the link being typed or in a new one. Without a name the list of them opens. */
   async insertTitle(place: SuggestPlace | null, template?: string): Promise<void> {
     const { view } = this, provider = view.state.facet(suggestionProviderFacet), asked = place?.selected();
@@ -494,6 +496,12 @@ const suggestController = ViewPlugin.fromClass(SuggestController);
 export function insertNoteTitle(view: EditorView, template?: string): void {
   const controller = view.plugin(suggestController);
   void controller?.commandPlace().then(place => controller.insertTitle(place, template));
+}
+
+/** The cell a command was called from, with the focus given back to it. Null when it was called from the text. */
+export function commandCell(view: EditorView): Promise<HTMLElement | null> | null {
+  const controller = view.plugin(suggestController);
+  return controller?.calledFromCell ? controller.commandPlace().then(place => findCell(place?.element() ?? null)) : null;
 }
 
 /** Writes a date at the caret for a command, or opens the date picker there. */

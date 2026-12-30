@@ -42,7 +42,8 @@ import {
   applyWikiLinkStatus, createWikiLinkStatusExtension, invalidateWikiLinkStatus,
 } from "../editor/markdown/markdownWikiLinkStatus";
 import { isSuggestEvent } from "../editor/suggest/suggestEvents";
-import { insertDate, insertNoteTitle } from "../editor/suggest/suggestController";
+import { followLinkAtCellCaret } from "../editor/table/tableCellLinks";
+import { commandCell, insertDate, insertNoteTitle } from "../editor/suggest/suggestController";
 import { inlineSuggestionOptions, markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
@@ -668,10 +669,11 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
   if (message && typeof message === "object" && "type" in message &&
       message.type === "markdownLinkCommand" && "action" in message && message.action === "open") {
     if (refusedInOriginal()) return;
-    if (editorCompositionActive || view.compositionStarted || pendingEditorComposition ||
-        deferredHostDocumentDuringEditorComposition || !openMarkdownLinkAtCaret(view)) {
-      announceEditorStatus(document, "Place a single caret in a Markdown link to open it after editing finishes.");
-    }
+    const refuse = (): void => announceEditorStatus(document, "Place a single caret in a Markdown link to open it after editing finishes.");
+    if (editorCompositionActive || view.compositionStarted || pendingEditorComposition || deferredHostDocumentDuringEditorComposition) { refuse(); return; }
+    const cell = commandCell(view);
+    if (cell) void cell.then(found => { if (!found || !followLinkAtCellCaret(view, found)) refuse(); });
+    else if (!openMarkdownLinkAtCaret(view)) refuse();
     return;
   }
   if (message && typeof message === "object" && "type" in message && message.type === "findCommand" &&

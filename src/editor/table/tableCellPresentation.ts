@@ -1,8 +1,13 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdownRenderingOptionsFacet } from "../markdown/markdownRendering";
+import { CELL_LINK_CLASS, markCellLinks } from "../markdown/markdownWikiLinkStatus";
 import { findCell, getCellSelectionOffsets, readCellDisplayValue, setCellPlainText, setCellPreviewSourceRange, setCellSelectionOffsets } from "./cellSelection";
-import { markdownCellPresentation } from "./markdownCellPresentation";
+import { MarkdownCellLink, markdownCellPresentation } from "./markdownCellPresentation";
+
+const linkRanges = new WeakMap<Element, MarkdownCellLink>();
+/** Where the link that `element` draws is in the text of its cell. */
+export const cellLinkRange = (element: Element): MarkdownCellLink | undefined => linkRanges.get(element);
 
 export function tableCellPreviewEnabledForState(state: EditorState): boolean {
   const options = state.facet(markdownRenderingOptionsFacet);
@@ -23,12 +28,26 @@ export function presentTableCell(cell: HTMLElement, value: string, enabled: bool
     return;
   }
   const doc = cell.ownerDocument, fragment = doc.createDocumentFragment();
+  let into: ParentNode = fragment, drawn: MarkdownCellLink | undefined;
   for (const run of runs) {
+    if (run.link !== drawn) {
+      drawn = run.link;
+      into = fragment;
+      if (drawn) {
+        // One element for the whole link, whatever is bold or code in it.
+        const link = doc.createElement("span");
+        link.className = CELL_LINK_CLASS;
+        if (drawn.note) link.dataset.note = drawn.note;
+        linkRanges.set(link, drawn);
+        fragment.append(link);
+        into = link;
+      }
+    }
     const text = doc.createTextNode(run.text);
     setCellPreviewSourceRange(text, { from: run.from, to: run.to });
     if (run.className) {
-      const span = doc.createElement("span"); span.className = run.className; span.append(text); fragment.append(span);
-    } else fragment.append(text);
+      const span = doc.createElement("span"); span.className = run.className; span.append(text); into.append(span);
+    } else into.append(text);
   }
   if (!fragment.childNodes.length) fragment.append(doc.createElement("br"));
   cell.replaceChildren(fragment);
@@ -86,6 +105,7 @@ export function bindTableCellPresentation(wrapper: HTMLElement, view: EditorView
       const selection = doc.defaultView?.getSelection();
       if (selection && !selection.isCollapsed && cell.contains(selection.anchorNode) && cell.contains(selection.focusNode)) return;
       presentTableCell(cell, readCellDisplayValue(cell), tableCellPreviewEnabled(view));
+      markCellLinks(view, cell);
       scheduleLayout();
     }, 0);
   });
