@@ -167,8 +167,8 @@ spec and the script headers.
 - **Platforms rewrite the clipboard.** Windows normalizes LF to CRLF; a clipboard test compares
   after that one normalization and nothing else.
 - **The verifier can be the bug.** An install once "failed" because the payload check looked for
-  a class name in the wrong file. Check the marker list in `scripts/build-and-install.mjs` before
-  doubting the build, and update it when a marker is renamed.
+  a class name in the wrong file. It compares the installed files with the build byte for byte now,
+  so there is no list of names to keep.
 - **Old evidence describes old versions.** The performance record belongs to version 0.1.174 and
   its fixed-width design; it is not a pass for the reflowing preview. Read the version a report
   names before citing it.
@@ -235,8 +235,8 @@ Example review request:
 
 Example suite-repair request:
 
-> Take item (a) of Q09. Show what the editor does, what the check expects and what the README
-> says. Once the intended behavior is settled, fix the side that is wrong and record the outcome.
+> Take Q10. Show what the preview-only host run reports and which part of the fixture causes it.
+> Once the cause is known, fix it, and record the outcome.
 
 Example resumption request:
 
@@ -247,7 +247,7 @@ Example resumption request:
 
 Adding, upgrading or removing a runtime dependency needs approval first. Before proposing one,
 establish: the license of the exact version; whether it lands in the webview bundle, the host
-bundle or neither; its size cost; any network access, telemetry or update check (none is
+bundle, the diff worker bundle or none; its size cost; any network access, telemetry or update check (none is
 acceptable in the webview, whose policy allows no connections); install scripts; and its release
 history. Pin the exact version. After installing, `npm ci` must succeed from the lockfile,
 `npm test` must pass its bundle check, and `node scripts/record-markdown-bundle-impact.mjs` must
@@ -260,8 +260,8 @@ Trace these project-specific failure classes before cosmetic issues:
 - A path that writes the document without host validation, changes text outside its claimed
   range, or acknowledges before applying; edits lost, duplicated or reordered.
 - Rendering, selection, folding or a theme change that mutates source or marks the file dirty.
-- Table source consumed, hidden or painted over by something other than the table; a caret or
-  selection left inside hidden source.
+- Table source consumed, hidden or painted over by something other than the table, except an
+  unchanged region of a comparison (A44); a caret or selection left inside hidden source.
 - More than one Undo step for one action; any second history.
 - Geometry from host-computed metrics; margins on block widgets; a viewport plugin supplying
   layout-changing decorations; a loosened tolerance or calibration.
@@ -270,8 +270,8 @@ Trace these project-specific failure classes before cosmetic issues:
 - Whole-document parsing or copying on caret movement or scroll; unbounded caches.
 - A changed Content Security Policy, document text assigned as HTML, a new link scheme, a
   network request, unsanitized clipboard HTML.
-- An unbundled runtime dependency, a missing license notice, stale install markers, a file added
-  to the package allowlist without a reason.
+- An unbundled runtime dependency, a missing license notice, a file added to the package
+  allowlist without a reason.
 - Tests that do not prove their claim: weakened assertions, widened tolerances, arbitrary
   sleeps, harness screenshots presented as VS Code evidence, a test that reads `samples/`.
 - Anything in a tracked file or commit message that the "Public repository" rules forbid.

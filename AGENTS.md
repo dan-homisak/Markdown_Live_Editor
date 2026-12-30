@@ -109,14 +109,14 @@ Run from the repository root. Results of the last full run are in PROGRESS.
 | --- | --- |
 | `npm ci` | Install the pinned dependencies from the lockfile |
 | `npm run typecheck` | Strict TypeScript, no output files |
-| `npm run compile` | Type check into `dist/`, then bundle the webview to `media/liveEditor.js` and the host to `dist/extension.js` |
+| `npm run compile` | Type check into `dist/`, then bundle the webview to `media/liveEditor.js`, the host to `dist/extension.js` and its diff worker to `dist/diffWorker.js` |
 | `npm test` | Compile, run every unit test file with a pass/fail summary, then the two bundle checks |
 | `npm run test:host` | Compile, then stock-versus-live geometry and the table regressions in a real VS Code window; under a minute |
 | `npm run test:host:rendering`, `npm run test:host:release` | Compile, then the Live Preview host suites; about a minute each |
 | `npm run check:docs` | Agent documentation checks, including the commands and paths the documents name |
 | `npm run check:privacy` | No home-directory paths or privately listed names in anything git would commit |
-| `npm run test:agent` | Tests for the hooks and for both checkers |
-| `npm run test:all` | Everything above that is a gate today, in order |
+| `npm run test:agent` | Tests for the hooks, both checkers and the lock that host checks and installs share |
+| `npm run test:all` | Every gate in TESTING except the install, in order; stops at the first failure |
 | `./Build_and_Install` | At `origin/main`: `npm ci`, package the VSIX, reinstall it into VS Code, verify the installed payload |
 
 Focused host checks and their flags are listed in TESTING. GitHub runs the checks that need no VS
@@ -128,8 +128,8 @@ changing dependencies. Keep Windows and macOS working: prefer portable Node scri
   A fresh worktree needs `npm ci` and `npm run compile`.
 - The build number is counted from the commits on `main`. Never change `version` in `package.json`
   for a build.
-- The package is built from an allowlist in `.vscodeignore`. A new file ships only when it is
-  added there on purpose.
+- The package is built from an allowlist in `.vscodeignore`. Everything in `media/` ships; any other
+  new file ships only when it is added there on purpose.
 
 ## Non-negotiable invariants
 
@@ -146,7 +146,7 @@ changing dependencies. Keep Windows and macOS working: prefer portable Node scri
 - **Tables own their source.** A table edit declares what it changes and is verified against the
   state it was computed from. An edit that cannot satisfy its claim is refused, the table
   refreshes, and text outside the table is untouched. No other rendering may consume, hide or
-  paint over a recognized table's source range.
+  paint over a recognized table's source range, except an unchanged region of a comparison (A44).
 - **No stranded caret.** Hidden syntax never leaves the cursor or a selection inside a concealed
   or table-owned range; the exact source is revealed at the caret.
 - **Stock VS Code geometry (A05, A06).** Ordinary text, gutter, line numbers, active line and

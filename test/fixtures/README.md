@@ -7,7 +7,7 @@ documents to open and edit by hand, use `samples/`, which no test reads.
 | Fixture | Purpose | Read by |
 | --- | --- | --- |
 | `markdown-constructs.md` | One section per Markdown construct the live preview classifies | The construct unit test; the release, live-preview, toggle and scroll host checks |
-| `code-languages.md` | Nine fenced code blocks for comparing token colors with the stock editor | The code-highlighting host check |
+| `code-languages.md` | Nine fenced code blocks for comparing token colors with the stock editor, and one of plain text that is not compared | The code-highlighting host check |
 | `table-cells.md` | Table cell content, tall and wrapping rows, table shapes | The visual host check's caret navigation regression; the standalone harness |
 | `comparison-original.md`, `comparison-modified.md` | One document in two versions, with one section per kind of change: words, lines, hidden syntax, code, tables | The rendered comparison host check |
 | `gutter-stress.md` | A 10,000-line document with over 100 tables, for line numbers and deep scrolling | The gutter contract unit test; the visual host check. Generated: change it only with `npm run fixtures:gutter` |

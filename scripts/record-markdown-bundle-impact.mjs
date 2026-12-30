@@ -49,7 +49,7 @@ const noticesPath = path.join(root, "THIRD_PARTY_NOTICES.md");
 let notices = await readFile(noticesPath, "utf8");
 notices = notices.replace("# Bundled host parser notices", "# Bundled third-party notices")
   .replace("The extension host bundles these MIT-licensed Lezer parser packages.",
-    "This file preserves licenses for third-party packages bundled into the extension host or webview. The inventory is generated from esbuild inputs and installed package license files by `scripts/record-markdown-bundle-impact.mjs`.");
+    "This file preserves licenses for third-party packages bundled into the extension host, its diff worker or the webview. The inventory is generated from esbuild inputs and installed package license files by `scripts/record-markdown-bundle-impact.mjs`.");
 const missingLicenses = [];
 for (const entry of [...packages.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
   const directory = path.join(root, entry.directory);

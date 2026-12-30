@@ -35,7 +35,7 @@ and its content rewritten for this project.
 | A discovery skill and a separate agenda of open questions | No discovery phase here. Its rule survives in the Claude adapter: one decision per question, recommendation first, the outcome recorded and never asked again |
 | A single-branch rule | Not assumed; Q03, answered by A35 |
 | Verbatim quotation of direction in journals and registers | The repository is public (A18) |
-| A repository-wide `.editorconfig` and LF normalization for every file | Unsafe here: trailing spaces are meaningful Markdown and the line-ending tests need both forms. Only agent documents and fixtures are pinned to LF |
+| A repository-wide `.editorconfig` and LF normalization for every file | Unsafe here: trailing spaces are meaningful Markdown and the line-ending tests need both forms. Only agent documents, their tooling and the fixtures are pinned to LF |
 | Browser-pane verification probes | This product renders inside VS Code; its checks drive Electron through the debugging port |
 
 ## Agent workflow sources
@@ -67,7 +67,7 @@ AGENTS.md, CLAUDE.md, ENGINEERING and the files in `.claude/`.
 | `Build_and_Install.cmd` ends with `pause` unless `MLRT_NO_PAUSE` is `1` | An agent's shell would wait for a key forever | AGENTS.md names the variable and the direct Node entry |
 | Three of the seven Markdown documents at the repository root were read by no test or script; the other four were read by tests | Editing a document by hand could change what a test exercised | Fixtures and samples are separate folders (A21) |
 | The package listing before the cleanup: 222 files | Development files were shipping | The package is built from an allowlist |
-| The Live Preview host suites, run on an untouched copy of the last commit | They fail there too | Their status is recorded in TESTING and the repair is proposal P07 |
+| The Live Preview host suites, run on an untouched copy of the last commit | They fail there too | Their status is recorded in TESTING. The repair, P07, is mostly done; Q10 remains |
 | The hooks, run against a real session transcript and observed in a live session | The compaction hook reproduced only genuine messages; the tool and prompt hooks were seen firing | See [.claude/README.md](../.claude/README.md) |
 
 ## Synthesis, not source claims
