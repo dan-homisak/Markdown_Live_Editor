@@ -97,6 +97,8 @@ const typed = fold(create(collapsedDoc), 0).update({ selection: { anchor: afterD
 assert.equal(hints(typed), 0, 'typing after the dots opens the item');
 const joined = fold(create(collapsedDoc), 0).update({ changes: { from: afterDots, to: afterDots + 1 }, selection: { anchor: afterDots }, userEvent: 'delete.backward' }).state;
 assert.equal(hints(joined), 0, 'joining a row to a hidden one opens the item');
+const carried = fold(create(collapsedDoc), 0).update({ selection: { anchor: afterDots + 1 } }).state.update({ changes: { from: afterDots, to: afterDots + 1 }, userEvent: 'delete.backward' }).state;
+assert.deepEqual([carried.selection.main.head, hints(carried)], [afterDots, 0], 'also when the edit does not say where the caret goes');
 assert.equal(hints(fold(create(collapsedDoc), 0).update({ selection: { anchor: 5 } }).state.update({ changes: { from: 5, insert: 'x' }, selection: { anchor: 6 }, userEvent: 'input.type' }).state), 1,
   'typing at the end of the row itself keeps it collapsed');
 console.log('Markdown list structure tests passed.');

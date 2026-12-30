@@ -1,18 +1,15 @@
 # Session 2026-12-30: keeping the preview of untouched blocks
 
-Status: open · Updated: 2026-12-30
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
-- Working on: milestone 22 in [PROGRESS](../PROGRESS.md), branch `list-left-arrow`. Backward keys pass the
-  control that folds a list item; images, links and wikilinks without a label show their source;
-  two checks repaired.
-- Next step: the same at the edges of a collapsed item, where arrows stand still and Delete removes the
-  hidden rows; then the review's findings, the host checks, the verification text in PROGRESS and
-  TESTING, the pull request, the merge and the install.
+- Done: milestones 21 and 22 in [PROGRESS](../PROGRESS.md), and the documents compared with the code.
+- Next step: none from this session. The find check's section on the table guard can fail when it runs
+  too soon after an Undo; it is under known gaps.
 - Waiting on a decision: nothing
-- Uncommitted: clean after each checkpoint commit
-- Installed: 0.1.265, without this change
+- Uncommitted: nothing
+- Installed: the version of the last merge
 
 ## Direction
 
@@ -52,4 +49,7 @@ Status: open · Updated: 2026-12-30
   deletes past a non-editable element. The editor has to carry them out wherever one stands at the
   caret.
 - Learned: the interaction group ends on the console warning of Q10 on the unfixed build as well.
-- Decided: A47, a missing label shows the source.
+- Learned: the dots of a collapsed item had the same fault and a worse one: CodeMirror deletes an atomic
+  range as one character, so Delete beside it took every hidden row.
+- Decided: A47, a missing label shows the source; A48, no key deletes rows that are not shown.
+- Checks: PROGRESS, milestone 22.

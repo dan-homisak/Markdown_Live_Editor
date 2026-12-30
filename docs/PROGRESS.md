@@ -1427,29 +1427,60 @@ the document of milestone 18 with one such construct at its top. Two runs of eac
 Not exercised: the code-highlighting check; Windows and Linux windows; input methods beyond the
 composition sections of those checks.
 
-## Milestone 22: keys before a foldable list item, and links without a label (2026-12-30)
+## Milestone 22: keys at foldable list items, and links without a label (2026-12-30)
 
 Found when three groups of checks that no gate runs were run while the documents were compared with
-the code.
+the code. All of it is older than milestone 21.
 
 **Keys before the marker of a list item did nothing** when the item had more than one line. Left, word
 left, both with Shift, Backspace, word Backspace and, on macOS, Backspace to the start of the line stood
 still, for bullets, numbers and tasks, nested and quoted ones too. The control that folds the item is
 an element that cannot be edited, and the browser, which carries out these keys, neither moves nor
-deletes past it. The editor carries them out at that position now, in `backwardFromFoldControl`
-(`src/editor/markdown/markdownListEditing.ts`), with the results the browser gives at an item without the
-control. Directly below a table, Left goes to the end of its last cell. Left and Shift+Left were
-tried at the start of 23 other constructs, and none had the fault.
+deletes past it. The editor carries them out at that position now, in `stepBesideListControl`
+(`src/editor/markdown/markdownListEditing.ts`), with the results the browser gives on macOS at an item
+without the control. Directly below a table, Left goes to the end of its last cell. Left and Shift+Left
+were tried at the start of 23 other constructs, and none had the fault.
+
+**At a collapsed item, hidden text could be lost** (A48). Its row ends in dots, which cannot be edited
+either:
+
+- Delete at the end of the row, and word Backspace after the dots, removed every hidden row, with only
+  the missing dots to show for it. A deletion there opens the item now and removes nothing; the next
+  one deletes as usual. A filter in `src/editor/markdown/markdownListStructure.ts` holds any other key to
+  the same rule. A selection over hidden rows still deletes them.
+- Text typed after the dots, where End and a click beside them put the caret, went into the last hidden
+  row and stayed out of sight. It opens the item now, as does joining the row below to a hidden one.
+- The arrows did not pass the dots in either direction.
 
 **An image or a link without a label could not be seen at rest** (A47): `![](a.png)`, `[](address)`,
 `[[note|]]`, and the same with a label of spaces. They show their source now, in table cells as well.
 
 **Two checks failed on macOS through faults of their own.** One copied a cell with Ctrl instead of Cmd.
-The other sent Shift+wheel as other systems do, where macOS sends a sideways wheel.
+The other sent Shift+wheel as other systems do, where macOS sends a sideways wheel. Both pass on the
+build without this change as well.
 
 ### Verification
 
-@@VERIFY@@
+- Red first, in a real window: before the change all 33 key presses of "backward keys pass the control
+  that folds an item" did nothing, and a probe of the keys at a collapsed item showed the lost rows, the
+  text out of sight and the arrows that stood still. The second new check of the rendering suite covers
+  those. In `src/test/markdownLivePreview.test.ts` the labels failed first.
+- `npm test`, `npm run test:agent`, `npm run check:docs` and `npm run check:privacy`: exit 0.
+- In a real window on macOS, exit 0 each: the visual check with both screenshots opened, rendering (27 of
+  27), release (17 of 17), structure controls, comparisons (default theme), editor state, editing surface,
+  toggle, save and typing, and wikilinks (18). Outside the gates: lists 12 of 12, properties 5 of 5,
+  interaction bugs 23 of 23 and the preview-only run 15 of 15, the last two with exit 1 on the console
+  warning of Q10, which the build without this change gives as well.
+- Two suites failed once and passed when repeated. The preview-only run failed three checks that need
+  the focus, then passed; that the window had lost the focus was not shown. Find failed one section, the
+  table guard with several cursors, in one of six runs; see known gaps.
+- The code-highlighting check: exit 0.
+- A review by the `invariant-reviewer` subagent found the caret left among hidden rows after Backspace,
+  the keys missing in files without write permission, and an item whose hidden part ends in a table.
+  All three are corrected; the first and the last have tests.
+
+Not exercised: Windows and Linux windows, where word left before an item without a control may lead
+elsewhere; a file without write permission in a window.
 
 ## Known gaps and findings
 
@@ -1489,6 +1520,10 @@ The other sent Shift+wheel as other systems do, where macOS sends a sideways whe
   tree of milestone 7 and was not reproduced (the Review section above). Until it is
   explained, a failure of that check on a later change needs a second run before it is
   believed, and a second failure needs a comparison with the tree before this milestone.
+- **One section of the find check failed once in six runs** (milestone 22): the one in which the guard
+  takes a caret out of table source among several cursors. The guard stands down while a change from
+  the host, here an Undo, is being applied, and the check does not wait for that to end. This explains the
+  failure from the code; it was not reproduced on purpose.
 - **Two rules of milestone 7 have no test:** a late match does not take the caret once the
   query changed or the document was edited, and the page's Undo cannot be reached from the
   find box. See known gaps in [TESTING](TESTING.md).

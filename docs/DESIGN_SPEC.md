@@ -78,6 +78,7 @@ Apply these controls only to an intentional non-table source selection in a pars
 | Backspace at item-text start | Unnest once; at top level remove the structural list/task prefix. |
 | Shift+arrows and ordinary character/word motion | Preserve source selection and editing. Do not silently destroy markers. |
 | Left, word left and Backspace before the marker | The same as in front of any other text, also where the control that folds an item stands there. |
+| At the dots of a collapsed item | Arrows pass them and leave the item collapsed. A deletion there opens the item and removes nothing. Text typed after them opens it. |
 
 Use one source transaction per structural action and one authoritative host Undo step. Read current source for every action. Honor read-only settings, ownership, and composition. Do not introduce a second list persistence model. Enter in a numbered list also writes consecutive numbers for the other items of that list, in the same edit; no other list is renumbered.
 
