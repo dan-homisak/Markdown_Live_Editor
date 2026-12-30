@@ -38,8 +38,8 @@ compaction in the same session, then from the model (about 967k tokens for 1M-co
 
 The repository is public (decision A18), and these tools are built around that.
 
-- Hook state lives in `.local/agent/<session>.json`, which is ignored: token counts, times, and
-  the path of the journal the session edited. No conversation text is stored.
+- Hook state lives in `.local/agent/<session>.json`, which is ignored: token counts, times, the
+  model name, and the path of the journal the session edited. No conversation text is stored.
 - Journals carry no session identifiers. A session is linked to its journal by that local state.
 - The exact wording of a conversation is passed only into the compaction summary, inside the
   running session. No hook writes it anywhere.
@@ -48,7 +48,8 @@ The repository is public (decision A18), and these tools are built around that.
   never published; a clone without the file checks paths only. Its output names the file and
   line, not the term.
 - `scripts/check-docs.mjs` rejects quotation marks under a journal's "Direction", times of day
-  and session identifiers in journals, and email addresses in agent documents.
+  in its headings and header, session identifiers in journals, and email addresses in agent
+  documents.
 
 ## Subagent
 
@@ -64,13 +65,13 @@ opening or the Content Security Policy.
   synthetic projects.
 - Run a hook by hand:
   `echo '{"session_id":"t","cwd":"."}' | node .claude/hooks/session-journal.mjs prompt`.
-- `node scripts/check-docs.mjs --list` prints the documents the Stop hook watches. Samples,
-  fixtures and the Markdown under `src/` are not among them.
+- `node scripts/check-docs.mjs --list` prints the documents the Stop hook watches. Samples
+  and fixtures are not among them.
 - Hooks run only after the folder is trusted in Claude Code. To turn them off for one run, start
   Claude Code with `--settings '{"disableAllHooks": true}'`; to change them for yourself only,
   create `settings.local.json` in this folder (ignored).
 - New skills are picked up on the next turn of the same session; a new `agents` folder loads at
   the next session start. Both were seen here on 2026-11-13.
-- Status on 2026-11-13: tested by unit tests, by hand, and against a real session transcript.
-  PostToolUse and UserPromptSubmit were seen firing in a live session. SessionStart, PreCompact
-  and Stop have not been observed live yet; update this line when they are.
+- Status on 2026-12-30: tested by unit tests, by hand, and against a real session transcript. All
+  five hooks have run in live sessions; PreCompact is known from the summary that followed its
+  instructions.

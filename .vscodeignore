@@ -1,5 +1,6 @@
 # Package only what the extension loads at run time. Everything is excluded first, then the
-# files below are let back in. A new file never ships unless it is added here on purpose.
+# files below are let back in. All of media/ ships, so a new file there does too; any other ships
+# only when it is added here on purpose.
 **
 !package.json
 !README.md

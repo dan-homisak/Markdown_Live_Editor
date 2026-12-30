@@ -1,18 +1,17 @@
 # Session 2026-11-15: find, replace and multiple cursors
 
-Status: open · Updated: 2026-11-16
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
 - Working on: nothing in progress. Milestone 7 (find, replace, multiple cursors) is built,
   reviewed by the `invariant-reviewer`, and its findings are fixed: the Review section of
   milestone 7 in [PROGRESS](../PROGRESS.md).
-- Next step: the next steps in PROGRESS. Open there for a decision: whether a replacement
+- Next step: none here. Open in PROGRESS for a decision: whether a replacement
   should leave the rest of a changed cell byte for byte, whether the widget should move the
   first lines down, and whether the occurrence commands should reach into table cells.
 - Waiting on a decision: nothing blocks.
-- Uncommitted: nothing. Milestone 7 with the review fixes is committed on `main` and not
-  pushed.
+- Uncommitted: nothing. Milestone 7 with the review fixes is on `main` and pushed.
 - Installed: 0.1.241, the committed tree.
 
 ## Direction
@@ -125,3 +124,7 @@ Status: open · Updated: 2026-11-16
   of the gate suite except this journal and two lines of PROGRESS.
 - Learned: the earlier milestones are on the remote; `main` was level with it before this
   commit.
+
+### 7. Closed
+
+- Open: the three decisions above and the two rules without a test, both in PROGRESS.

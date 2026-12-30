@@ -37,7 +37,8 @@ still gets the review below.
    remote assets.
 5. **Fit:** peer dependencies against what is installed. The CodeMirror and Lezer packages must
    resolve to one copy each; a second copy of `@codemirror/state` breaks the editor at run time.
-6. **Where it lands:** webview bundle (`media/liveEditor.js`), host bundle, or tooling only.
+6. **Where it lands:** webview bundle (`media/liveEditor.js`), host bundle
+   (`dist/extension.js`), diff worker bundle (`dist/diffWorker.js`), or tooling only.
 
 ## Install and check
 
@@ -60,4 +61,4 @@ still gets the review below.
   State the fact; do not quote the conversation (the repository is public).
 - `docs/PROGRESS.md`: package, exact version, license, where it is bundled, size change.
 - If the package changes what users see, the README.
-- If it adds a file the extension loads at run time, the allowlist in `.vscodeignore`.
+- If it adds a file outside `media/` that the extension loads at run time, the allowlist in `.vscodeignore`.

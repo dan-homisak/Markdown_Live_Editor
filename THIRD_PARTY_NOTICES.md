@@ -1,6 +1,6 @@
 # Bundled third-party notices
 
-This file preserves licenses for third-party packages bundled into the extension host or webview. The inventory is generated from esbuild inputs and installed package license files by `scripts/record-markdown-bundle-impact.mjs`.
+This file preserves licenses for third-party packages bundled into the extension host, its diff worker or the webview. The inventory is generated from esbuild inputs and installed package license files by `scripts/record-markdown-bundle-impact.mjs`.
 
 ## @codemirror/lang-css 6.3.1
 

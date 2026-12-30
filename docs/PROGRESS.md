@@ -26,8 +26,8 @@ Updated: 2026-12-30.
   [TESTING](TESTING.md).
 - GitHub runs the checks that need no VS Code window on every push (A34, milestone 12). There is
   no lint configuration.
-- Checked with Node.js 24, npm 11 and VS Code 1.146 on Windows. Milestones 8 and 9 were
-  checked on macOS with the same versions, and milestone 10 on macOS with VS Code 1.150.
+- Checked with Node.js 24, npm 11 and VS Code 1.146 on Windows up to milestone 7. Milestones 8 and
+  9 were checked on macOS with the same versions, and those after them on macOS with VS Code 1.150.
 
 ## Milestone 1: agent framework (2026-11-13)
 
@@ -1433,7 +1433,6 @@ composition sections of those checks.
   `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written
   without the quotes Obsidian expects there; an open note other than the one being edited
   counts its tags by the text it had when first read, until it is saved.
-
 - **Two facts about Obsidian are unconfirmed** (Q12, Q13): which of several same-named notes it
   opens when none is at the root or beside the linking note, and how it shows a heading link
   at rest. The editor's order in the first case is its own (milestone 8).
@@ -1448,7 +1447,8 @@ composition sections of those checks.
 - **Typing is slower than the target in long documents.** The spec wants rendering to add at most
   8 ms a key at 10,000 lines and 16 ms at 100,000, in 95% of cases. The whole time a key takes was
   measured: a median of 28 ms at 100,000 mostly plain lines (milestone 7, find closed), and with a
-  list and a table every eleven lines 31 ms at 18,338 lines and 170 ms at 100,002 (milestone 18).
+  list and a table every eleven lines 32 ms at 18,338 lines (milestone 21) and 170 ms at 100,002
+  (milestone 18).
   It now grows with the length of the document and is spread over several passes over all of it:
   the lists and the index, the list markers, the preview parts, and CodeMirror's comparison of
   decorations and table heights. Numbered lists, footnotes and contents lists no longer double it
@@ -1457,6 +1457,13 @@ composition sections of those checks.
   of the four spaces of a document's very first line keeps it a code block until a later edit parses
   it again. The Markdown parser does this with its own defaults too; no other place in a document
   was found to do it (milestone 21).
+- **The left arrow stops at the start of a list item that can be folded.** With the caret before the
+  marker of an item that has more than one line, `Left` and `Shift+Left` stay there instead of going to
+  the end of the line above. An item of one line is not affected. Bullets, numbers and tasks behave
+  alike. Older than milestone 21; measured in a window on 2026-12-30. The control that folds the item
+  sits at that position, which is where to look first.
+- **An image or a link without a description cannot be seen at rest.** In `![](a.png)` all of the source
+  is hidden, so nothing shows until the caret is there. Found on 2026-12-30 with the classifier, not in a window.
 - **A replacement rewrites the whole of each cell it changes**, as an edit typed into the cell
   does: elsewhere in that cell `<br/>` becomes `<br>`, `&vert;` the numeric entity, and a
   non-breaking space a space. Replace All does this in every cell it touches. The README says
@@ -1468,7 +1475,6 @@ composition sections of those checks.
 - **Two rules of milestone 7 have no test:** a late match does not take the caret once the
   query changed or the document was edited, and the page's Undo cannot be reached from the
   find box. See known gaps in [TESTING](TESTING.md).
-
 - **An editor that stays blank after its window was minimized is reported and not
   reproduced** (milestone 6). The debug log now records what happens when a window shows again.
 - **A read-only state set for one session is not seen** (milestone 10): no extension API shows
@@ -1498,8 +1504,9 @@ composition sections of those checks.
 - **No linter** (Q06).
 - **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
   `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.
-- **Most performance targets are unmeasured for the current design.** Apart from typing
-  (milestones 7 and 18), the spec's large-file targets were last measured on version 0.1.174.
+- **Most performance targets are unmeasured for the current design.** Apart from typing,
+  searching and comparisons (milestones 7 and 15 to 21), the spec's large-file targets were last
+  measured on version 0.1.174.
 - **Manual coverage never recorded:** OS input method sessions and a screen reader.
 - **`scripts/` is flat**, and some case modules are named for when they were written (P08).
 - **The README screenshot is the only image.** It shows the dark theme.
@@ -1529,11 +1536,7 @@ From the earlier milestones:
    a minimized window again, turn the `debug` setting on and keep the output channel's lines.
 2. Try the text-losing auto-save of older VS Code versions again only if support for them matters.
 3. Review A01-A16 in DECISIONS and correct any that misstate intent.
-4. Answer Q02 (must documentation-only changes run `Build_and_Install`?) and Q03 (branch
-   policy); both affect every later session.
-5. Run the code-highlighting check several times on Windows and record the result.
-6. Investigate Q10, starting from the table height estimate, then make the preview-only run a
+4. Run the code-highlighting check several times on Windows and record the result.
+5. Investigate Q10, starting from the table height estimate, then make the preview-only run a
    gate.
-7. Carry out P10 so the removed checks have a pixel-based replacement.
-8. In the first new session, confirm the SessionStart, PreCompact and Stop hooks fire, and
-   update the status line in [.claude/README.md](../.claude/README.md).
+6. Carry out P10 so the removed checks have a pixel-based replacement.

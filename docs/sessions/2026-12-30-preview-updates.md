@@ -1,16 +1,16 @@
 # Session 2026-12-30: keeping the preview of untouched blocks
 
-Status: open · Updated: 2026-12-30
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
-- Working on: branch `numbered-list-preview`. A numbered list, a footnote or a contents list no
-  longer makes every key project the preview of the whole document again.
-- Next step: merge the pull request and install; the installed version loses text typed after a
-  code fence on the last line.
+- Working on: nothing. Milestone 21 in [PROGRESS](../PROGRESS.md) is merged: a numbered list, a
+  footnote or a contents list no longer makes every key project the whole preview again, and text
+  typed after a code fence on the last line reaches the file.
+- Next step: the next steps in PROGRESS.
 - Waiting on a decision: nothing
-- Uncommitted: see git
-- Installed: 0.1.263, without this change
+- Uncommitted: clean
+- Installed: from 0.1.264 on, with this change
 
 ## Direction
 
@@ -36,3 +36,10 @@ Status: open · Updated: 2026-12-30
 
 - Results are in PROGRESS, milestone 21: about 32 ms a key with a numbered list instead of 58.
 - Checks: all host checks named there; the preview-only run ends on the warning of Q10 as before.
+
+### 3. The documents compared with the code
+
+- Every document was read against the code and corrected where it differed; no behavior changed.
+- Learned: three groups of the release check run in no gate. Run on macOS they showed two faults of
+  the checks and one defect, the left arrow at the start of an item that can be folded. All three
+  are in TESTING and PROGRESS, under known gaps.

@@ -7,7 +7,7 @@ here.
 
 | File | Good for |
 | --- | --- |
-| `TestTable.md` | A quick look at prose, lists and two small tables |
+| `TestTable.md` | A quick look at prose, a list and five tables, one of them longer |
 | `standard-markdown.md` | A broad tour of Markdown in one document |
 | `standard-markdown-in-table.md` | The same kinds of content inside table cells |
 | `html-in-markdown-table.md` | Inline HTML inside table cells |

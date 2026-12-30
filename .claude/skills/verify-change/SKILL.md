@@ -20,6 +20,12 @@ unchanged tree before you call it pre-existing.
 | --- | --- |
 | Any TypeScript | `npm test` |
 | Anything visible: tables, gutter, layout, selection, clipboard, Undo | `npm run test:host`, with the screenshots opened |
+| The edit path, saving, Undo | `npm run test:host`, `npm run test:host:sync` |
+| Gutter, context menus, what a paste takes | `npm run test:host:surface` |
+| Focus, read-only documents, font settings | `npm run test:host:state` |
+| Find and replace, multiple cursors | `npm run test:host:find` |
+| Wikilinks, suggestions | `npm run test:host:wikilinks` |
+| Comparisons | `npm run test:host:diff` |
 | Table structure controls, switching editors | `npm run test:host:structure`, `npm run test:host:toggle` |
 | Code highlighting | `npm run test:host:highlighting`. It times out on some runs: a "token colors timed out" ending means run it again, a reported mismatch is a real failure |
 | Live Preview rendering, lists, links, properties | `npm run test:host`, `npm run test:host:rendering`, `npm run test:host:release`; then `npm run test:host:preview`, whose checks must all pass (its one known console warning is described in the status table) |
@@ -60,20 +66,20 @@ commit them, attach them or copy paths out of them into a document.
 
 After the merge, at `origin/main` ("Branches and parallel work" in ENGINEERING): `./Build_and_Install`;
 in a non-interactive Windows shell use `node scripts/build-and-install.mjs`. It installs from the
-lockfile, packages, reinstalls and checks the installed files. Success ends with a `Verified:` line
+lockfile, packages, reinstalls and checks the installed files. Success prints a `Verified:` line
 naming the installed version. It refuses unfinished work; `--try` overrides that, only when
 trying an unfinished build is what was asked for.
 
 - Report that version. The window needs "Developer: Reload Window" to activate it.
 - The version is counted from the commits on `main`; never edit it for a build.
-- If the change added a file the extension loads at run time, it must be added to the allowlist
-  in `.vscodeignore`, or it will not ship.
+- If the change added a file outside `media/` that the extension loads at run time, it must be added
+  to the allowlist in `.vscodeignore`, or it will not ship.
 
 ## 4. Report and record
 
 - In the reply: one line per check with its result, then what was not run.
 - Name manual coverage the change needed but did not get: OS input methods, a screen reader,
-  macOS.
+  the platforms on which the host checks did not run.
 - At a milestone, record the evidence in `docs/PROGRESS.md`, and update the status table in
   `docs/TESTING.md` if a suite's status changed (`update-docs` skill).
 - A failure you did not fix is reported plainly, with its output.

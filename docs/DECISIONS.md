@@ -1,6 +1,6 @@
 # Decision register
 
-Updated: 2026-12-29. **Accepted** means established for this project. **Proposed** means
+Updated: 2026-12-30. **Accepted** means established for this project. **Proposed** means
 recommended for review; it is not permission to build, change a default or delete anything.
 **Open** questions wait for an answer. Implementation status belongs in [PROGRESS](PROGRESS.md).
 
@@ -118,7 +118,7 @@ accepted decision.
 | Q04 | What QA evidence stays in version control? | Answered 2026-11-13 by A19. 128 raw logs, result files and screenshots left version control and stay on disk; seven dated reports moved to `docs/reports/`. The old files were removed from earlier commits as well, under A25 |
 | Q05 | Should the repository have CI? | Answered 2026-12-29 by A34: yes, for the checks that need no window |
 | Q06 | Should the project have a linter? It has none | Open. Recommendation: P05 |
-| Q07 | macOS. The history records builds on macOS, while the recorded host checks ran on Windows. Is a macOS run of the host checks required before a change is called done? | Open. No recommendation |
+| Q07 | macOS. The history records builds on macOS, while the recorded host checks ran on Windows. Is a macOS run of the host checks required before a change is called done? | Open. No recommendation. Since 2026-12-29 it is the other way round: every host check runs on macOS, and none has run on Windows since 2026-11-16. What is left to decide is whether a change needs a run on Windows |
 | Q08 | Was anything that the package used to carry meant to ship? It held a 680 KB stress fixture, the design spec, the Windows build launcher, 48 compiled test files and 104 source maps | Treated as no under A20 (P06). Confirm, or name what should return |
 | Q09 | Two Live Preview host checks fail the same way on every run, at the last commit as well. Which side is right in each? (a) Nesting: Tab on a list item that is already its parent's first child indents it two more spaces; Shift+Tab then moves it to its parent's level rather than back where it was, and the check expects the original document. (b) The code-block language control is styled one pixel smaller than the code text, explicitly, in `media/markdownBlocks.css`; the check expects the two sizes to be equal | Answered 2026-11-13 under A24. (a) was a defect: the unit tests already expected Tab to indent a first child, and nothing undid it. Shift+Tab now removes indentation beyond the parent's content column before it unnests, with unit tests for bullets, numbers, quotes and tasks. (b) was an out-of-date check: the smaller label was introduced on purpose three weeks after the check was written, so the check now expects it |
 | Q11 | What should `tableLayout.typingResizeDelay` default to? At 0 the columns resize on every keystroke, as before the setting existed. With a delay the columns hold still, but text typed into a narrow or empty column wraps inside it until typing pauses | Open. Added 2026-11-13 with A27. No recommendation until the setting has been tried at a few values |

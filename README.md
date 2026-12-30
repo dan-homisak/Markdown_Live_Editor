@@ -73,11 +73,13 @@ this changes the file: opening, scrolling, selecting and folding never mark a do
 | Footnotes | Numbered references linked to their definitions | The `[^label]` source |
 | Tables | A rendered, editable grid | See [Tables](#tables) |
 
-Horizontal rules, escaped characters and character entities render as well. HTML is shown as
-written, and images and embedded notes keep their source text.
+Horizontal rules, escaped characters and character entities render as well. HTML and
+embedded notes are shown as written. An image is not displayed: only its description shows, and its
+source when the caret is in it.
 
 Line numbers are never part of a selection. A click on a line number puts the caret at the start
-of that line, and a drag that starts there selects the document's text from that line on.
+of that line, and a drag that starts there selects the document's text from that line on. Beside a
+table, a click selects the row.
 
 ### Formatting a selection
 
@@ -223,13 +225,14 @@ text wraps inside its cell, and the table resizes once you pause or move to anot
 | `F2` + arrow key | Jump straight to the neighboring cell (the key is [configurable](#settings)) |
 | `Escape` | Select the current cell |
 
-Wide tables scroll sideways on their own, with the mouse wheel, `Shift`+wheel or the scrollbar.
+Wide tables scroll sideways on their own, with a trackpad, `Shift`+wheel or the scrollbar.
 
 ### Selecting
 
 - With a cell selected, arrow keys move the selection and `Shift`+arrow extends it.
 - Drag across cells, or `Shift`+click, to select a range.
-- Click a row or column handle to select the whole row or column.
+- Click a row or column handle and choose **Select row** or **Select column**, or click a row's line
+  number.
 - `Ctrl`+click (`Cmd` on macOS) adds or removes cells, rows and columns from the selection.
 
 ### Rows, columns and tables
@@ -240,7 +243,8 @@ Wide tables scroll sideways on their own, with the mouse wheel, `Shift`+wheel or
 | Insert a column right or left | `Alt+Enter`, `Alt+Shift+Enter` |
 | Clear the selected cells | `Backspace` |
 | Clear, then remove, selected rows or columns | `Delete`, pressed again once they are empty |
-| Insert, select or delete from a menu | Right-click a cell or handle |
+| Insert, select or delete a row or column from a menu | Click its handle |
+| Clear or delete from a menu | Right-click a cell |
 | Add a table | Right-click a line of text and choose **Insert table (2 × 2)** |
 | Join two tables | Delete the blank line between two tables with the same number of columns |
 | Remove a table | Right-click and choose **Delete table**; **Clear table** keeps its shape |
@@ -282,7 +286,8 @@ the first query. It opens from a table cell as well as from text.
 | `Ctrl+Alt+Enter` | Replace all |
 | `Escape` | Close, with the caret on the current match |
 
-On macOS, `Cmd+G` and `Shift+Cmd+G` move between matches and `Cmd+Enter` replaces all.
+On macOS, `Cmd+G` and `Shift+Cmd+G` move between matches, `Cmd+Enter` replaces all, and the options are
+`Option+Cmd+C`, `Option+Cmd+W` and `Option+Cmd+R`.
 
 - **Find searches the Markdown itself.** Text inside hidden syntax, such as the address of a
   link, is found, and its source is revealed when it becomes the current match.
@@ -298,8 +303,8 @@ On macOS, `Cmd+G` and `Shift+Cmd+G` move between matches and `Cmd+Enter` replace
   match, `$$` for a dollar sign, and `\n`, `\t` and `\\` for a line break, a tab and a
   backslash.
 - Up to 20,000 matches are counted; beyond that the count ends in `+`.
-- `Ctrl+Z` and `Ctrl+Y` in the find or the replace box undo and redo what you typed in that
-  box. To undo a replacement, press `Ctrl+Z` in the text.
+- `Ctrl+Z` and `Ctrl+Y` (`Cmd+Z` and `Shift+Cmd+Z` on macOS) in the find or the replace box undo and
+  redo what you typed in that box. To undo a replacement, press `Ctrl+Z` in the text.
 - Replace is unavailable in a read-only document.
 
 **Find** and **Replace** are also in the Command Palette, where you can give them keys of your
@@ -351,9 +356,12 @@ menu offers every format; **Copy** and **Paste** on the keyboard use your defaul
 | Markdown | Other Markdown tools |
 
 Paste is automatic by default. It prefers the editor's own lossless data, then rich content,
-then Markdown, then plain text, and can be forced to one of them from the menu. A paste larger
-than the selection grows the table instead of spilling out of it. Pasted text keeps
-fill-in blanks such as `____` and identifiers such as `snake_case` as written.
+then Markdown, then plain text, and can be forced to one of them from the menu. Pasted text
+keeps fill-in blanks such as `____` and identifiers such as `snake_case` as written.
+
+A range pasted into one cell makes the table grow when it needs more rows or columns. With several
+cells selected, the copied range must fit the selection exactly or repeat evenly in it; otherwise
+nothing is pasted, and a message says so.
 
 Rich content is converted to Markdown, with `#` headings and one space after a list marker.
 Automatic paste takes the plain text unchanged instead in three cases, where converting would
@@ -422,8 +430,9 @@ The comparison follows VS Code's own `diffEditor.wordWrap`, `diffEditor.renderIn
 `diffEditor.maxComputationTime`. As in VS Code, spaces at the start and the end of a line are not
 compared unless `diffEditor.ignoreTrimWhitespace` is off. The commands for the inline view and for
 unchanged regions change VS Code's settings for them, so raw and rendered comparisons always agree:
-`diffEditor.renderSideBySide`, `diffEditor.useInlineViewWhenSpaceIsLimited`,
-`diffEditor.renderSideBySideInlineBreakpoint` and `diffEditor.hideUnchangedRegions`.
+`diffEditor.renderSideBySide`, `diffEditor.useInlineViewWhenSpaceIsLimited` and
+`diffEditor.hideUnchangedRegions.enabled`. The rest of `diffEditor.hideUnchangedRegions` and
+`diffEditor.renderSideBySideInlineBreakpoint` are followed as well.
 
 ## Settings
 
@@ -477,7 +486,8 @@ Available from the Command Palette under **Markdown Live Editor**.
 - It is an editor, not a vault: there is no graph, backlinks panel or note creation, and
   renaming a note does not update the links to it. Suggestions after `[[` offer notes and their
   aliases, not a note's headings or blocks.
-- Links inside table cells are shown as text, and typing in a cell offers no suggestions.
+- Links inside table cells cannot be opened from the cell, and typing in a cell offers no
+  suggestions.
 - A file can be open in one live editor at a time, and in one rendered comparison.
 - `code --wait --diff` can stop waiting when its comparison is shown rendered. If a script uses it on
   Markdown files, turn `diff.openAutomatically` off.

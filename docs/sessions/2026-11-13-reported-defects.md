@@ -1,19 +1,16 @@
 # Session 2026-11-13: reported defects
 
-Status: open · Updated: 2026-11-13
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
 - Working on: the eight defects reported against version 0.1.228 (A26) and the typing resize
   delay (A27). Seven defects are corrected and the setting exists; the blank editor after a
   minimized window is not reproduced. Evidence: milestone 6 in [PROGRESS](../PROGRESS.md).
-- Next step: the corrections need use with the real applications the paste reports came from;
-  then the next steps in PROGRESS. `npm run test:all` has not run as one command on this tree.
-- Waiting on a decision: Q11, the default of the typing resize delay.
-- Committed on `main`, not pushed: the corrections in `src/` and `media/` with the bundle, two
-  new modules in `src/shared/` with their unit tests, the new host check
-  `scripts/edh-editing-surface-check.mjs` and its npm script, the manifest entry for the
-  setting, the version bump and the documents.
+- Next step: none here. Use with the real applications the paste reports came from is in PROGRESS.
+- Waiting on a decision: nothing. Q11, the default of the typing resize delay, stays open in the
+  register.
+- Uncommitted: nothing. The work is on `main` and pushed.
 - Installed: 0.1.238, with these changes.
 
 ## Direction
@@ -78,3 +75,9 @@ Status: open · Updated: 2026-11-13
 - Checks: the exact runs and their order are under milestone 6 in PROGRESS. Installed 0.1.238.
 - Open: nothing was copied from the real applications; the reviewer subagent has not read
   the change; `npm run test:all` has not run as one command.
+
+### 4. Closed
+
+- Learned: the rendering check that failed once on a task marker passed in every recorded run since;
+  the finding is in milestone 6 of PROGRESS.
+- Open: the blank editor after a minimized window, a known gap in PROGRESS.
