@@ -4,19 +4,19 @@ Status: open · Updated: 2026-12-30
 
 ## State now
 
-- Working on: the choice of a comparison's original, branch `compare-with`, which starts from `home-end-in-cells`
-- Next step: make the section "choose" of `scripts/edh-diff-check.mjs` pass (`--only=choose`), open its pictures, then README,
-  spec, ARCHITECTURE, TESTING, DECISIONS and a milestone in PROGRESS, all checks, pull request, merge, install. The keys are done on `home-end-in-cells`: when its host checks passed, merge it first
-- Waiting on a decision: nothing
-- Uncommitted: nothing after the first commit of the branch
-- Installed: 0.1.266 or newer; the keys are not in it
+- Working on: the last checks of the branch `compare-with`; the keys are merged and installed.
+- Next step: when the host checks pass, replace the placeholder in milestone 26 of PROGRESS with their results, then pull
+  request, merge, install. Another branch changes `package.json` and `smoke.test.ts` too: merge `main` again before that.
+- Waiting on a decision: nothing.
+- Uncommitted: nothing.
+- Installed: 0.1.270, with the keys and without the choice.
 
 ## Direction
 
-- 2026-12-30, pending: what a Markdown file is compared with can be chosen easily: an earlier save, a commit, a branch or
+- 2026-12-30 → A55: what a Markdown file is compared with can be chosen easily: an earlier save, a commit, a branch or
   something else.
-- 2026-12-30, pending: the button for comparing is always visible on a Markdown file, not only when Git sees changes.
-- 2026-12-30, pending: Home and End do not scroll the document, in table cells either.
+- 2026-12-30 → A55: the button for comparing is always visible on a Markdown file, not only when Git sees changes.
+- 2026-12-30 → A54: Home and End do not scroll the document, in table cells either.
 
 ## Checkpoints
 
@@ -68,3 +68,14 @@ Status: open · Updated: 2026-12-30
 - Checks of `home-end-in-cells` so far: unit 299 pass; keys, visual, find and rendering checks exit 0; `--arrow-navigation-only`
   fails to set up a cell with four rows. Whether `main` fails the same way is being checked in the worktree `base-check`, which is
   removed afterwards.
+
+### 4. The list in a real window
+
+- Learned: VS Code writes the `entries.json` of its local history only every five minutes and when it closes. A save from a moment
+  ago is in the folder and not in the listing. VS Code itself puts both together, and so does `savedEntries` now.
+- Learned: Git's `getBranchBase` knows the origin of a branch only through a remote. Without one the start of a branch is taken
+  from `main` or `master`.
+- Learned: `--arrow-navigation-only` fails on `main` without these changes as well. It is a known gap in PROGRESS.
+- Learned: a compile without the bundling step leaves a `dist/extension.js` that the stand-ins of VS Code cannot load. Use
+  `npm run compile`.
+- Done: the section "choose" passes. The keys were merged and are in the installed 0.1.270.
