@@ -11,8 +11,8 @@ Updated: 2026-12-30.
   save race fix of milestone 5, the corrections of milestone 6, find, replace and multiple
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
-  rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18, and
-  the kept preview of milestone 21.
+  rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
+  the kept preview of milestone 21, and the corrections of milestone 22.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1427,6 +1427,30 @@ the document of milestone 18 with one such construct at its top. Two runs of eac
 Not exercised: the code-highlighting check; Windows and Linux windows; input methods beyond the
 composition sections of those checks.
 
+## Milestone 22: keys before a foldable list item, and links without a label (2026-12-30)
+
+Found when three groups of checks that no gate runs were run while the documents were compared with
+the code.
+
+**Keys before the marker of a list item did nothing** when the item had more than one line. Left, word
+left, both with Shift, Backspace, word Backspace and, on macOS, Backspace to the start of the line stood
+still, for bullets, numbers and tasks, nested and quoted ones too. The control that folds the item is
+an element that cannot be edited, and the browser, which carries out these keys, neither moves nor
+deletes past it. The editor carries them out at that position now, in `backwardFromFoldControl`
+(`src/editor/markdown/markdownListEditing.ts`), with the results the browser gives at an item without the
+control. Directly below a table, Left goes to the end of its last cell. Left and Shift+Left were
+tried at the start of 23 other constructs, and none had the fault.
+
+**An image or a link without a label could not be seen at rest** (A47): `![](a.png)`, `[](address)`,
+`[[note|]]`, and the same with a label of spaces. They show their source now, in table cells as well.
+
+**Two checks failed on macOS through faults of their own.** One copied a cell with Ctrl instead of Cmd.
+The other sent Shift+wheel as other systems do, where macOS sends a sideways wheel.
+
+### Verification
+
+@@VERIFY@@
+
 ## Known gaps and findings
 
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
@@ -1457,13 +1481,6 @@ composition sections of those checks.
   of the four spaces of a document's very first line keeps it a code block until a later edit parses
   it again. The Markdown parser does this with its own defaults too; no other place in a document
   was found to do it (milestone 21).
-- **The left arrow stops at the start of a list item that can be folded.** With the caret before the
-  marker of an item that has more than one line, `Left` and `Shift+Left` stay there instead of going to
-  the end of the line above. An item of one line is not affected. Bullets, numbers and tasks behave
-  alike. Older than milestone 21; measured in a window on 2026-12-30. The control that folds the item
-  sits at that position, which is where to look first.
-- **An image or a link without a description cannot be seen at rest.** In `![](a.png)` all of the source
-  is hidden, so nothing shows until the caret is there. Found on 2026-12-30 with the classifier, not in a window.
 - **A replacement rewrites the whole of each cell it changes**, as an edit typed into the cell
   does: elsewhere in that cell `<br/>` becomes `<br>`, `&vert;` the numeric entity, and a
   non-breaking space a space. Replace All does this in every cell it touches. The README says

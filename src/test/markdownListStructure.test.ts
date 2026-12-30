@@ -3,6 +3,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { markdownParserExtensions } from "../editor/markdown/markdownSyntax";
 import { markdownRenderTreeField } from "../editor/markdown/markdownRenderTree";
+import { backwardFromFoldControl } from "../editor/markdown/markdownListEditing";
 import { markdownListField, markdownListFoldEffect, markdownListRangeHidden } from "../editor/markdown/markdownListStructure";
 
 const source = ['- Parent', '  - Child', '    - Grandchild', '  - Sibling', '- Next', '  - Last', '',
@@ -55,4 +56,15 @@ for (const doc of ['- Parent\n  - Child\nAfter', '- Parent\n\t- Child\nAfter', '
 state = create('- Parent\n  - Child\n  Parent continuation\nAfter');
 assert.deepEqual(state.field(markdownListField).items.map(item => item.to), [state.doc.line(3).to, state.doc.line(2).to],
   'dedenting a child restores parent ownership without requiring a blank row');
+// Backward keys beside the control that folds an item, which the browser does not pass.
+const backward = (doc: string, at: number) => (['character', 'word', 'line'] as const).map(by =>
+  backwardFromFoldControl(create(doc).update({ selection: { anchor: at } }).state, by));
+const rows = 'Above\n- Parent\n  - Child\n    - Deep\n- Leaf\n\n> > - Quoted\n> >   - Child';
+assert.deepEqual(backward(rows, rows.indexOf('- Parent')), [5, 5, 5], 'from the start of a row to the end of the row above');
+assert.deepEqual(backward(rows, rows.indexOf('- Child')), [rows.indexOf('- Child') - 1, rows.indexOf('  - Child'), rows.indexOf('  - Child')], 'through the indentation');
+const quoted = rows.indexOf('- Quoted');
+assert.deepEqual(backward(rows, quoted), [quoted - 1, quoted - 2, quoted - 4], 'through quote marks');
+for (const elsewhere of [rows.indexOf('- Leaf'), rows.indexOf('- Parent') + 1, rows.indexOf('Child')])
+  assert.deepEqual(backward(rows, elsewhere), [null, null, null], 'the browser moves everywhere else');
+assert.deepEqual(backward('- Parent\n  - Child', 0), [0, 0, 0], 'nothing comes before the start of the document');
 console.log('Markdown list structure tests passed.');

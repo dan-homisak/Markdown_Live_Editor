@@ -3,7 +3,7 @@
 - Status: Obsidian-style Live Preview is the required editing model. It replaced an earlier readable-source design.
 - Product direction: most of an Obsidian-style editor, with this project's existing VS Code and table behavior.
 - Scope: contextual syntax concealment, YAML properties, callouts, code blocks, Obsidian-style tasks, smart list editing, and actionable Markdown links and wikilinks.
-- Revised 2026-12-30 where it had fallen behind the shipped editor: list numbers, the code label, callout names, the ranking of suggestions, and what an edit classifies again.
+- Revised 2026-12-30 for links and images without a label (section 2) and backward keys before a marker (section 4), and where it had fallen behind the shipped editor: list numbers, the code label, callout names, the ranking of suggestions, and what an edit classifies again.
 - Revised 2026-12-29 for rendered comparisons (section 13).
 - Revised 2026-12-02 for suggestions while typing a wikilink or a tag (sections 5 and 6).
 - Revised 2026-11-16 for wikilink lookup in a workspace folder, dimmed links to missing notes, and links that open in the live editor (section 6).
@@ -26,8 +26,8 @@ The ordinary VS Code font, gutter, caret, selection, active-line treatment, and 
 | ATX/Setext headings | Heading text at the editor's text size, with weight and a color per level. ATX `#` markers stay visible by default (`markdownRendering.showHeadingMarkers`); with that setting off they are hidden at rest. Hide Setext underline rows. | Reveal its exact heading markers while the caret is in the heading. |
 | Bold, italics, strike | Render the content with composed styles; omit delimiter runs. | Reveal delimiters for every enclosing active formatting construct. |
 | Inline code | Render exact code characters/spaces with a code treatment; omit surrounding backticks. | Reveal the original backtick runs. Do not normalize the saved content. |
-| Markdown links/references | Render the label; hide brackets, destination, title, and reference suffix. Autolinks omit angle brackets. | Reveal the entire active link expression. Reference definitions remain editable metadata. |
-| Wikilinks | `[[Note]]` displays Note; `[[Note|Alias]]` displays Alias. Both are actionable note links. A wikilink whose note does not exist in the workspace folder is dimmed. | Reveal the brackets, target, fragment, and alias separator for editing. |
+| Markdown links/references | Render the label; hide brackets, destination, title, and reference suffix. Without a visible label, show the source. Autolinks omit angle brackets. | Reveal the entire active link expression. Reference definitions remain editable metadata. |
+| Wikilinks | `[[Note]]` displays Note; `[[Note|Alias]]` displays Alias; an alias left blank displays the source. Both are actionable note links. A wikilink whose note does not exist in the workspace folder is dimmed. | Reveal the brackets, target, fragment, and alias separator for editing. |
 | Unordered lists | Render bullets, preserve nesting, and align editable item text. | Reveal source markers at the marker itself; item navigation prefers content over indentation. |
 | Ordered lists | Show consecutive numbers from the list's first number; preserve hierarchy. | Edit the original number/marker; Enter continues its numbering. |
 | Tasks | Rounded compact square control; checked state uses a contrasting filled accent/check and subdued struck item text. Suppress the redundant list bullet. | Source marker editing and explicit toggle/focus commands remain available. |
@@ -40,7 +40,7 @@ The ordinary VS Code font, gutter, caret, selection, active-line treatment, and 
 | Footnotes | `[^label]` references and their definitions render with matching numbers and navigate to each other. Indented continuation paragraphs stay part of their footnote. | Reveal the original label syntax. |
 | Rules | Render a horizontal rule. | Reveal its original Markdown marker when editing that row/marker. |
 | Escapes | Hide the escape backslash around supported escaped punctuation. | Reveal its exact spelling at the active escape. |
-| Images/embeds | Keep editable labels/source without automatic network fetching. | Preserve source. Fetching images or embedding notes is a separate feature. |
+| Images/embeds | Keep editable labels/source without automatic network fetching; an image without a label displays its source. | Preserve source. Fetching images or embedding notes is a separate feature. |
 | HTML/comments and unsupported constructs | Keep literal, editable source with existing safe styling. | Never execute document HTML or invent unsupported rendering. |
 
 Recognized tables retain their existing independent rendering and interaction. No new Markdown transformation may consume or paint over their source ranges, including when another Markdown construct encloses a table.
@@ -77,6 +77,7 @@ Apply these controls only to an intentional non-table source selection in a pars
 | Ctrl/Cmd+] / Ctrl/Cmd+[ | Alternate indent/outdent controls for lists. |
 | Backspace at item-text start | Unnest once; at top level remove the structural list/task prefix. |
 | Shift+arrows and ordinary character/word motion | Preserve source selection and editing. Do not silently destroy markers. |
+| Left, word left and Backspace before the marker | The same as in front of any other text, also where the control that folds an item stands there. |
 
 Use one source transaction per structural action and one authoritative host Undo step. Read current source for every action. Honor read-only settings, ownership, and composition. Do not introduce a second list persistence model. Enter in a numbered list also writes consecutive numbers for the other items of that list, in the same edit; no other list is renumbered.
 

@@ -166,10 +166,11 @@ export function classifyMarkdownPreview(doc: Text, tree: Tree, tables: readonly 
       if (node.name === "Link" && !findMarkdownLinkAt(doc, tree, node.from + 1, tables)) return false;
       const marks = node.getChildren("LinkMark");
       const first = marks[0], close = marks.find(mark => read(mark.from, mark.to) === "]");
-      if (first && close) { hide(first.from, first.to, owner); hide(close.from, node.to, owner); }
+      // Without a label nothing would show at rest, so the source does.
+      if (first && close && read(first.to, close.from).trim()) { hide(first.from, first.to, owner); hide(close.from, node.to, owner); }
     } else if (node.name === "WikiLink") {
       const label = node.getChild("WikiLabel") ?? node.getChild("WikiTarget");
-      if (label) { hide(node.from, label.from, owner); hide(label.to, node.to, owner); }
+      if (label && read(label.from, label.to).trim()) { hide(node.from, label.from, owner); hide(label.to, node.to, owner); }
     } else if (node.name === "Autolink") {
       for (const mark of node.getChildren("LinkMark")) hide(mark.from, mark.to, owner);
     } else if (node.name === "LinkReference") {

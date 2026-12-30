@@ -7,7 +7,8 @@ import { SyntaxNode, Tree } from "@lezer/common";
 import { getParsedTables } from "../../shared/tableModel";
 import { getDocumentSelectionProjection } from "../documentSelectionState";
 import { MarkdownRange } from "./markdownSyntax";
-import { classifyMarkdownLists } from "./markdownListStructure";
+import { classifyMarkdownLists, markdownListFoldControlAt, markdownListRangeHidden } from "./markdownListStructure";
+import { focusTableEnd } from "../tableBoundaryNavigation";
 
 function columns(text: string, tabSize: number, start = 0): number {
   let column = start;
@@ -208,6 +209,35 @@ function home(view: EditorView): boolean {
   if (!list) return false;
   view.dispatch({ selection: { anchor: head === list.contentFrom ? list.from : list.contentFrom }, scrollIntoView: true }); return true;
 }
+/**
+ * How far a key that moves or deletes backward goes from the control that
+ * folds an item, or null when the caret is not beside one. The control is an
+ * element that cannot be edited, in front of the item's marker; the browser
+ * does neither past it. Before the control stands the end of the row above, or
+ * only indentation and quote marks. A word ends at the start of the row, as it
+ * does before an item without a control.
+ */
+export function backwardFromFoldControl(state: EditorState, by: "character" | "word" | "line"): number | null {
+  const head = state.selection.main.head;
+  if (state.selection.ranges.length !== 1 || !markdownListFoldControlAt(state, head)) return null;
+  const line = state.doc.lineAt(head);
+  if (head === line.from || by === "character") return Math.max(0, head - 1);
+  return line.from + (by === "line" ? 0 : /\S*[ \t]*$/u.exec(line.text.slice(0, head - line.from))!.index);
+}
+function backward(by: "character" | "word" | "line", action: "move" | "extend" | "delete"): (view: EditorView) => boolean {
+  return view => {
+    const main = view.state.selection.main;
+    if (action !== "extend" && !main.empty || !ownsSource(view)) return false;
+    const to = backwardFromFoldControl(view.state, by);
+    if (to === null || to === main.head) return false;
+    // Directly below a table its last cell comes before, and its source is left alone.
+    const table = getParsedTables(view.state.doc).find(table => table.to === to && !markdownListRangeHidden(view.state, table));
+    if (table) return action === "move" && focusTableEnd(view, table);
+    view.dispatch(action === "delete" ? { changes: { from: to, to: main.head }, userEvent: "delete.backward", scrollIntoView: true }
+      : { selection: EditorSelection.single(action === "extend" ? main.anchor : to, to), userEvent: "select", scrollIntoView: true });
+    return true;
+  };
+}
 /** Table boundary keymaps are installed first and retain first refusal. */
 export function createMarkdownListEditing(readOnly = false): Extension {
   const mutate = (action: Parameters<typeof planMarkdownListEdit>[1]) => readOnly ? () => false : edit(action);
@@ -216,6 +246,13 @@ export function createMarkdownListEditing(readOnly = false): Extension {
     { key: "ArrowDown", run: view => vertical(view, true) },
     { key: "Home", run: home },
     { key: "End", run: view => end(view), shift: view => end(view, true) },
+    { key: "ArrowLeft", run: backward("character", "move"), shift: backward("character", "extend") },
+    { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: backward("word", "move"), shift: backward("word", "extend") },
+    ...(readOnly ? [] : [
+      { key: "Backspace", run: backward("character", "delete"), shift: backward("character", "delete") },
+      { key: "Mod-Backspace", mac: "Alt-Backspace", run: backward("word", "delete") },
+      { mac: "Mod-Backspace", run: backward("line", "delete") },
+    ]),
   ]), Prec.high(keymap.of([
     { key: "Enter", run: mutate("enter") },
     { key: "Tab", run: mutate("indent"), shift: mutate("outdent") },

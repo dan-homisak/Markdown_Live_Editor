@@ -423,6 +423,35 @@ try {
       await waitFor(async()=>liveEval("return root.querySelectorAll('.mlrt-markdown-task-control').length===2;"),'task controls after accessibility recovery');
     }
   });
+  await check("backward keys pass the control that folds an item", async () => {
+    // The control is an element that cannot be edited, before the item's marker: by itself the browser
+    // neither moves nor deletes past it.
+    const doc=["Above words","- Bullet","  - Nested","    - Deep","","1. Number","   - Child","","> Quoted",">","> - In quote",">   - Child","","- [ ] Task","  - Child","","End",""].join("\n");
+    const mac=process.platform==="darwin",word=mac?1:2,SHIFT=8,left=modifiers=>key(live,"ArrowLeft","ArrowLeft",37,modifiers),back=modifiers=>key(live,"Backspace","Backspace",8,modifiers);
+    const wrong=[],seen=[];
+    const expect=(label,actual,expected)=>{seen.push(label);if(JSON.stringify(actual)!==JSON.stringify(expected))wrong.push(`${label}: ${JSON.stringify(actual)} instead of ${JSON.stringify(expected)}`);};
+    const selection=()=>liveEval("const main=view.state.selection.main;return [main.anchor,main.head];");
+    try {
+      await writeHostFixture(doc);
+      for(const item of ["- Bullet","- Nested","1. Number","- In quote","- [ ] Task"]) {
+        const at=doc.indexOf(item),line=doc.lastIndexOf("\n",at-1)+1,far=at===line?at-1:line;
+        assert(await liveEval(`return !!root.querySelector('[data-list-from="${at}"]');`),`${item} can be folded`);
+        await select(at);await left(0);expect(`${item}: Left`,await selection(),[at-1,at-1]);
+        await select(at);await left(SHIFT);expect(`${item}: Shift+Left`,await selection(),[at,at-1]);
+        await select(at);await left(word);expect(`${item}: word left`,await selection(),[far,far]);
+        await select(at);await left(word|SHIFT);expect(`${item}: Shift+word left`,await selection(),[at,far]);
+        // Before an indented marker, Backspace moves the item out one level instead.
+        for(const [label,modifiers,from] of [...(at===line?[["Backspace",0,at-1]]:[]),["word Backspace",word,far],...(mac?[["line Backspace",4,far]]:[])]) {
+          const expected=doc.slice(0,from)+doc.slice(at);
+          await select(at);await back(modifiers);expect(`${item}: ${label}`,await source(),expected);
+          if(await source()!==doc)await hostUndo(doc);
+        }
+      }
+    } finally {
+      await writeHostFixture(text);
+    }
+    assert.deepEqual(wrong,[]);return {checked:seen.length};
+  });
   await check("Markdown Enter continuation stays usable with rendering on and off", async () => {
     const states=[];for(const enabled of [true,false]){await setRendering(enabled);const at=text.indexOf("\n",text.indexOf("- Bullet"));await select(at);await key(live,"Enter","Enter",13,0,"\r");const expected=text.slice(0,at)+"\n- "+text.slice(at);await waitFor(async()=>await source()===expected,`Markdown continuation enabled=${enabled}`);await hostUndo(text);states.push({enabled,continued:true});}await setRendering(true);return states;
   });

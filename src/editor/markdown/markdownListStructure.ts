@@ -136,6 +136,11 @@ export function markdownListRangeHidden(state: EditorState, range: MarkdownRange
   return state.field(markdownListField, false)?.hidden.some(hidden => range.from > hidden.from && range.to <= hidden.to) ?? false;
 }
 
+/** Whether the control that folds an item stands at a position, in front of the item's marker. */
+export function markdownListFoldControlAt(state: EditorState, position: number): boolean {
+  return state.field(markdownListField, false)?.items.some(item => item.from === position && item.to > item.foldFrom) ?? false;
+}
+
 function toggleList(view: EditorView, from: number): void {
   if (view.composing || view.compositionStarted) return;
   const value = view.state.field(markdownListField), item = value.items.find(item => item.from === from);

@@ -143,6 +143,15 @@ export function passHiddenLinesBeside(view: EditorView, table: ParsedTable, side
   return true;
 }
 
+/** The caret at the end of a table's last visible cell, where moving back by a character from below leads. */
+export function focusTableEnd(view: EditorView, table: ParsedTable): boolean {
+  const cells = Array.from(view.dom.querySelector<HTMLElement>(`${TABLE_WIDGET_SELECTOR}[data-src-from="${table.from}"]`)
+    ?.querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR) ?? []).filter(cell => !cell.closest(`.${TABLE_HIDDEN_ROW_CLASS}`));
+  const last = cells[cells.length - 1];
+  if (last) focusCellAtEnd(last);
+  return !!last;
+}
+
 function focusRenderedTableCell(
   view: EditorView,
   table: ParsedTable,
