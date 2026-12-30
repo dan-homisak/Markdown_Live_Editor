@@ -1,6 +1,6 @@
 # Rendered comparisons for Markdown that look and work like the stock diff
 
-Status: active. Owner approval: A39, A40, A41, A42.
+Status: complete. Owner approval: A39, A40, A41, A42.
 
 ## Outcome and acceptance
 

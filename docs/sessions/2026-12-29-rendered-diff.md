@@ -1,15 +1,15 @@
 # Session 2026-12-29: rendered diff
 
-Status: open · Updated: 2026-12-29
+Status: closed · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
-  `live-diff-automatic`, pull request 11. Steps 1 to 4 are merged (4270e08)
-- Next step: when all window checks pass on the last commit that changes code, merge and install pull request 11
-- Waiting on a decision: nothing here; pull request 7 (another branch) is open and conflicts with `main` again
+- Done: all five steps of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md) are merged (975252b)
+- Next step: none here. Differences from the stock diff that are left, and what was not exercised, are in milestone 20 of
+  PROGRESS
+- Waiting on a decision: pull request 7 (another branch) is open and conflicts with `main`
 - Uncommitted: nothing
-- Installed: 0.1.260, with steps 1 to 4
+- Installed: 0.1.261, with all steps
 
 ## Direction
 
