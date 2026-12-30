@@ -1457,6 +1457,13 @@ composition sections of those checks.
   of the four spaces of a document's very first line keeps it a code block until a later edit parses
   it again. The Markdown parser does this with its own defaults too; no other place in a document
   was found to do it (milestone 21).
+- **The left arrow stops at the start of a list item that can be folded.** With the caret before the
+  marker of an item that has more than one line, `Left` and `Shift+Left` stay there instead of going to
+  the end of the line above. An item of one line is not affected. Bullets, numbers and tasks behave
+  alike. Older than milestone 21; measured in a window on 2026-12-30. The control that folds the item
+  sits at that position, which is where to look first.
+- **An image or a link without a description cannot be seen at rest.** In `![](a.png)` all of the source
+  is hidden, so nothing shows until the caret is there. Found on 2026-12-30 with the classifier, not in a window.
 - **A replacement rewrites the whole of each cell it changes**, as an edit typed into the cell
   does: elsewhere in that cell `<br/>` becomes `<br>`, `&vert;` the numeric entity, and a
   non-breaking space a space. Replace All does this in every cell it touches. The README says
@@ -1497,8 +1504,9 @@ composition sections of those checks.
 - **No linter** (Q06).
 - **Two advisories remain in the packaging tool**, both moderate, in `minimatch` under
   `@vscode/vsce`. Neither ships. No fixed release was two weeks old on 2026-12-29.
-- **Most performance targets are unmeasured for the current design.** Apart from typing
-  (milestones 7, 18 and 21), the spec's large-file targets were last measured on version 0.1.174.
+- **Most performance targets are unmeasured for the current design.** Apart from typing,
+  searching and comparisons (milestones 7 and 15 to 21), the spec's large-file targets were last
+  measured on version 0.1.174.
 - **Manual coverage never recorded:** OS input method sessions and a screen reader.
 - **`scripts/` is flat**, and some case modules are named for when they were written (P08).
 - **The README screenshot is the only image.** It shows the dark theme.

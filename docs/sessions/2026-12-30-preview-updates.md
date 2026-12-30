@@ -10,7 +10,7 @@ Status: closed · Updated: 2026-12-30
 - Next step: the next steps in PROGRESS.
 - Waiting on a decision: nothing
 - Uncommitted: clean
-- Installed: 0.1.264, with this change
+- Installed: from 0.1.264 on, with this change
 
 ## Direction
 
@@ -36,3 +36,10 @@ Status: closed · Updated: 2026-12-30
 
 - Results are in PROGRESS, milestone 21: about 32 ms a key with a numbered list instead of 58.
 - Checks: all host checks named there; the preview-only run ends on the warning of Q10 as before.
+
+### 3. The documents compared with the code
+
+- Every document was read against the code and corrected where it differed; no behavior changed.
+- Learned: three groups of the release check run in no gate. Run on macOS they showed two faults of
+  the checks and one defect, the left arrow at the start of an item that can be folded. All three
+  are in TESTING and PROGRESS, under known gaps.

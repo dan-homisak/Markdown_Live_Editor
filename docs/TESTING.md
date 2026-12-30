@@ -1,6 +1,6 @@
 # Test plan
 
-Updated: 2026-12-29. What is tested, by which suite, when each suite runs, and whether it passes
+Updated: 2026-12-30. What is tested, by which suite, when each suite runs, and whether it passes
 today. [AGENTS.md](../AGENTS.md) names the commands; this document says which ones a change
 needs. Results of the last full run are in [PROGRESS](PROGRESS.md).
 
@@ -22,16 +22,16 @@ needs. Results of the last full run are in [PROGRESS](PROGRESS.md).
 | Tier | Command | Proves | Time | Gate |
 | --- | --- | --- | --- | --- |
 | Static | `npm run typecheck` | The code type-checks under strict TypeScript | seconds | Yes; `npm test` and every host script compile first |
-| Unit | `npm test` | Pure logic: table model and edits, change validation, clipboard, links, rendering classification, lists, properties, highlighting, fixtures intact; then that the host bundle loads without `node_modules` and survives reordered lifecycle events | about 5 s | Yes |
+| Unit | `npm test` | Pure logic: table model and edits, change validation, clipboard, links, rendering classification, lists, properties, highlighting, fixtures intact; then that the host bundle and the diff worker load without `node_modules` and survives reordered lifecycle events | about 5 s | Yes |
 | Host, core | `npm run test:host` | Stock-versus-live geometry within 0.5 px, then table editing, selection, clipboard, Undo and navigation regressions in a real window | about 35 s | Yes |
-| Host, features | `npm run test:host:structure`, `npm run test:host:toggle`, `npm run test:host:sync`, `npm run test:host:surface`, `npm run test:host:state`, `npm run test:host:find`, `npm run test:host:wikilinks`, `npm run test:host:diff` | Table structure controls; switching editors keeps the viewport; a save that changes no text costs no input while typing; the editing surface around the text: gutter, menus, occurrence highlight, typing resize delay, task markers, automatic paste; find and replace; wikilinks in a workspace folder; rendered comparisons | 10 to 60 s each | Yes |
+| Host, features | `npm run test:host:structure`, `npm run test:host:toggle`, `npm run test:host:sync`, `npm run test:host:surface`, `npm run test:host:state`, `npm run test:host:find`, `npm run test:host:wikilinks`, `npm run test:host:diff` | Table structure controls; switching editors keeps the viewport; a save that changes no text costs no input while typing; the editing surface around the text: gutter, menus, occurrence highlight, typing resize delay, task markers, automatic paste; opening and focus, read-only documents, what is in view after a paste or Undo, font settings; find and replace; wikilinks in a workspace folder; rendered comparisons | 10 to 60 s each | Yes |
 | Host, code colors | `npm run test:host:highlighting` | Code colors match the stock editor | about 30 s | **Not yet**: times out on some runs, see [Suite status](#suite-status) |
-| Host, Live Preview | `npm run test:host:rendering`, `npm run test:host:release` | Marker interactions; the rendering surface: properties, code, tables inside rendering, themes, links, scrolling | about 1 min each | Yes, since 2026-11-13 |
+| Host, Live Preview | `npm run test:host:rendering`, `npm run test:host:release` | Marker interactions; the rendering surface: source, code, tables inside rendering, themes, links, scrolling | about 1 min each | Yes, since 2026-11-13 |
 | Host, Live Preview interactions | `npm run test:host:preview` | Concealment and reveal, lists, links, properties, callouts | about 2 min | **Not yet**: every check passes, but the run reports a console warning, see [Suite status](#suite-status) |
 | Repository | `npm run check:docs`, `npm run check:privacy`, `npm run test:agent` | Agent documents are consistent and name real commands and paths; nothing private would be committed; the hooks and checkers work | seconds | Yes |
 | Install | `./Build_and_Install` | The package builds, installs, and the installed files contain what the build produced | about 15 s | After a merge (decision A36) |
-| Manual | none | OS input methods, screen readers, macOS | | Not automated; say so when a change touches input, focus or accessibility |
-| Performance | benchmark scripts | Typing and scrolling cost on large documents | minutes | No. Last measured on version 0.1.174 |
+| Manual | none | OS input methods, screen readers, the look on Linux | | Not automated; say so when a change touches input, focus or accessibility |
+| Performance | benchmark scripts | Typing and scrolling cost on large documents | minutes | No. These scripts last ran on version 0.1.174; for later numbers see [Known gaps](#known-gaps) |
 
 `npm run test:all` runs every gate above except the install, in order, and stops at the first
 failure. Run it before merging and before anything is released.
@@ -59,10 +59,10 @@ otherwise GitHub waits for a job that never runs, and nothing can be merged.
 | The edit path, revisions, acknowledgements, Undo | `npm test`; `npm run test:host`; `npm run test:host:sync`; while iterating, `node scripts/edh-visual-check.mjs --global-undo-only` and `--editing-reliability-only` |
 | Table rendering, layout, borders, gutter, line numbers | `npm run test:host` and both screenshots opened; for borders and strokes also `node scripts/edh-visual-check.mjs --device-scale=1.25`, `1.5` and `2` |
 | Table editing, selection, clipboard, deletion, navigation | `npm run test:host`; `npm run test:host:structure` for row and column controls |
-| Live Preview: concealment, reveal, lists, links, properties, callouts | Unit tests for the plan or classification; `npm run test:host` because preview changes have broken tables before; `npm run test:host:rendering` and `npm run test:host:release`; then `npm run test:host:preview`, where all 15 checks must pass and the only console entry allowed is the known warning in the status below |
+| Live Preview: concealment, reveal, lists, links, properties, callouts | Unit tests for the plan or classification; `npm run test:host` because preview changes have broken tables before; `npm run test:host:rendering` and `npm run test:host:release`; then `npm run test:host:preview`, where all 15 checks must pass and the only console entry allowed is the known warning in the status below; for list or property editing also `node scripts/edh-markdown-release-check.mjs --lists-only` or `--properties-only`, which no gate runs |
 | Wikilinks: which file a link names, the folder listing, dimming, where a link opens | A failing case first in `src/test/wikiLinkResolution.test.ts` for a lookup rule, or in the workspace-folder cases of `src/test/markdownLinks.test.ts` for what the host opens, lists and answers; `npm run test:host:wikilinks` and its screenshots opened; the Live Preview row above when the rendering of a link changes |
 | Suggestions: the `]]` that `[[` adds, the note and tag lists, their ranking, what a choice writes, the notes the host reads | A failing case first in `src/test/markdownSuggestions.test.ts` for an input rule, a context or what a choice writes, in `src/test/noteSuggestions.test.ts` for ranking, link text or what a note declares, or in the suggestion cases of `src/test/markdownLinks.test.ts` for what the host reads and answers; `npm run test:host:wikilinks` and its `suggest` screenshots opened beside `qa/wikilink-suggest-stock.png`; `node scripts/edh-markdown-release-check.mjs --properties-only` when property editing changes |
-| Selection painting | `node scripts/edh-visual-check.mjs --selection-rendering-only` (composited pixels); `node scripts/edh-selection-parity.mjs` and its screenshots; repeat with `--device-scale=1.5` |
+| Selection painting | `node scripts/edh-visual-check.mjs --selection-rendering-only` (composited pixels), also with `--device-scale=1.5`; `node scripts/edh-selection-parity.mjs` and its screenshots |
 | Code highlighting | `npm run test:host:highlighting`. A run that ends in "token colors timed out" is the known intermittent failure: run it again. A run that reports mismatches is a real failure |
 | Switching between stock and live editors | `npm run test:host:toggle` |
 | Themes, font size, zoom, narrow windows | `node scripts/edh-visual-check.mjs --theme=<name>`; `node scripts/edh-markdown-rendering-check.mjs` with `--light`, `--high-contrast`, `--zoom-one`, `--narrow` |
@@ -89,9 +89,9 @@ a temporary profile, and write screenshots and results to `qa/`, which is local 
 They take the foreground while they run. A lock lets one run at a time on a computer, also when
 they are started from several worktrees; the others wait and say so.
 
-| Script | What it checks | Status 2026-11-13 |
+| Script | What it checks | Status |
 | --- | --- | --- |
-| `scripts/edh-visual-check.mjs` | Stock Monaco against the live editor in one window, with a 0.5 px gate, then 69 named regressions over tables, clipboard, selection, Undo and navigation. Focused runs: `--border-only`, `--table-integrity-only`, `--table-deletion-only`, `--keyboard-navigation-only`, `--arrow-navigation-only`, `--mixed-input-only`, `--editing-reliability-only`, `--global-undo-only`, `--gutter-scroll-only`, `--selection-rendering-only`, `--selection-stroke-only`, `--selection-highlight-only`, `--selection-wrapping-only`, `--occurrence-highlight-only`, `--line-highlight-only`, `--table-line-break-scroll-only` | Passes |
+| `scripts/edh-visual-check.mjs` | Stock Monaco against the live editor in one window, with a 0.5 px gate, then named regressions over tables, clipboard, selection, Undo and navigation, 69 checks with the gate. Focused runs: `--border-only`, `--table-integrity-only`, `--table-deletion-only`, `--keyboard-navigation-only`, `--arrow-navigation-only`, `--mixed-input-only`, `--editing-reliability-only`, `--global-undo-only`, `--gutter-scroll-only`, `--selection-rendering-only`, `--selection-stroke-only`, `--selection-highlight-only`, `--selection-wrapping-only`, `--occurrence-highlight-only`, `--line-highlight-only`, `--table-line-break-scroll-only`, `--table-selection-outline-only`, `--cursor-highlight-only`, `--empty-delete-only`, `--wrapped-selection-only`, `--prose-selection-only` | Passes |
 | `scripts/edh-code-highlighting-check.mjs` | Rendered token styles in stock and live across themes and nine languages | **Intermittent**, see below |
 | `scripts/edh-structure-controls-check.mjs` | The proximity-driven table structure controls and their menus | Passes |
 | `scripts/edh-toggle-check.mjs` | Viewport handoff when switching editors; `--crlf` for CRLF documents | Passes |
@@ -103,10 +103,10 @@ they are started from several worktrees; the others wait and say so.
 | `scripts/edh-diff-check.mjs` | Thirty-nine sections in one window, all run and reported together. A driver extension made for the run opens ordinary `vscode.diff` tabs. The rendered comparison takes the tab, title and preview state of the stock one; rows, text edges, line numbers and colors match it, measured in the same window. The section `pixels:` compares pictures of both on text that looks the same in each, side by side and inline: no pixel of a filled area differs, and letters and edges differ in less than 0.2 percent of the area; in high contrast only side by side, because the stock diff moves old lines by the width of their frame in the inline view. A fill is a place where both pictures have one color all around, and it differs by more than 6 of 255 levels. A stripe is too thin for that, so a straight line of 15 differing CSS pixels across, or 60 down, fails as well, and the thin line beside the scrollbar is compared on its own. Left out are the marks of words in the middle of the stock scrollbar and, inline, the red marks; in high contrast up to 200 pixels of fills are allowed, for the empty frames only stock draws. It also shows that rows of changed text in a cell join. The section `pixel states:` does the same with the pointer over the text and over the marks, with the slider and the marks held, and with text selected, side by side; held sliders not in high contrast, where the stock one vanishes. The word at the caret is marked in the side with the focus and not in the other one, in text and in cells. Selected table cells can be read in every theme, measured on the picture. Unchanged lines stand at the same height through the whole document, whichever side leads, and in every frame while the wheel turns. Next and previous stop on the stock diff's lines. The modified side takes edits, Undo and Save; the original takes none. Back to raw and forth with unsaved changes. Find acts on the side that has the focus; a task command there is refused in the original. Undo of a cell edit and next and previous from a cell leave the focus on the modified side. A change in a folded callout or in a table's row of dashes is visible. A changed cell stands out from its neighbors as much as a changed word from its text, by the painted colors, and changed characters from their cell as much as a changed word from its line. Tables show added, removed and edited rows, columns and cells, with their rows level, also when cells wrap and while one is typed in, and next and previous go through the rows of a table higher than the window. Hatched rows select nothing, and go when the table they were made for does. The arrows between the sides have the place, size, colors and labels of the stock ones, and a mouse press on one brings over a changed line, removed and added lines, table rows, a selected word, two words, selected cells, a selected row, text in a cell, and the cells and text of a drag between a table and text, in a CRLF file, each with one Undo. After a short turn of the wheel each arrow is still beside its change. In the inline view numbers, removed and added lines and arrows stand where the stock ones do, every line both sides have has its two numbers at one height, also in tables, removed lines can be selected and copied, and keys stay in them. A comparison without much room is inline until it gets some, and the view commands do what the stock ones do. Unchanged regions have their bars, lines, headings and shading where the stock diff has them, side by side and inline; bars open by click, drag, icon, double click, heading, a caret and Find, also inside a table; keys pass over them; a table that lies in one as a whole is not drawn until a caret gets there; none of several carets stays in hidden lines; what Replace All changes in hidden rows shows. Backspace and Delete join lines over a gap, removed lines and a bar and lose nothing hidden. The original keeps its code colors when a setting changes. Both texts show and take edits while a slow comparison runs. CRLF against LF is no change and is kept on save. A comparison another extension waits on keeps its tab and takes the rendered one with it when it closes, and a provided document is read-only and has no arrows. In a repository made for the run, the comparison Source Control opens is replaced with its title, and the staged version is read-only. With the setting for it on, comparisons open rendered by themselves: from a command, from the Source Control list with one and two clicks, several faster than a page loads, with unsaved changes, and beside a group that has the keyboard. Going back does not get stuck. Left alone are a comparison read raw while the setting was off, one of a file that is rendered in another group, and one of `git difftool`. The keyboard stays where it was, the first change is in view, and one switched to raw stays raw, also over a reload. The other sections turn the setting off, because they measure the stock diff first. A comparison returns after a window reload, also when its original is gone. Focused runs: `--only=<part of a section name>`, several with commas; `--theme=<name>`. `--measure` adds numbers for a document of 18,000 lines, beside the ordinary live editor on the same document, for 5,000 lines with small edits everywhere, for a table of 2,000 rows, side by side and inline, and for what shows until a comparison is there | Passes since 2026-12-29 |
 | `scripts/edh-selection-parity.mjs` | Captures stock and live selection screenshots side by side, made with trusted mouse input. It asserts nothing: the screenshots are the result | Runs |
 | `scripts/edh-markdown-release-check.mjs --live-preview-only` | Live Preview interactions. Add `--case=<part of a check name>` to run one check | Checks pass; console warning, see below |
-| `scripts/edh-markdown-release-check.mjs` | The whole rendering surface. Focused runs: `--properties-only`, `--code-only`, `--lists-only`, `--scroll-only`, `--fence-navigation-only`, `--interaction-bugs-only`, `--paint-only` | Passes |
+| `scripts/edh-markdown-release-check.mjs` | The rendering surface: source, code, tables inside rendering, themes, links, scrolling. Focused runs: `--code-only`, `--scroll-only`; `--fence-navigation-only` runs one of the Live Preview checks, and `--paint-only` adds a measurement. Three groups run only with their flag, and so in no gate: `--properties-only`, `--lists-only`, `--interaction-bugs-only` | Passes; the three groups: on macOS on 2026-12-30 properties 5 of 5, lists 11 of 12, interaction bugs 21 of 23, see [Known gaps](#known-gaps) |
 | `scripts/edh-markdown-rendering-check.mjs` | Marker interactions. Focused runs: `--geometry-only`, `--mixed-only`, `--lifecycle-only` | Passes |
 | `scripts/render-live-editor-harness.mjs` | The standalone browser harness (`npm run harness`). Obvious regressions only; never evidence of parity | Not a test |
-| `scripts/check-extension-bundle.mjs` | The host bundle loads with only `vscode` and Node built-ins | Passes, in `npm test` |
+| `scripts/check-extension-bundle.mjs` | The host bundle and the diff worker load with only `vscode` and Node built-ins | Passes, in `npm test` |
 | `scripts/check-markdown-host-lifecycle.mjs` | Provider callbacks under reordered permission queries, no document snapshot for a change event without content changes, an edit and an Undo refused for a document that is read-only by its file system, by `files.readonlyInclude` or because an extension only provides its text, and the session of a comparison: a stale edit refused, an original that VS Code released or that is missing, nothing remembered, closed ones forgotten, no listener left; without a VS Code process | Passes, in `npm test` |
 | `scripts/record-markdown-bundle-impact.mjs` | Inventories what esbuild bundled, preserves license notices, records sizes locally | Tool |
 | `scripts/benchmark-markdown-rendering.mjs`, `scripts/benchmark-markdown-release.mjs` | CPU cost of classification, without an editor | Not run since 0.1.174 |
@@ -118,7 +118,8 @@ locations, and it turns updates off so a test window never starts an installer.
 
 ## Suite status
 
-Recorded on 2026-11-13 on Windows.
+Recorded on Windows from 2026-11-13 to 2026-11-16. No host check has run there since milestone 8, so
+editor state and comparisons never have.
 
 | Suite | Status | Evidence |
 | --- | --- | --- |
@@ -133,21 +134,22 @@ Recorded on 2026-11-13 on Windows.
 | Release check, Live Preview only | Not a gate. All 15 checks pass, but the run exits 1 | It reports one console warning from the editor (question Q10) |
 | Code highlighting | Not a gate. Intermittent | Passed 4 of 6 runs; the others timed out. The same on the last commit: 4 of 5 |
 
-### On macOS, recorded 2026-12-29
+### On macOS, recorded 2026-12-30
 
-VS Code 1.150 on macOS, with the corrections of milestone 10.
+VS Code 1.150 on macOS. The last complete run is the one of milestone 21.
 
 | Suite | Status on macOS | Evidence |
 | --- | --- | --- |
 | Visual check | Passes | Both screenshots opened |
-| Editor state | Passes, 11 of 11 sections | Written with milestone 10; seven of the eight sections it had first failed on the build before |
+| Editor state | Passes, 12 of 12 sections | Written with milestone 10; seven of the eight sections it had first failed on the build before |
 | Wikilinks | Passes, 18 of 18 sections | Twelve written with milestone 8, six with milestone 9 |
 | Find and replace, multiple cursors | Passes, 22 of 22 sections | The first complete run on macOS |
+| Rendered comparisons | Passes, 39 of 39 sections | Default theme; the sections about looks also in a light and a high-contrast theme |
 | Rendering check | Passes, 25 of 25 | |
 | Release check, whole surface | Passes, 17 of 17 | |
-| Structure controls, toggle, save and typing, editing surface | Pass | One run each |
-| Release check, Live Preview only | 15 of 15, exits 1 | One run. The console warning of Q10 and nothing else, as on Windows. On 2026-11-16 three runs of six failed other checks as well |
-| Code highlighting | Passes, not a gate | Three runs of three |
+| Structure controls, toggle, save and typing, editing surface | Pass | Every complete run since milestone 10 |
+| Release check, Live Preview only | 15 of 15, exits 1 | The console warning of Q10 and nothing else, as on Windows. It needs a window with the focus, which this run does not emulate. On 2026-11-16 three runs of six failed other checks as well |
+| Code highlighting | Passes, not a gate | Four runs of four, the last on 2026-12-30 |
 
 Until 2026-12-29 the rendering, release and find checks could not pass on macOS, for reasons of
 their own. Two expected the line height of Windows and Linux: 18.9 px for a 14 px font, where
@@ -217,7 +219,7 @@ guides and callout accents are covered by screenshots a person looks at, not by 
 | `test/fixtures/` | Documents written only to be test input | Purpose-built and frozen (decision A23). Each fixture has case identifiers and a stated contract; `src/test/fixtures.test.ts` asserts the contract and compares every file with its hash in `test/fixtures/manifest.json`. Change one only together with the tests that depend on it, then run `npm run fixtures:manifest`. The stress document is generated: `npm run fixtures:gutter` |
 | `samples/` | Documents to open and edit while trying the editor by hand | Free to change at any time. They are never test input: the fixtures test fails if a test or script refers to this folder |
 
-The four fixtures and what reads each are listed in `test/fixtures/README.md`. Checks find their
+The fixtures and what reads each are listed in `test/fixtures/README.md`. Checks find their
 input by case identifier or section heading, never by line number.
 
 Host checks never open a fixture in place. They copy its text into a document in a temporary
@@ -226,15 +228,16 @@ profile, so a check that edits its document cannot damage the fixture.
 ## Unit tests
 
 Plain Node scripts under `src/test/`, one file per area, compiled to `dist/test/` and run by
-Node's test runner, which reports each file as passed or failed and continues after a failure.
-A file fails when any top-level assertion throws.
+Node's test runner, which continues after a failure. Most files are plain scripts: each reports as
+one test and fails when any top-level assertion throws. The others have named tests of their own.
 
 | Area | Files |
 | --- | --- |
-| Table model, structure edits, column sizing, manifest and source contracts | `src/test/smoke.test.ts` |
+| Table model, structure edits, column sizing, manifest and source contracts | `src/test/smoke.test.ts`, `src/test/tableColumnSizing.test.ts` |
 | Table parsing, editing and integrity | `src/test/tableParserReliability.test.ts`, `src/test/tableEditingReliability.test.ts` (10,000-operation fuzz, deletion, mixed selections), `src/test/tableIntegrity.test.ts`, `src/test/tableCellInput.test.ts`, `src/test/sourceProtection.test.ts` |
 | Table keyboard navigation | `src/test/tableKeyboardNavigation.test.ts` |
 | Host edit validation and history | `src/test/documentChangeValidation.test.ts`, `src/test/historyAvailability.test.ts` |
+| Read-only documents, and the values written into the page | `src/test/readOnlyDocument.test.ts`, `src/test/editorHtml.test.ts` |
 | Clipboard, paste escaping, what Automatic paste takes and which positions are inside code | `src/test/clipboard.test.ts`, `src/test/markdownEscape.test.ts`, `src/test/clipboardPasteSource.test.ts`, `src/test/markdownCodeContext.test.ts` |
 | The typing resize delay | `src/test/tableResizeDelay.test.ts` |
 | Selection state, painting and occurrence highlight | `src/test/selection.test.ts`, `src/test/highlighting.test.ts`, `src/test/markdownSelectionWrapping.test.ts` |
@@ -248,7 +251,7 @@ A file fails when any top-level assertion throws.
 | Lists, properties, links | `src/test/markdownListStructure.test.ts`, `src/test/markdownProperties.test.ts`, `src/test/markdownLinks.test.ts` |
 | Wikilinks: every lookup rule over a listing of file names, the shape of a status request and of its answer, and the answers an editor keeps, which stay painted until replaced and stay bounded; in the bundled host with mocked VS Code APIs, which file opens, in which editor and at which position, what a missing note reports, that no text from the document can form a link in a notification, a link into the same note, a note that is already open, a link followed before the folder is listed with an edit queued behind it, a note beside the linking one opening without a listing, a file search that never answers, a listing that was cut off or failed and the notice once one works, the answers about which names exist, one listing for several file events and no notice for an unchanged one, an editor that never asked not being told, and the watcher kept for the newer of two editors of one document and released when the last closes | `src/test/wikiLinkResolution.test.ts`, `src/test/markdownLinks.test.ts` |
 | Suggestions: `[[` adding `]]`, `]` and Backspace, which link or tag the caret is typing, what a choice writes, the completion sources; what a note declares, matching and ranking, the shortest link text that opens a note, tag counts, the shape of a request and of its answer; in the bundled host, notes and aliases from the folder, tags from saved notes and from an open editor, a note over the size limit and other files left unread, one reading for many questions, a saved note read again, and nothing read outside a folder | `src/test/markdownSuggestions.test.ts`, `src/test/noteSuggestions.test.ts`, `src/test/markdownLinks.test.ts` |
-| Comparisons: the change model and its verification, the diff engine's wrapper, colors and gaps in the editor state, leveling two sides, next and previous, the marks beside the scrollbar, syntax a change reveals, which tabs may be replaced, and in tables which rows, columns and cells belong together and how high rows are, what an arrow brings over, what the inline view shows, and which unchanged lines are left out and how keys and deletions treat them | `src/test/diffModel.test.ts`, `src/test/diffRevert.test.ts`, `src/test/selectedSource.test.ts`, `src/test/diffComputer.test.ts`, `src/test/diffService.test.ts`, `src/test/tableMatch.test.ts`, `src/test/tableDiff.test.ts`, `src/test/tableLeveling.test.ts`, `src/test/comparisonField.test.ts`, `src/test/alignment.test.ts`, `src/test/inlineLayout.test.ts`, `src/test/inlineView.test.ts`, `src/test/wovenTables.test.ts`, `src/test/regions.test.ts`, `src/test/comparisonNavigation.test.ts`, `src/test/sourceReveal.test.ts`, `src/test/comparison.test.ts` |
+| Comparisons: the change model and its verification, the diff engine's wrapper, colors and gaps in the editor state, leveling two sides, next and previous, the marks beside the scrollbar, syntax a change reveals, which tabs may be replaced, which comparisons open rendered by themselves, and in tables which rows, columns and cells belong together and how high rows are, what an arrow brings over, what the inline view shows, and which unchanged lines are left out and how keys and deletions treat them | `src/test/diffModel.test.ts`, `src/test/diffRevert.test.ts`, `src/test/selectedSource.test.ts`, `src/test/diffComputer.test.ts`, `src/test/diffService.test.ts`, `src/test/tableMatch.test.ts`, `src/test/tableDiff.test.ts`, `src/test/tableLeveling.test.ts`, `src/test/comparisonField.test.ts`, `src/test/alignment.test.ts`, `src/test/inlineLayout.test.ts`, `src/test/inlineView.test.ts`, `src/test/wovenTables.test.ts`, `src/test/regions.test.ts`, `src/test/comparisonNavigation.test.ts`, `src/test/sourceReveal.test.ts`, `src/test/comparison.test.ts`, `src/test/automaticComparisons.test.ts` |
 | Two editors on one page: selection, clipboard and page-wide listeners stay apart | `src/test/editorScope.test.ts` |
 | Code highlighting | `src/test/codeHighlighting.test.ts` |
 | Fixtures | `src/test/gutterFixture.test.ts` (the stress document keeps its promised shape), `src/test/fixtures.test.ts` (hashes, each fixture's contract, and no reference to the samples) |
@@ -303,10 +306,16 @@ focus.
 - Three rules of milestone 10 have no check: focus waits for the end of the press that brought
   it, the focus that returns to a cell after Undo yields to the find box and to composition, and a
   remembered copied line is forgotten at the next copy.
-- Of large-document performance only typing has been measured since version 0.1.174, by hand
-  (milestones 7, 18 and 21 in PROGRESS). No gate times it; two unit tests count the work.
-- Unit tests report per file, not per assertion: a failing file names its first failed
-  assertion only.
+- Of large-document performance, typing, searching and the opening and scrolling of comparisons have
+  been measured since version 0.1.174, with `--measure` of the find and comparison checks and by hand
+  (milestones 7 and 15 to 21 in PROGRESS). No gate times it; two unit tests count the work.
+- Most unit test files report as one test: a failing one names its first failed assertion only.
+- The property, list and interaction-bug groups of the release check run in no gate. Three of their
+  checks fail on macOS. The list check that enters a checkbox found a defect: the left arrow at the
+  start of an item that can be folded (PROGRESS). The other two are faults of the checks: one copies
+  with `Ctrl` instead of `Cmd`, the other sends `Shift`+wheel, which macOS itself turns into sideways
+  scrolling, so the page moves instead and the drag that follows misses the scrollbar. With `Cmd` the
+  first passes, and a drag by itself scrolls the table.
 - Nothing checks the keys held while a suggestion list waits for the host: the host answers
   faster than a check can press a key, and the plugin that holds them needs a real view. Their
   rules are in `src/editor/markdown/markdownSuggestions.ts` only.

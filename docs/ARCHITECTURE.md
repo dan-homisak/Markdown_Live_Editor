@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-02. A map for finding code and for knowing which side owns what. When it
+Updated: 2026-12-30. A map for finding code and for knowing which side owns what. When it
 disagrees with the code, the code is right and this file needs fixing. Behavior is described in
 the [README](../README.md) and the [design spec](DESIGN_SPEC.md).
 
@@ -45,25 +45,25 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | Path | Role |
 | --- | --- |
 | `src/extension.ts` | The host side: activation, commands, the editor provider, the edit queue, link opening, settings, and the HTML shell with its Content Security Policy |
-| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), the wrapper around the diff engine (`src/host/diffComputer.ts`), and the worker thread it runs in (`src/host/diffService.ts`, `src/host/diffWorker.ts`) |
+| `src/host/` | Host code kept out of the entry file: the listing of a workspace folder's file names that wikilinks are looked up in (`src/host/workspaceNoteIndex.ts`), the tags and aliases read from its notes for suggestions (`src/host/workspaceNoteMetadata.ts`), whether VS Code would refuse to edit a document (`src/host/documentAccess.ts`), which stock comparisons open rendered by themselves (`src/host/automaticComparisons.ts`), the view commands that write the stock diff settings (`src/host/diffSettings.ts`), the original and the changes of an open comparison (`src/host/comparisonSession.ts`), the wrapper around the diff engine (`src/host/diffComputer.ts`), and the worker thread it runs in (`src/host/diffService.ts`, `src/host/diffWorker.ts`) |
 | `src/webview/liveEditor.ts` | Webview entry: creates the editor, talks to the host, tracks pending edits and acknowledgements |
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
-| `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview |
-| `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, what cell highlights share (`src/editor/cellHighlight.ts`), and the height of a row around its letters (`src/editor/rowMetrics.ts`) |
+| `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview; which blocks an edit changed (`src/editor/markdown/markdownRenderTree.ts`), headings, footnotes and list numbers (`src/editor/markdown/markdownDocumentIndex.ts`), suggestions (`src/editor/markdown/markdownSuggestions.ts`), dimmed wikilinks (`src/editor/markdown/markdownWikiLinkStatus.ts`), and what counts as inside code (`src/editor/markdown/markdownCodeContext.ts`) |
+| `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, what cell highlights share (`src/editor/cellHighlight.ts`), the height of a row around its letters (`src/editor/rowMetrics.ts`), which of two editors on a page an event belongs to (`src/editor/editorScope.ts`), lines left out of view (`src/editor/hiddenLines.ts`), and refusing edits in a read-only document (`src/editor/readOnlyDocument.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
-| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), what is drawn for each row of a wrapped line (`src/editor/diff/rowEnds.ts`), the line with the caret (`src/editor/diff/caretLine.ts`), the signs beside changed lines (`src/editor/diff/signs.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), what each editor shows in the inline view (`src/editor/diff/inlineView.ts`) and the old rows drawn into its tables (`src/editor/diff/wovenTables.ts`), which unchanged lines are left out (`src/editor/diff/regions.ts`) and the bars in their place (`src/editor/diff/regionBar.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
+| `src/editor/diff/` | A comparison in the page: the two panes (`src/editor/diff/comparisonPanes.ts`), the read-only editor of the original (`src/editor/diff/originalEditor.ts`), the colors and gaps (`src/editor/diff/comparisonField.ts`), what is drawn for each row of a wrapped line (`src/editor/diff/rowEnds.ts`), the line with the caret (`src/editor/diff/caretLine.ts`), the signs beside changed lines (`src/editor/diff/signs.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), which source a selection shows (`src/editor/diff/selectedSource.ts`), what each editor shows in the inline view (`src/editor/diff/inlineView.ts`, cut into pieces by `src/editor/diff/inlineLayout.ts`) and the old rows drawn into its tables (`src/editor/diff/wovenTables.ts`), which unchanged lines are left out (`src/editor/diff/regions.ts`, `src/editor/diff/comparisonRegions.ts`), the bars in their place (`src/editor/diff/regionBar.ts`) and opening them (`src/editor/diff/regionHandles.ts`), next and previous and the marks beside the scrollbar (`src/editor/diff/comparisonNavigation.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
 | `src/editor/multiCursor.ts` | Multiple cursors: turning them on, the keys that act while several exist, the occurrence commands, mouse cursors and column selection |
-| `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), how several selections are copied and pasted (`src/shared/multiCursorModel.ts`), the changes of a comparison (`src/shared/diffModel.ts`), those in its tables (`src/shared/tableDiff.ts`), the edits that bring them over (`src/shared/diffRevert.ts`, `src/shared/tableRevert.ts`) and which rows and columns belong together (`src/shared/tableMatch.ts`), and which comparisons may lose their tab, with what is stored about them (`src/shared/comparison.ts`) |
+| `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), how several selections are copied and pasted (`src/shared/multiCursorModel.ts`), the changes of a comparison (`src/shared/diffModel.ts`), those in its tables (`src/shared/tableDiff.ts`), the edits that bring them over (`src/shared/diffRevert.ts`, `src/shared/tableRevert.ts`) and which rows and columns belong together (`src/shared/tableMatch.ts`), and which comparisons may lose their tab, with what is stored about them (`src/shared/comparison.ts`); the values written into the page (`src/shared/editorHtml.ts`), and the messages and state for code highlighting, scroll position and Undo (`src/shared/codeHighlighting.ts`, `src/shared/editorViewState.ts`, `src/shared/historyAvailability.ts`) |
 | `src/highlighting/` | Host-side grammar and theme collection for code blocks |
-| `src/test/` | Node tests, one file per area, run with plain `node` after compilation |
+| `src/test/` | Node tests, one file per area, run by Node's test runner after compilation |
 | `media/` | Stylesheets and the bundled webview script. `media/liveEditor.js` is generated by `npm run compile` and ignored by git |
 | `scripts/` | Build, install, host-check and benchmark scripts; see [TESTING](TESTING.md#suites) |
 
 ## Messages
 
-There is no single protocol file. Most message shapes are declared in the two entry files; the
-code-highlighting and link requests are declared in `src/shared/`. Search for a message's `type`
+There is no single protocol file. Most message shapes are declared in the two entry files; those
+for code highlighting, links, wikilinks, suggestions and comparisons are declared in `src/shared/`. Search for a message's `type`
 string on both sides before changing it.
 
 | Host to webview | Purpose |
@@ -76,23 +76,23 @@ string on both sides before changing it.
 | `markdownTaskCommand`, `markdownLinkCommand` | Command Palette actions aimed at the caret |
 | `findCommand` | Open find, or find and replace, from the Command Palette |
 | `comparison` | The changes between the two sides, with a fingerprint of the modified text they were computed from, and the original when it is new. The page drops one computed from another text |
-| `comparisonCommand` | Go to the next or the previous change, collapse or show all unchanged regions |
+| `comparisonCommand` | Go to the next or the previous change, collapse or show all unchanged regions, or let the width choose between the two views again |
 | `markdownLinkResult` | Outcome of a link request |
 | `revealSourcePosition` | Put the caret at a line and column and bring it to the top: a link into this document was followed, here or in another editor |
 | `wikiLinkStatus`, `wikiLinksChanged` | Which of the asked wikilink targets exist; and that files were created or deleted, so earlier answers are stale |
 | `suggestions` | Notes or tags for a `requestSuggestions`, at most fifty, each with the text to write |
-| `codeHighlightingConfiguration`, `codeHighlighting`, `refreshCodeHighlighting` | Grammar and theme data, tokens, and invalidation |
+| `codeHighlightingConfiguration`, `codeHighlighting`, `refreshCodeHighlighting` | Grammar and theme data, tokens (no longer asked for), and invalidation |
 
 | Webview to host | Purpose |
 | --- | --- |
 | `ready` | The webview can receive the document |
 | `change` | An edit claim (next section) |
 | `editorCommand` | Undo or Redo, which must run against the host document; carries the text and revision it was issued on |
-| `viewState` | Reply to `captureViewState`, sent after pending edits are flushed |
+| `viewState` | Scroll and caret state: sent at the start and while scrolling, and as the reply to `captureViewState`, then after pending edits are flushed |
 | `openMarkdownLink` | Request to open a link; the host derives the target from source again |
 | `resolveWikiLinks` | Ask which wikilink targets in view name an existing file. It changes nothing and does not wait behind edits |
 | `requestSuggestions` | Ask for notes matching what is typed after `[[`, or for tags matching a tag being typed, with the tags the note already lists. It carries no file name, changes nothing and does not wait behind edits |
-| `requestCodeHighlightingConfiguration`, `requestCodeHighlighting` | Ask for grammar data or tokens |
+| `requestCodeHighlightingConfiguration`, `requestCodeHighlighting` | Ask for grammar data; the page no longer sends the second, which asks for tokens |
 | `openClipboardSettings`, `debug` | Open the settings page; diagnostics for the output channel |
 
 ## The edit path
@@ -106,9 +106,11 @@ touching anything near it.
    the `baseRevision` it was computed on.
 2. The host handles changes one at a time on a promise queue. It drops a change whose base
    revision predates the **conflict floor**, and rejects one from a revision it never sent.
-3. `validateDocumentChangeClaim` (`src/shared/documentChangeValidation.ts`) checks the claim
-   against the live document text. A task toggle is additionally checked to be one character and
-   the document writable.
+3. The host refuses every edit of a document that VS Code would not let be edited, and drops Undo and
+   Redo there (`src/host/documentAccess.ts`). `validateDocumentChangeClaim`
+   (`src/shared/documentChangeValidation.ts`) then checks the claim against the live document text. For
+   a task toggle the host first asks again whether the document can be edited, and checks that the
+   edit is one character.
 4. The host applies the ranges with a `WorkspaceEdit`, so the edit enters VS Code's Undo stack,
    and compares the result with the claimed final text. Sequential groups are verified between
    steps.
@@ -258,8 +260,8 @@ gives. `markdownRendering.enabled` reconfigures the editor in place through a co
 Which file a wikilink names is decided by a pure function over a listing of file names
 (`src/shared/wikiLinkResolution.ts`); the rules are in section 6 of the spec. The host owns the
 listing (`src/host/workspaceNoteIndex.ts`): one per workspace folder, made by one file search
-when a live editor in that folder first follows or shows a wikilink, held in memory, made again
-at most twice a second while files are created or deleted, one search at a time, and dropped
+when a live editor in that folder first follows or shows a wikilink or asks for suggestions, held in
+memory, made again at most twice a second while files are created or deleted, one search at a time, and dropped
 with its watcher when the last editor that used it closes. Editors are counted by their own
 session token, so two editors of one document are two users. Opening a link uses the listing
 inside the existing link request, after the same session, revision and source checks, so the
@@ -381,8 +383,8 @@ tree, without parsing.
 Code blocks are colored with VS Code's own grammars and the active theme. The host collects
 grammar and theme data (`src/highlighting/`) and hands it to the webview with the Oniguruma
 WebAssembly binary from `dist/onig.wasm`; the webview tokenizes
-(`src/editor/markdown/browserCodeHighlighting.ts`). The host can also tokenize on request. Nothing
-is downloaded. Until that engine is ready, and whenever it is unavailable, the six CodeMirror
+(`src/editor/markdown/browserCodeHighlighting.ts`). The host still answers
+`requestCodeHighlighting` with tokens, but the page no longer asks. Nothing is downloaded. Until that engine is ready, and whenever it is unavailable, the six CodeMirror
 grammars bundled in `src/editor/markdown/markdownBlocks.ts` color the code instead.
 
 ## Build and package
@@ -392,8 +394,8 @@ grammars bundled in `src/editor/markdown/markdownBlocks.ts` color the code inste
   worker beside it, and copies the WebAssembly asset.
 - The package holds twelve files: the manifest, README, license, third-party notices, the host
   bundle, diff worker and WebAssembly binary from `dist/`, and the five files in `media/`. `.vscodeignore`
-  excludes everything and then lets exactly those back in, so a new file ships only when it is
-  added there on purpose.
+  excludes everything, then lets back in the files outside `media/` by name and everything in
+  `media/`. A new file in `media/` ships by itself; any other only when it is added there on purpose.
 - `scripts/build-and-install.mjs` installs from the lockfile, packages, reinstalls into the local
   VS Code and compares the installed files with the build byte for byte. It refuses anything but a
   clean `origin/main` unless it is given `--try`. The version is the one in `package.json` plus the

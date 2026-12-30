@@ -1,6 +1,6 @@
 # Engineering workflow
 
-Updated: 2026-12-29. This workflow complements [AGENTS.md](../AGENTS.md). What to test and with
+Updated: 2026-12-30. This workflow complements [AGENTS.md](../AGENTS.md). What to test and with
 which suite is in [TESTING](TESTING.md); what ran, and when, is in [PROGRESS](PROGRESS.md); where
 the guidance came from is in [RESEARCH](RESEARCH.md).
 
