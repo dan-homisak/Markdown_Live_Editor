@@ -1578,8 +1578,35 @@ On macOS with VS Code 1.150, on the finished tree:
 Not exercised: a real input method or screen reader, Windows, a remote or virtual folder, and a very
 large folder of notes. Composition was tested through the browser's own test interface only.
 
+## Milestone 25: Home and End (2026-12-30)
+
+Decision A54. macOS binds Home and End to scrolling the document, and the editor handled them only in list items and with
+several cursors. In a table cell and in ordinary text they left the caret where it was and scrolled to the start or the end.
+
+- In a cell and in text they go to the edge of the visible row, and extend a selection with Shift. With whole cells selected
+  they go along the row. Shift+Home after Shift+End turns the selection around where it started, as in the stock editor.
+- The check of these keys passed all along: a simulated key brings no system command unless it is given one. It now sends the
+  commands macOS does.
+- That check, `--keyboard-navigation-only`, was in no gate. Its steps for wrapped cells had failed unnoticed since cells render
+  their text, because it read the text before the focus replaced it. It is corrected and runs with `npm run test:host`.
+
+### Verification
+
+On macOS with VS Code 1.150:
+
+- `npm test`: 299 unit tests pass, and both bundle checks.
+- The key check failed before the change and passes after it: eight steps in cells, with none of them scrolling, and twenty-six in
+  a heading, a list item, an indented and a wrapped line.
+- The visual, find, comparison (40 of 40), rendering and whole-surface release checks pass.
+- `--arrow-navigation-only`, which is in no gate, stops while it prepares a cell with four rows. It does so on `main` without this
+  change as well.
+
+Not exercised: Windows and Linux, where the keys worked before through the browser.
+
 ## Known gaps and findings
 
+- **The check of arrow keys in one exact table does not run** (milestone 25): `--arrow-navigation-only` cannot make the cell with four
+  rows it needs, so the steps after that are not covered. It is run by hand only, and when it broke is not known.
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
   `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written
   without the quotes Obsidian expects there; an open note other than the one being edited
