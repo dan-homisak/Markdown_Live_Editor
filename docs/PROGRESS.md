@@ -1621,7 +1621,13 @@ rendered comparison and a stock diff. It opens one list, which the README descri
 
 ### Verification
 
-VERIFICATION26
+On macOS with VS Code 1.150:
+
+- `npm test`: 310 unit tests pass, and both bundle checks.
+- The section "choose" of the comparison check passes in the default theme, and its pictures were looked at enlarged.
+- The structure, save, editing surface, wikilink and title checks pass.
+- Still to run on this code: the comparison check as a whole and its new section in a light theme, and the visual, key, toggle, state,
+  find, rendering and release checks.
 
 Not exercised: Windows, Linux, a remote window, where the saves are not listed, and a repository with a very long history.
 
