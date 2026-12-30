@@ -13,7 +13,42 @@ export interface ComparisonState {
 /** Stands where a fingerprint goes while the changes are still being looked for. It matches no text. */
 export const NOT_COMPARED = "";
 
+export interface ViewModeOptions {
+  /** `diffEditor.renderSideBySide` */
+  sideBySide: boolean;
+  /** `diffEditor.useInlineViewWhenSpaceIsLimited` */
+  inlineWhenNarrow: boolean;
+  /** `diffEditor.renderSideBySideInlineBreakpoint`, in CSS pixels */
+  breakpoint: number;
+}
+
+export interface RegionOptions {
+  /** `diffEditor.hideUnchangedRegions.enabled` */
+  enabled: boolean;
+  /** `diffEditor.hideUnchangedRegions.contextLineCount`: lines that stay beside a change. */
+  contextLines: number;
+  /** `diffEditor.hideUnchangedRegions.minimumLineCount`: fewer lines than this are not worth hiding. */
+  minimumLines: number;
+  /** `diffEditor.hideUnchangedRegions.revealLineCount`: how many show with one click. */
+  revealLines: number;
+}
+
+/** `editor.renderLineHighlight`: how the line with the caret is marked, in the text and beside it. */
+export interface CaretLineOptions {
+  text: boolean;
+  numbers: boolean;
+  /** `editor.renderLineHighlightOnlyWhenFocus` */
+  focusedOnly: boolean;
+  /** Whether the caret has a mark on the scrollbar: not `editor.hideCursorInOverviewRuler`. */
+  ruler: boolean;
+  /** `editor.overviewRulerBorder`: the thin line around the place of the scrollbar. */
+  rulerBorder: boolean;
+}
+
 export interface ComparisonOptions {
+  view: ViewModeOptions;
+  caretLine: CaretLineOptions;
+  regions: RegionOptions;
   /** `diffEditor.renderIndicators`: the + and - beside changed lines. */
   indicators: boolean;
   /** `diffEditor.renderGutterMenu`: the arrows between the sides. */
@@ -21,7 +56,9 @@ export interface ComparisonOptions {
 }
 
 export interface ComparisonMessage extends ComparisonState { type: "comparison" }
-export interface ComparisonCommandMessage { type: "comparisonCommand"; command: "nextChange" | "previousChange" }
+export const COMPARISON_COMMANDS = ["nextChange", "previousChange", "automaticView", "collapseAllRegions", "showAllRegions"] as const;
+export type ComparisonCommand = typeof COMPARISON_COMMANDS[number];
+export interface ComparisonCommandMessage { type: "comparisonCommand"; command: ComparisonCommand }
 
 /** A short stand-in for a text, to tell whether two sides mean the same one. */
 export function comparisonFingerprint(text: string): string {
@@ -40,6 +77,11 @@ export function isMarkdownSide(side: ComparisonSide): boolean {
   return /\.(?:md|markdown)$/iu.test(side.path);
 }
 
+/** `git difftool` puts versions into such a directory and removes them when the comparison closes. */
+function isDifftoolFile({ scheme, path }: ComparisonSide): boolean {
+  return scheme === "file" && /\/git-blob-[^/]+\/[^/]+$/u.test(path);
+}
+
 /**
  * Where a rendered diff may open. An extension can hold its comparison open while it waits for an
  * answer and take the closing of that tab as a refusal, so only comparisons made from ordinary
@@ -47,7 +89,7 @@ export function isMarkdownSide(side: ComparisonSide): boolean {
  */
 export function comparisonPlacement(original: ComparisonSide, modified: ComparisonSide): "replace" | "beside" | null {
   if (!isMarkdownSide(original) || !isMarkdownSide(modified)) return null;
-  return REPLACEABLE_SCHEMES.has(original.scheme) && REPLACEABLE_SCHEMES.has(modified.scheme) ? "replace" : "beside";
+  return [original, modified].every(side => REPLACEABLE_SCHEMES.has(side.scheme) && !isDifftoolFile(side)) ? "replace" : "beside";
 }
 
 /** Which original belongs to an open comparison. Kept so that a comparison survives a reload; never any content. */

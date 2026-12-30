@@ -94,6 +94,11 @@ repository.
    measurement differs by more than 0.5 px.
 2. Open `qa/edh-stock.png` and `qa/edh-live.png` and compare them. A passing run is necessary;
    when layout changed, it is not sufficient.
+3. Cut the same small area out of both pictures and enlarge it at least three times, for every
+   state and theme the change touches. A whole window made smaller hides stripes, doubled edges
+   and strokes that are too thick, and boxes and computed styles can agree while the picture does
+   not. Better still, compare the pixels, as the section `pixels:` of
+   `scripts/edh-diff-check.mjs` does.
 
 **What parity means**
 
@@ -106,6 +111,10 @@ repository.
 - Mind the coordinate spaces. Monaco measurements are workbench-screen coordinates; webview
   measurements are relative to the webview document. Add Monaco's editor-left offset to live
   boxes before comparing x positions.
+- A fill behind text covers the whole row in the stock editor. The background of an inline element
+  covers only its letters. Use the padding from `src/editor/rowMetrics.ts`.
+- A CSS gradient of a single color is drawn with a grain of one or two levels. Use a background
+  color or an inset shadow where the color has to be exact.
 - Never claim parity from terminal output or from the standalone harness. The harness has no
   Monaco, workbench layout, real editor settings, minimap, sidebar or webview embedding.
 

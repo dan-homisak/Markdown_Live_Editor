@@ -10,7 +10,13 @@ const TOLERANCE = 0.1;
 export interface LineSpan { from: number; to: number }
 
 /** A stretch that starts at the same height on both sides. Unchanged ones have the same lines on both. */
-export interface Segment { original: LineSpan; modified: LineSpan; changed: boolean }
+export interface Segment {
+  original: LineSpan;
+  modified: LineSpan;
+  changed: boolean;
+  /** Only in the inline view: the original's lines stand above the modified ones, or they are rows in the modified table. */
+  inline?: "stacked" | "woven";
+}
 
 /** Where the lines of one side are when no filler is counted. */
 export interface SideLines {
@@ -21,6 +27,8 @@ export interface SideLines {
    * then that of the first line below the block.
    */
   inside(line: number): boolean;
+  /** These lines are drawn as one block, such as a table or the bar for hidden lines. There is nothing to be level between them. */
+  together(line: number, length: number): boolean;
   /** Lines that were on screen and measured, in order. The editor only guesses the height of others. */
   measured: readonly LineSpan[];
   /** Those on screen now. */
@@ -68,7 +76,8 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
     if (length <= 0) return;
     const difference = height(original, old, old + length) - height(modified, now, now + length);
     const hidden = now >= modified.visible.to || now + length <= modified.visible.from;
-    if (length === 1 || (hidden && Math.abs(difference) < TOLERANCE && Math.abs(owed) < TOLERANCE)) {
+    const even = Math.abs(difference) < TOLERANCE && Math.abs(owed) < TOLERANCE;
+    if (length === 1 || (even && (hidden || (original.together(old, length) && modified.together(now, length))))) {
       if (Math.abs(difference) >= TOLERANCE) owed += difference;
       settle(old + length, now + length);
       return;
@@ -79,6 +88,17 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
   };
   for (const segment of segments) {
     const { from: old, to: oldEnd } = segment.original, { from: now, to: nowEnd } = segment.modified;
+    if (segment.inline) {
+      const heightOf = (side: SideLines, span: LineSpan): number => covers(side.measured, span) ? height(side, span.from, span.to) : side.estimate(span);
+      if (segment.inline === "stacked") {
+        owed += heightOf(original, segment.original);
+        // The end of the old lines is level with the start of the new ones.
+        settle(oldEnd, now);
+      }
+      owed -= heightOf(modified, segment.modified);
+      settle(oldEnd, nowEnd);
+      continue;
+    }
     if (segment.changed) {
       owed += covers(original.measured, segment.original) && covers(modified.measured, segment.modified)
         ? height(original, old, oldEnd) - height(modified, now, nowEnd)
@@ -99,12 +119,12 @@ export function levelSides(segments: readonly Segment[], original: SideLines, mo
 /**
  * A line near `line` and the one of the other side whose text belongs at the same height. In a
  * change that is where the change starts, or where it ends if the other side has none of it: the
- * room it leaves there stands above that line.
+ * room it leaves there stands above that line. In the inline view both sides are level below a change.
  */
 export function counterpart(segments: readonly Segment[], side: "original" | "modified", line: number): { line: number; other: number } {
   const other = side === "original" ? "modified" : "original", segment = segmentAt(segments, side, line);
   if (!segment) return { line: 1, other: 1 };
-  const edge = segment[other].from === segment[other].to ? "to" : "from";
+  const edge = segment.inline || segment[other].from === segment[other].to ? "to" : "from";
   return segment.changed ? { line: segment[side][edge], other: segment[other][edge] }
     : { line, other: line - segment[side].from + segment[other].from };
 }
@@ -150,6 +170,7 @@ export function editorLines(view: EditorView, fillers: readonly Filler[], measur
   };
   return {
     inside,
+    together: (line, length) => view.lineBlockAt(doc.line(line).from).to >= doc.line(Math.min(doc.lines, line + length - 1)).from,
     top: line => {
       const place = placeOf(view, line);
       // The top of a line's block includes the filler that stands before the line.
@@ -198,6 +219,13 @@ export function drawnTop(view: EditorView, fillers: readonly Filler[], line: num
   if (first === line) return textTop(view, fillers, line);
   const top = textTop(view, fillers, first), lines = doc.lineAt(block.to).number + 1 - first;
   return top + (block.bottom - top) * (line - first) / lines;
+}
+
+/** Where the line above ends: the same place, but above the filler that stands between the two. */
+export function drawnEnd(view: EditorView, fillers: readonly Filler[], line: number): number {
+  const { doc } = view.state, last = fillers[fillers.length - 1];
+  const filler = line <= doc.lines ? fillerBefore(fillers, doc.line(line).from) : last?.below ? last.height : 0;
+  return drawnTop(view, fillers, line) - filler;
 }
 
 interface FillerHeights { total: number; before(position: number): number; at(position: number): number }

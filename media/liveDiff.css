@@ -1,4 +1,4 @@
-/* A comparison: two editors side by side. The colors, stripes and marks are those of the stock
+/* A comparison: two editors side by side, or one over the other. The colors, stripes and marks are those of the stock
  * diff editor, taken from the same theme colors with the same fallbacks. */
 .mlrt-diff {
   --mlrt-diff-inserted-text: var(--vscode-diffEditor-insertedTextBackground, transparent);
@@ -9,6 +9,9 @@
    * right it keeps room for its scrollbar and the caret. */
   --mlrt-editor-gutter-right-padding: 14px;
   --mlrt-editor-right-padding: 16px;
+  /* Stock columns are whole pixels wide. */
+  --mlrt-editor-gutter-left-padding: round(2.5ch, 1px);
+  --mlrt-editor-line-number-width: round(3ch, 1px);
   position: relative;
   display: flex;
   height: 100%;
@@ -63,9 +66,13 @@
   border-left: 1px solid var(--vscode-surface-border, var(--vscode-diffEditor-border, transparent));
   box-shadow: -6px 0 5px -5px var(--vscode-scrollbar-shadow, transparent);
 }
+/* The line between the sides takes no width from the text in the stock diff: the pane reaches a pixel below the marks instead. */
+.mlrt-diff:not(.mlrt-diff-inline) > .mlrt-diff-pane-modified { margin-right: -1px; }
 
 body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-original {
-  box-sizing: border-box;
+  /* As in the stock diff, the line is beside the pane and takes none of its width. */
+  box-sizing: content-box;
+  margin-right: -1px;
   border-right: 1px solid var(--vscode-diffEditor-border, transparent);
 }
 
@@ -101,47 +108,41 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-modified { --mlrt-diff-line: var(--mlrt-diff-inserted-line); --mlrt-diff-text: var(--mlrt-diff-inserted-text); --mlrt-diff-border: var(--vscode-diffEditor-insertedTextBorder, transparent); }
 .mlrt-diff-original { --mlrt-diff-line: var(--mlrt-diff-removed-line); --mlrt-diff-text: var(--mlrt-diff-removed-text); --mlrt-diff-border: var(--vscode-diffEditor-removedTextBorder, transparent); }
 
-/* The shadows carry the color on through the room beside the text, without any effect on layout. */
+/* Shadows color the whole line, over any background it has of its own, and carry the color on through the room beside the text,
+ * without any effect on layout. A gradient of one color would be drawn with a slight grain, and so miss the stock color. */
 .cm-line.mlrt-diff-line { --mlrt-diff-over: transparent; }
-/* The editor clears the background of the line with the caret while something else is selected. */
 .mlrt-diff .mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line {
-  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
-  box-shadow: var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
+  box-shadow: inset 0 0 0 100000px var(--mlrt-diff-over), inset 0 0 0 100000px var(--mlrt-diff-line),
+    var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
 }
 .cm-line.mlrt-diff-whole { --mlrt-diff-over: var(--mlrt-diff-text); }
 
 /* Code and quotes paint their own fill on a layer below the selection, so the change is painted there, over it. */
 .mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line:is(.mlrt-markdown-block-code, .mlrt-markdown-block-quote)::before {
-  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
-  background-size: auto;
-  box-shadow: inset var(--mlrt-markdown-block-guide-width, 0px) 0 var(--mlrt-markdown-block-accent, transparent), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
+  box-shadow: inset var(--mlrt-markdown-block-guide-width, 0px) 0 var(--mlrt-markdown-block-accent, transparent),
+    inset 0 0 0 100000px var(--mlrt-diff-over), inset 0 0 0 100000px var(--mlrt-diff-line), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-over), var(--mlrt-editor-right-padding) 0 0 0 var(--mlrt-diff-line);
 }
-.mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line.mlrt-markdown-block-quote::before {
-  background-image: linear-gradient(var(--mlrt-diff-over), var(--mlrt-diff-over)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)), repeating-linear-gradient(to right, var(--mlrt-markdown-block-accent) 0 1px, transparent 1px 16px);
-  background-size: auto, auto, calc((var(--mlrt-quote-depth, 1) - 1) * 16px + 1px) 100%;
+/* Forced colors take shadows away, but not images. */
+@media (forced-colors: active) {
+  .mlrt-diff .mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line:not(.mlrt-markdown-block-code, .mlrt-markdown-block-quote),
+  .mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-line.mlrt-markdown-block-code::before,
+  .mlrt-table-widget tr.mlrt-diff-line > :is(.mlrt-table-cell, .mlrt-table-old-cell) { background-image: linear-gradient(var(--mlrt-diff-line) 0 100%); }
 }
-.mlrt-diff-text { background-color: var(--mlrt-diff-text); }
+/* As high as the row, so that rows below each other join (rowMetrics.ts). */
+.mlrt-diff-text, .mlrt-diff-missing { padding-block: var(--mlrt-row-above, 0px) var(--mlrt-row-below, 0px); background-color: var(--mlrt-diff-text); }
+.mlrt-diff-row-end { position: absolute; background-color: var(--mlrt-diff-text); pointer-events: none; }
 
-/* A place where only the other side has text */
-.mlrt-diff-missing {
-  display: inline-block;
-  position: relative;
-  width: 0;
-  height: 1em;
-  vertical-align: text-bottom;
-}
+/* A place where only the other side has text: a bar that takes no room. The color shows twice, as background and as border. */
+.mlrt-diff-missing { border-left: 3px solid var(--mlrt-diff-text); margin-right: -3px; }
+.mlrt-diff-original .mlrt-diff-missing { margin-left: -1px; margin-right: -2px; }
 
-.mlrt-diff-missing::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 3px;
-  background: var(--mlrt-diff-text);
+/* The word under the caret is marked in the side that has the caret. */
+.mlrt-diff-original:not(:focus-within) :is(.mlrt-occurrence, .mlrt-table-occurrence-ring, .mlrt-table-cell[data-mlrt-highlight]),
+.mlrt-diff:has(.mlrt-diff-original:focus-within) .mlrt-diff-modified :is(.mlrt-occurrence, .mlrt-table-occurrence-ring, .mlrt-table-cell[data-mlrt-highlight]) {
+  --mlrt-occurrence-fill: transparent;
+  --mlrt-occurrence-border: transparent;
+  --vscode-editor-wordHighlightTextBackground: transparent;
 }
-
-.mlrt-diff-original .mlrt-diff-missing::before { left: -1px; }
 
 /* A changed line break: the rest of the row */
 .mlrt-diff-line-break {
@@ -167,28 +168,25 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   background-image: linear-gradient(var(--vscode-diffEditorGutter-insertedLineBackground, transparent) 0 100%);
 }
 
-.mlrt-diff-original .mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-source-line {
+.mlrt-diff-original .mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-source-line,
+.mlrt-table-widget tr.mlrt-table-old-row > .mlrt-table-old-number {
   background-image: linear-gradient(var(--vscode-diffEditorGutter-removedLineBackground, transparent) 0 100%);
 }
 
-/* One sign for every row of a wrapped line: 1 px strokes in tiles as high as a row. */
-:is(.cm-gutterElement.mlrt-diff-signed, .mlrt-diff-signed-row > .mlrt-table-source-line)::after {
-  --mlrt-diff-stroke: linear-gradient(transparent calc(50% - 0.5px), currentColor calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
-  --mlrt-diff-upright: linear-gradient(transparent calc(50% - 4px), currentColor calc(50% - 4px) calc(50% + 4px), transparent calc(50% + 4px));
+/* One sign for every row of a wrapped line, in tiles as high as a row. Its strokes are images in `signs.ts`: across, one that is long
+ * and one that is thick; upright, the same, turned. */
+:is(.cm-gutterElement.mlrt-diff-signed, .mlrt-diff-signed-row > :is(.mlrt-table-source-line, .mlrt-table-old-number))::after {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
   right: 3px;
   width: 11px;
-  color: var(--vscode-editor-foreground);
+  background: var(--vscode-icon-foreground, currentColor);
   opacity: 0.7;
-  background: var(--mlrt-diff-stroke) center top / 8px var(--mlrt-editor-line-height, 1.5em) repeat-y,
-    var(--mlrt-diff-upright) center top / 1px var(--mlrt-editor-line-height, 1.5em) repeat-y;
-}
-
-.mlrt-diff-original :is(.cm-gutterElement.mlrt-diff-signed, .mlrt-diff-signed-row > .mlrt-table-source-line)::after {
-  background: var(--mlrt-diff-stroke) center top / 8px var(--mlrt-editor-line-height, 1.5em) repeat-y;
+  mask-size: auto, 100% var(--mlrt-editor-line-height, 1.5em);
+  mask-repeat: repeat, repeat-y;
+  mask-composite: intersect, add;
 }
 
 /* Where the other side has more lines */
@@ -203,15 +201,19 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 /* Rendered tables: the row, stronger the cells that differ, and in them the characters. The header has no shading of its own
  * here. Beside it, or on it, a change would be paler than the same change in the text. */
 :where(.mlrt-diff) .mlrt-table th.mlrt-table-cell { background: transparent; }
-.mlrt-table-widget tr.mlrt-diff-line > .mlrt-table-cell { background-image: linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line)); }
-.mlrt-table-widget tr.mlrt-diff-whole > .mlrt-table-cell,
-.mlrt-table-widget tr > .mlrt-table-cell.mlrt-diff-cell {
-  background-image: linear-gradient(var(--mlrt-diff-text), var(--mlrt-diff-text)), linear-gradient(var(--mlrt-diff-line), var(--mlrt-diff-line));
+.mlrt-table-widget tr.mlrt-diff-line > :is(.mlrt-table-cell, .mlrt-table-old-cell) { box-shadow: inset 0 0 0 100000px var(--mlrt-diff-line); }
+.mlrt-table-widget tr.mlrt-diff-whole > :is(.mlrt-table-cell, .mlrt-table-old-cell),
+.mlrt-table-widget tr > :is(.mlrt-table-cell, .mlrt-table-old-cell).mlrt-diff-cell {
+  box-shadow: inset 0 0 0 100000px var(--mlrt-diff-text), inset 0 0 0 100000px var(--mlrt-diff-line);
 }
 
 /* The cell has the color of changed words already. A second coat has to stand out from that as much
  * as a changed word does from its line. */
-.mlrt-table-cell::highlight(mlrt-diff-cell-text) { background-color: rgb(from var(--mlrt-diff-text) r g b / calc(alpha * 1.8)); }
+[data-mlrt-highlight~="mlrt-diff-cell-text"]::highlight(mlrt-diff-cell-text) {
+  text-decoration: underline var(--mlrt-row-height, 1em) rgb(from var(--mlrt-diff-text) r g b / calc(alpha * 1.8));
+  text-decoration-skip-ink: none;
+  text-underline-offset: calc(-1 * var(--mlrt-row-baseline, 0px));
+}
 
 .mlrt-diff-cell-marks {
   position: absolute;
@@ -229,7 +231,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-cell-frame { outline: 1px dashed var(--mlrt-diff-border); outline-offset: -1px; }
 
 /* Rows that only the other side has */
-.mlrt-table-gap > td { box-sizing: border-box; padding: 0; line-height: 0; }
+.mlrt-table-gap:not(.mlrt-table-old-row) > td { box-sizing: border-box; padding: 0; line-height: 0; }
 .mlrt-table-gap-number {
   position: sticky;
   left: 0;
@@ -241,9 +243,185 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   border-width: 0 1px 1px;
 }
 
+/* Unchanged regions: the lines that can be hidden, and the bar that stands for them. The bar reaches over the numbers and to
+ * the edge of the pane. Its text begins where the text of the document does. */
+.cm-line.mlrt-diff-unchanged {
+  --mlrt-diff-unchanged: inset 0 0 0 100000px var(--vscode-diffEditor-unchangedCodeBackground, transparent), var(--mlrt-editor-right-padding) 0 0 0 var(--vscode-diffEditor-unchangedCodeBackground, transparent);
+}
+.mlrt-diff-pane .cm-editor .cm-line.mlrt-diff-unchanged:not(.mlrt-markdown-block-code, .mlrt-markdown-block-quote) {
+  box-shadow: var(--mlrt-diff-unchanged);
+}
+.mlrt-table-widget tr.mlrt-diff-unchanged > .mlrt-table-cell { box-shadow: inset 0 0 0 100000px var(--vscode-diffEditor-unchangedCodeBackground, transparent); }
+
+.mlrt-diff-bar {
+  position: relative;
+  z-index: 250;
+  height: 24px;
+  margin-left: calc(-1 * var(--mlrt-live-gutter-width));
+  width: calc(100% + var(--mlrt-live-gutter-width) + var(--mlrt-editor-right-padding));
+  font: 13px/14px var(--vscode-font-family, sans-serif);
+  letter-spacing: normal;
+  user-select: none;
+  cursor: default;
+}
+.mlrt-table-widget > .mlrt-diff-bar { position: absolute; left: 0; }
+.mlrt-diff-bar-center {
+  display: flex;
+  height: 24px;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--vscode-diffEditor-unchangedRegionBackground, var(--vscode-editor-background));
+  color: var(--vscode-diffEditor-unchangedRegionForeground, var(--vscode-foreground));
+  box-shadow: inset 0 -5px 5px -7px var(--vscode-diffEditor-unchangedRegionShadow, transparent), inset 0 5px 5px -7px var(--vscode-diffEditor-unchangedRegionShadow, transparent);
+}
+.mlrt-diff-bar-first { display: flex; flex: 0 0 var(--mlrt-live-gutter-width); align-items: center; justify-content: center; }
+.mlrt-diff-bar-row, .mlrt-diff-bar-heading { display: flex; align-items: center; }
+.mlrt-diff-bar-unfold { height: 16px; color: inherit; cursor: pointer; }
+.mlrt-diff-bar-heading { cursor: pointer; }
+.mlrt-diff-bar :is(.mlrt-diff-bar-unfold, .mlrt-diff-bar-heading):hover { color: var(--vscode-editorLink-activeForeground); }
+.mlrt-diff-bar svg { display: block; flex: none; width: 16px; height: 16px; fill: currentColor; }
+.mlrt-diff-bar-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border: solid transparent;
+  border-width: 4px 0 2px;
+  background-clip: padding-box;
+  transition: background-color 0.1s ease-out;
+}
+.mlrt-diff-bar-above { top: -6px; }
+.mlrt-diff-bar-below { top: 18px; }
+.mlrt-diff:not([data-dragged-bar]) .mlrt-diff-bar-handle:hover { background-color: var(--vscode-focusBorder); }
+.mlrt-diff[data-dragged-bar], .mlrt-diff[data-dragged-bar] * { cursor: ns-resize !important; }
+
+/* Rows of a table that are left out keep their cells, where the keys can lead. The first one has the height of the bar. */
+.mlrt-table tr.mlrt-table-hidden-row { height: 0 !important; }
+.mlrt-table tr.mlrt-table-hidden-row.mlrt-table-bar-row { height: 24px !important; }
+.mlrt-table tr.mlrt-table-hidden-row > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(100%);
+}
+
+/* Inline: both editors stand in the same place and have equally wide text. The original lies above, and only its line
+ * numbers and what is gone from the text are to be seen, in room that the modified side leaves for them. */
+.mlrt-diff-inline {
+  /* The numbers of the original come first, then the margin and the numbers of the modified side as ever. */
+  --mlrt-diff-gutter: calc(var(--mlrt-diff-original-numbers, 3ch) + round(2.5ch, 1px) + var(--mlrt-editor-line-number-width, 3ch) + 14px);
+  background: var(--vscode-editor-background);
+}
+.mlrt-diff-inline > :is(.mlrt-diff-pane, .mlrt-diff-actions, .mlrt-diff-overview) { position: absolute; top: 0; bottom: 0; height: auto; }
+.mlrt-diff-inline > .mlrt-diff-pane { left: var(--mlrt-diff-actions-width, 35px); right: 30px; border: 0; box-shadow: none; }
+.mlrt-diff-inline > .mlrt-diff-actions { left: 0; width: var(--mlrt-diff-actions-width, 35px); }
+.mlrt-diff-inline > .mlrt-diff-overview { right: 0; width: 30px; }
+.mlrt-diff-inline > .mlrt-diff-sash { display: none; }
+.mlrt-diff-inline > .mlrt-diff-pane-modified { --mlrt-editor-gutter-left-padding: calc(var(--mlrt-diff-original-numbers, 3ch) + round(2.5ch, 1px)); }
+.mlrt-diff-inline > .mlrt-diff-pane-original {
+  --mlrt-editor-gutter-left-padding: 0px;
+  --mlrt-editor-gutter-right-padding: calc(round(2.5ch, 1px) + var(--mlrt-editor-line-number-width, 3ch) + 14px);
+  z-index: 1;
+  pointer-events: none;
+}
+.mlrt-diff-inline > .mlrt-diff-pane-original .cm-lineNumbers .cm-gutterElement {
+  width: var(--mlrt-diff-gutter);
+  min-width: var(--mlrt-diff-gutter);
+  max-width: var(--mlrt-diff-gutter);
+}
+.mlrt-diff-inline .mlrt-diff-original.cm-editor, .mlrt-diff-inline .mlrt-diff-original .cm-gutters { background: transparent; }
+.mlrt-diff-inline .mlrt-diff-original .cm-content > :not(.mlrt-diff-shown) { visibility: hidden; }
+.mlrt-diff-inline .mlrt-diff-original .cm-content > .mlrt-diff-shown { pointer-events: auto; }
+.mlrt-diff-inline .mlrt-diff-original .mlrt-table-widget:not(.mlrt-diff-shown) .mlrt-table-source-line { visibility: visible; background: transparent; }
+.mlrt-diff-inline .mlrt-diff-original .mlrt-table-widget.mlrt-diff-taken {
+  /* The table's own layout writes its height into the element. */
+  height: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden;
+}
+.mlrt-diff-inline .mlrt-diff-original .mlrt-table-widget.mlrt-diff-taken .mlrt-table-source-line { visibility: hidden; }
+
+/* What belongs to a table of the modified side, such as its menus, can reach over lines of the original. */
+.mlrt-diff-inline:has(> .mlrt-diff-pane-modified .mlrt-table-widget:is(:hover, .mlrt-table-controls-open, .mlrt-clipboard-menu-open)) > .mlrt-diff-pane-modified { z-index: 2; }
+.mlrt-diff-inline .mlrt-diff-modified.cm-editor, .mlrt-diff-inline .mlrt-diff-modified .cm-gutters { background: transparent; }
+/* One bar stands for both. The icon is above the numbers of the modified side. */
+.mlrt-diff-inline > .mlrt-diff-pane-modified .mlrt-diff-bar-first { flex-basis: calc(var(--mlrt-live-gutter-width) - var(--mlrt-diff-original-numbers, 3ch)); margin-left: var(--mlrt-diff-original-numbers, 3ch); }
+/* Below both editors, because either can be the upper one. */
+.mlrt-diff-inline::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 var(--mlrt-diff-actions-width, 35px);
+  width: var(--mlrt-diff-gutter);
+  background: var(--vscode-editorGutter-background, transparent);
+  font-family: var(--mlrt-editor-font-family);
+  font-size: var(--mlrt-editor-font-size);
+}
+
+/* Beside an added line there is none in the original. */
+.mlrt-diff-inline .mlrt-diff-modified .cm-gutterElement.mlrt-diff-number {
+  background: linear-gradient(var(--vscode-diffEditorGutter-removedLineBackground, transparent) 0 100%) left / var(--mlrt-diff-original-numbers, 3ch) 100% no-repeat,
+    linear-gradient(var(--vscode-diffEditorGutter-insertedLineBackground, transparent) 0 100%) right / calc(100% - var(--mlrt-diff-original-numbers, 3ch)) 100% no-repeat;
+}
+
+/* Old rows in the modified table */
+.mlrt-table-old-head { display: table-header-group; }
+.mlrt-table-old-row {
+  --mlrt-diff-line: var(--mlrt-diff-removed-line);
+  --mlrt-diff-text: var(--mlrt-diff-removed-text);
+  --mlrt-diff-border: var(--vscode-diffEditor-removedTextBorder, transparent);
+}
+.mlrt-table-old-cell {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 1ch;
+  border: 0 solid var(--vscode-editorWidget-border, #6a6a6a);
+  border-width: 0 1px 1px 0;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.mlrt-table-old-number + .mlrt-table-old-cell { border-left-width: 1px; }
+.mlrt-table-old-head > tr > .mlrt-table-old-cell { border-top-width: 1px; font-weight: 600; }
+.mlrt-table-old-head + thead > tr:first-child > .mlrt-table-cell { border-top-width: 0; }
+.mlrt-table-old-number {
+  box-sizing: border-box;
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  width: var(--mlrt-live-gutter-width);
+  min-width: var(--mlrt-live-gutter-width);
+  max-width: var(--mlrt-live-gutter-width);
+  padding: 0;
+  vertical-align: top;
+  background-color: var(--vscode-editorGutter-background, var(--vscode-editor-background));
+}
+/* The original's line, where its own editor would show it. */
+.mlrt-table-widget [data-original-line]::before {
+  content: attr(data-original-line);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--mlrt-diff-original-numbers, 3ch);
+  text-align: right;
+  color: var(--vscode-editorLineNumber-foreground, #858585);
+  font-variant-numeric: tabular-nums;
+}
+.mlrt-table-old-row > .mlrt-table-old-number::after { bottom: 0; }
+.mlrt-diff-old-missing { background: rgb(from var(--mlrt-diff-removed-text) r g b / calc(alpha * 1.8)); }
+.mlrt-diff-old-frame { outline-color: var(--vscode-diffEditor-removedTextBorder, transparent); }
+
 /* The whole document at a glance */
 .mlrt-diff-overview {
   position: relative;
+  /* Above the pixel of the modified side that lies below it, with its scrollbar. */
+  z-index: 12;
   flex: 0 0 30px;
   height: 100%;
   overflow: hidden;
@@ -258,28 +436,72 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 .mlrt-diff-marks-modified > div { background: var(--vscode-diffEditorOverview-insertedForeground, rgb(from var(--vscode-diffEditor-insertedTextBackground, rgb(155 185 85 / 20%)) r g b / calc(alpha * 2))); }
 
 .mlrt-diff-viewport { position: absolute; left: 0; right: 0; background: var(--vscode-scrollbarSlider-background, #79797966); }
-.mlrt-diff-viewport:hover { background: var(--vscode-scrollbarSlider-hoverBackground, #646464b3); }
-.mlrt-diff-overview-active .mlrt-diff-viewport { background: var(--vscode-scrollbarSlider-activeBackground, #bfbfbf66); }
+:is(.mlrt-diff-viewport, .mlrt-diff-slider):hover { background: var(--vscode-scrollbarSlider-hoverBackground, #646464b3); }
+.mlrt-diff-track-active > :is(.mlrt-diff-viewport, .mlrt-diff-slider) { background: var(--vscode-scrollbarSlider-activeBackground, #bfbfbf66); }
 
-/* Where the cells that differ are known, only they are framed: a frame around each cell would hide which. */
-body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.mlrt-diff-text, .mlrt-diff-line-break, .mlrt-diff-cell, .mlrt-diff-line:not(:has(.mlrt-diff-cell)) > .mlrt-table-cell) {
-  outline: 1px dashed var(--mlrt-diff-border);
-  outline-offset: -1px;
-}
-
-/* The frame of a line reaches the edge of the pane, where an outline of the line would end at its text. */
-body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line { position: relative; }
-
-body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line:not(.mlrt-markdown-rule-row, .mlrt-markdown-block-frontmatter.mlrt-markdown-block-start)::after {
+/* Each side has the flat scrollbar of the stock editor over its text instead of the system's. It shows while the pointer is over the
+ * side or the text moves. The thin line at its left always shows. The stock editor draws it
+ * across the edge of a canvas, so half of it is cut off and one device pixel at half its color is left, through which the text shows. */
+.mlrt-diff-pane .cm-scroller { scrollbar-width: none; }
+.mlrt-diff-scrollbar { position: absolute; z-index: 11; top: 0; bottom: 0; right: 0; width: 14px; opacity: 0; transition: opacity 0.8s linear; }
+.mlrt-diff-slider { position: absolute; left: 0; right: 0; border-radius: var(--vscode-cornerRadius-small, 4px); background: var(--vscode-scrollbarSlider-background, #79797966); }
+.mlrt-diff-pane-modified .mlrt-diff-slider { border-start-end-radius: 0; border-end-end-radius: 0; }
+:is(.mlrt-diff-pane:hover, .mlrt-diff-scrolling > .mlrt-diff-pane) > .mlrt-diff-scrollbar, .mlrt-diff-scrollbar.mlrt-diff-track-active { opacity: 1; transition: opacity 0.1s linear; }
+.mlrt-diff-ruler { position: absolute; z-index: 10; top: 0; bottom: 0; right: 0; width: 14px; pointer-events: none; }
+.mlrt-diff-ruler > div { position: absolute; display: none; left: calc(1px / var(--mlrt-pixel-ratio, 1)); right: 0; background: var(--vscode-editorCursor-foreground); opacity: 0.7; }
+.mlrt-diff-caret-ruler .mlrt-diff-ruler > div { display: block; }
+.mlrt-editor-shell:has(> .mlrt-table-cell-focused) ~ .mlrt-diff-ruler > div { display: none; }
+.mlrt-diff-ruler-border .mlrt-diff-ruler::after {
   content: "";
   position: absolute;
-  inset: 0 calc(-1 * var(--mlrt-editor-right-padding)) 0 0;
-  border: 1px dashed var(--mlrt-diff-border);
-  pointer-events: none;
+  top: 0;
+  left: calc(1px / var(--mlrt-pixel-ratio, 1));
+  right: 0;
+  height: calc(1px / var(--mlrt-pixel-ratio, 1));
+  background: var(--vscode-editorOverviewRuler-border, transparent);
+  opacity: 0.5;
 }
+.mlrt-diff-ruler-border .mlrt-diff-scrollbar-line::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(1px / var(--mlrt-pixel-ratio, 1));
+  background: var(--vscode-editorOverviewRuler-border, transparent);
+  opacity: 0.5;
+}
+/* Over a removed line of the inline view: the same color as elsewhere, whatever lies below. */
+.mlrt-diff-inline .mlrt-diff-original .mlrt-diff-scrollbar-line::before {
+  background: var(--vscode-editor-background);
+  box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--vscode-editorOverviewRuler-border, transparent) 50%, transparent), inset 0 0 0 100px var(--mlrt-diff-line);
+  opacity: 1;
+}
+.mlrt-diff-inline > .mlrt-diff-pane-original > :is(.mlrt-diff-scrollbar, .mlrt-diff-ruler) { display: none; }
 
-/* These lines draw something of their own there. */
-body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-line.mlrt-diff-line:is(.mlrt-markdown-rule-row, .mlrt-markdown-block-frontmatter.mlrt-markdown-block-start) {
+/* The line with the caret, below every other color (caretLine.ts). */
+.mlrt-diff-caret-row { box-sizing: border-box; display: none; }
+.mlrt-diff-caret-text .mlrt-diff-caret-row { display: block; background: var(--vscode-editor-inactiveLineHighlightBackground, var(--vscode-editor-lineHighlightBackground, transparent)); }
+.mlrt-diff-caret-text .cm-focused .mlrt-diff-caret-row { background: var(--vscode-editor-lineHighlightBackground, transparent); }
+.mlrt-diff-caret-text.mlrt-diff-caret-framed .mlrt-diff-caret-frame { border: var(--mlrt-diff-caret-border) solid var(--vscode-editor-lineHighlightBorder); }
+.mlrt-diff { --mlrt-diff-caret-border: 2px; }
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff { --mlrt-diff-caret-border: 1px; }
+.mlrt-diff-caret-numbers .cm-lineNumbers .cm-activeLineGutter { box-shadow: inset 0 0 0 100000px var(--vscode-editor-lineHighlightBackground, transparent); }
+.mlrt-diff-caret-numbers.mlrt-diff-caret-framed .cm-lineNumbers .cm-activeLineGutter {
+  outline: var(--mlrt-diff-caret-border) solid var(--vscode-editor-lineHighlightBorder);
+  outline-offset: calc(-1 * var(--mlrt-diff-caret-border));
+}
+/* Not while a cell has the caret, or while the side without the focus is not to be marked. */
+.mlrt-table-cell-focused .mlrt-diff-caret-line, .mlrt-diff-caret-focused .cm-editor:not(.cm-focused) .mlrt-diff-caret-line { display: none; }
+.mlrt-diff .mlrt-table-cell-focused .cm-lineNumbers .cm-activeLineGutter, .mlrt-diff-caret-focused .cm-editor:not(.cm-focused) .cm-lineNumbers .cm-activeLineGutter { box-shadow: none; outline: none; }
+
+/* High-contrast themes frame what others color. The frames of text are boxes of their own, one for each row (rowEnds.ts); one
+ * that goes on to the edge of the pane has no right side. Where the cells that differ are known, only they are framed: a frame
+ * around each cell would hide which. */
+.mlrt-diff-frame { position: absolute; box-sizing: border-box; border: 1px dashed var(--mlrt-diff-border); pointer-events: none; }
+.mlrt-diff-original .mlrt-diff-frame-open { border-right: 0; }
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-missing { border-left: 3px dashed currentColor; }
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.mlrt-diff-cell, .mlrt-diff-line:not(:has(.mlrt-diff-cell)) > :is(.mlrt-table-cell, .mlrt-table-old-cell)) {
   outline: 1px dashed var(--mlrt-diff-border);
   outline-offset: -1px;
 }

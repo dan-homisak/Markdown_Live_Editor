@@ -25,6 +25,7 @@ import {
   styleSelectionRows,
 } from "./selectionGeometry";
 import {
+  wholePixels,
   caretX,
   createMeasureContext,
   extentsByRow,
@@ -33,6 +34,7 @@ import {
   piecesToMarkers,
   rowIndexAt,
   visualRows,
+  whitespaceRects,
 } from "./selectionMeasure";
 
 /**
@@ -64,6 +66,7 @@ export function createDocumentSelectionDecorations(showWhitespace = true, rounde
     roundedSelectionCompartment.of(roundedSelectionFacet.of(rounded)),
     selectionTextDecorations,
     proseSelectionLayer,
+    selectedWhitespaceLayer,
   ];
 }
 
@@ -131,12 +134,16 @@ const proseSelectionLayer = layer({
   markers: (view) => measureSelection(view),
 });
 
+function isHighContrast(view: EditorView): boolean {
+  return view.dom.ownerDocument.body.matches(".vscode-high-contrast, .vscode-high-contrast-light");
+}
+
 function measureSelection(view: EditorView): LayerMarker[] {
   const ranges = view.state.selection.ranges.filter((range) => !range.empty);
   if (ranges.length === 0) return [];
   const context = createMeasureContext(view);
   const rounded = view.state.facet(roundedSelectionFacet) &&
-    !view.dom.ownerDocument.body.matches('.vscode-high-contrast, .vscode-high-contrast-light') &&
+    !isHighContrast(view) &&
     !view.dom.ownerDocument.defaultView?.matchMedia('(forced-colors: active)').matches;
   const markers: LayerMarker[] = [];
   for (const range of ranges) {
@@ -146,6 +153,77 @@ function measureSelection(view: EditorView): LayerMarker[] {
     markers.push(...piecesToMarkers(context, pieces, (piece) => pieceClass(piece, rows), SELECTION_CORNER_RADIUS_PX));
   }
   return markers;
+}
+
+/**
+ * The dots and arrows VS Code draws on selected spaces and tabs
+ * (`WhitespaceOverlay`), by the width of a space and at whole pixels from the
+ * edge of the page. They have a layer of their own: a mark around each space
+ * would cut the text into pieces, and its letters would move when it is
+ * selected.
+ */
+const selectedWhitespaceLayer = layer({
+  above: true,
+  class: "mlrt-selection-whitespace-layer",
+  update: (update) =>
+    update.selectionSet || update.docChanged || update.viewportChanged || update.geometryChanged ||
+    update.startState.facet(selectionWhitespaceFacet) !== update.state.facet(selectionWhitespaceFacet),
+  markers: (view) => measureWhitespace(view),
+});
+
+function measureWhitespace(view: EditorView): LayerMarker[] {
+  const ranges = view.state.selection.ranges.filter((range) => !range.empty);
+  if (ranges.length === 0 || !view.state.facet(selectionWhitespaceFacet)) return [];
+  const context = createMeasureContext(view), whole = wholePixels(view), shapes: string[] = [];
+  let top: number | undefined;
+  for (const range of ranges) {
+    for (const segment of selectedLineSegments(view.state, range, view.viewport)) {
+      for (const { rect, tab } of whitespaceRects(view, segment.from, segment.to)) {
+        top ??= rect.top;
+        const left = whole(rect.left - context.pageLeft), center = rect.top + rect.height / 2 - top;
+        shapes.push(tab ? arrowPath(left, center, context.charWidth) : dotPath(left + rect.width / 2, center, rect.width / 7));
+      }
+    }
+  }
+  return top === undefined ? [] : [new WhitespaceMarker(context.pageLeft - context.base.left, top - context.base.top, shapes.join(""))];
+}
+
+function dotPath(x: number, y: number, radius: number): string {
+  const size = radius.toFixed(2), across = (radius * 2).toFixed(2);
+  return `M${(x - radius).toFixed(2)} ${y.toFixed(2)}a${size} ${size} 0 1 0 ${across} 0a${size} ${size} 0 1 0 -${across} 0Z`;
+}
+
+/** Right-pointing, in parts of the width of a space. */
+const ARROW = [[0, 0.0714], [0.8, 0.0714], [0.64, 0.2314], [0.72, 0.3114], [1, 0.0314], [1, -0.0314], [0.72, -0.3114], [0.64, -0.2314], [0.8, -0.0714], [0, -0.0714]];
+
+function arrowPath(left: number, y: number, width: number): string {
+  return `M${ARROW.map(([across, down]) => `${(left + across * width).toFixed(2)} ${(y + down * width).toFixed(2)}`).join("L")}Z`;
+}
+
+class WhitespaceMarker implements LayerMarker {
+  public constructor(private readonly left: number, private readonly top: number, private readonly path: string) {}
+
+  public draw(): HTMLElement {
+    const box = document.createElement("div"), namespace = "http://www.w3.org/2000/svg";
+    box.appendChild(document.createElementNS(namespace, "svg")).appendChild(document.createElementNS(namespace, "path"));
+    this.adjust(box);
+    return box;
+  }
+
+  public update(box: HTMLElement): boolean {
+    this.adjust(box);
+    return true;
+  }
+
+  public eq(other: LayerMarker): boolean {
+    return other instanceof WhitespaceMarker && other.left === this.left && other.top === this.top && other.path === this.path;
+  }
+
+  private adjust(box: HTMLElement): void {
+    box.style.left = `${this.left}px`;
+    box.style.top = `${this.top}px`;
+    box.querySelector("path")!.setAttribute("d", this.path);
+  }
 }
 
 function pieceClass(piece: SelectionPiece, rows: readonly MeasuredRow[]): string {
@@ -160,6 +238,7 @@ function pieceClass(piece: SelectionPiece, rows: readonly MeasuredRow[]): string
 function measureRows(context: MeasureContext, segments: readonly SelectedLineSegment[]): MeasuredRow[] {
   const { view } = context;
   const snap = (value: number): number => snapToDevicePixel(value, context.devicePixelRatio);
+  const whole = wholePixels(view);
   const rows: MeasuredRow[] = [];
   for (const segment of segments) {
     if (segment.lineTo < view.viewport.from || segment.lineFrom > view.viewport.to) continue;
@@ -199,9 +278,10 @@ function measureRows(context: MeasureContext, segments: readonly SelectedLineSeg
     }
     const empty = segment.lineFrom === segment.lineTo;
     for (const row of lineRows) {
+      const left = context.pageLeft + whole(row.left - context.pageLeft);
       rows.push({
-        left: snap(row.left),
-        right: snap(Math.max(row.left, row.right)),
+        left: snap(left),
+        right: snap(left + Math.max(0, whole(row.right - row.left))),
         top: snap(visual[row.row].top),
         bottom: snap(visual[row.row].bottom),
         empty,
@@ -211,25 +291,29 @@ function measureRows(context: MeasureContext, segments: readonly SelectedLineSeg
   return rows;
 }
 
-const selectedWhitespace = Decoration.mark({ class: "mlrt-selection-whitespace" });
+const selectedText = Decoration.mark({ class: "mlrt-selection-text" });
 const selectedInlineCode = Decoration.mark({ class: "mlrt-selection-inline-code" });
 
 /**
- * Text-level selection decorations: inline-code chrome suppression and
- * selected-whitespace dots. Only visible text is decorated.
+ * Text-level selection decorations: inline-code chrome suppression and, in
+ * the high contrast themes only, as in VS Code, the color of selected text.
+ * Only visible text is decorated.
  */
 const selectionTextDecorations = ViewPlugin.fromClass(
   class {
     public decorations: DecorationSet;
+    private highContrast: boolean;
 
     public constructor(view: EditorView) {
+      this.highContrast = isHighContrast(view);
       this.decorations = buildSelectionTextDecorations(view);
     }
 
     public update(update: ViewUpdate): void {
+      const highContrast = isHighContrast(update.view), themeChanged = highContrast !== this.highContrast;
+      this.highContrast = highContrast;
       if (
-        update.selectionSet || update.docChanged || update.viewportChanged ||
-        update.startState.facet(selectionWhitespaceFacet) !== update.state.facet(selectionWhitespaceFacet) ||
+        themeChanged || update.selectionSet || update.docChanged || update.viewportChanged ||
         update.startState.field(markdownPresentationField, false) !== update.state.field(markdownPresentationField, false)
       ) {
         this.decorations = buildSelectionTextDecorations(update.view);
@@ -245,25 +329,17 @@ function buildSelectionTextDecorations(view: EditorView): DecorationSet {
   if (ranges.length === 0) return Decoration.none;
   const marks: Range<Decoration>[] = [];
   const inlineCode = state.field(markdownPresentationField, false)?.inlineCodeDecorations;
-  const showWhitespace = state.facet(selectionWhitespaceFacet);
-  const tables = getParsedTables(state.doc);
+  const highContrast = isHighContrast(view);
   for (const range of ranges) {
     inlineCode?.between(range.from, range.to, (from, to) => {
       const start = Math.max(from, range.from), end = Math.min(to, range.to);
       if (start < end) marks.push(selectedInlineCode.range(start, end));
     });
-    if (!showWhitespace) continue;
+    if (!highContrast) continue;
     for (const visible of view.visibleRanges) {
       const from = Math.max(range.from, visible.from), to = Math.min(range.to, visible.to);
       if (from >= to) continue;
-      const text = state.sliceDoc(from, to);
-      for (let index = 0; index < text.length; index++) {
-        const character = text[index];
-        if (character !== " " && character !== "\t" && character !== " ") continue;
-        const position = from + index;
-        if (tables.some((table) => position >= table.from && position < table.to)) continue;
-        marks.push(selectedWhitespace.range(position, position + 1));
-      }
+      marks.push(selectedText.range(from, to));
     }
   }
   return Decoration.set(marks, true);

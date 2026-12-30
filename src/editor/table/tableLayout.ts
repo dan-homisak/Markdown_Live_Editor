@@ -1,4 +1,5 @@
 import {
+  AdditionalSizingRow,
   measureTableColumnSizing,
   TableCellSizingOverride,
   TableColumnSizing,
@@ -101,8 +102,16 @@ export function applyCurrentColumnSizing(
   }
   applyColumnSizing(
     wrapper,
-    measureTableColumnSizing(table, availableDataWidthCh, cellOverride),
+    measureTableColumnSizing(table, availableDataWidthCh, cellOverride, additionalRows.get(wrapper)),
   );
+}
+
+const additionalRows = new WeakMap<HTMLElement, readonly AdditionalSizingRow[]>();
+
+/** Has the columns make room for rows that are drawn in the table without being its own. */
+export function setAdditionalSizingRows(wrapper: HTMLElement, rows: readonly AdditionalSizingRow[]): void {
+  if (rows.length > 0) additionalRows.set(wrapper, rows);
+  else additionalRows.delete(wrapper);
 }
 
 interface ActiveResizeHold extends TableResizeHold {

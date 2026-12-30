@@ -73,7 +73,7 @@ export async function runSelectionRenderingCheck({ liveClient, wb, evaluateJson,
       // A reference swatch at each selected row's y uses that row's own block
       // surface, so translucent theme selections are tested as composites.
       const samples = await evaluate(`const style=root.createElement('style'); style.id='selection-pixel-ink';
-        style.textContent='.cm-content,.cm-content *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important}.cm-cursorLayer{visibility:hidden!important}.mlrt-selection-whitespace{background-image:none!important}';
+        style.textContent='.cm-content,.cm-content *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important}.cm-cursorLayer{visibility:hidden!important}.mlrt-selection-whitespace-layer{visibility:hidden!important}';
         root.head.append(style);
         const rows=[...root.querySelectorAll('.mlrt-prose-selection-rect')];
         const samples=[];

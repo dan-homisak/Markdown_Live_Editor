@@ -375,7 +375,7 @@ const originalsSent = target => target.messages.filter(message => message.type =
   await answered(target, 2);
   assert.equal(originalsSent(target).at(-1), "- [ ] next task", "and followed from then on");
 
-  await provider.openComparison({ original: "test:///gone.md", modified: compared.uri.toString(), title: "gone" }, {});
+  await provider.rememberComparison({ original: "test:///gone.md", modified: compared.uri.toString(), title: "gone" });
   await answered(target, 3);
   assert.equal(warnings.length, 1, "another original that cannot be read is said");
   assert.equal(originalsSent(target).at(-1), "", "and the former one is not shown in its place");

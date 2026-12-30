@@ -23,8 +23,15 @@ export interface TableCellSizingOverride {
   value: string;
 }
 
+/** A row that is drawn in the table without being one of its own. */
+export interface AdditionalSizingRow {
+  rowKind: "header" | "body";
+  values: readonly string[];
+}
+
 interface RowMeasurementSource {
-  row: ParsedRow;
+  row: ParsedRow | null;
+  values?: readonly string[];
   rowKind: "header" | "body";
   rowIndex: number;
 }
@@ -46,6 +53,7 @@ export function measureTableColumnSizing(
   table: ParsedTable,
   availableDataWidthCh?: number,
   cellOverride?: TableCellSizingOverride,
+  additionalRows: readonly AdditionalSizingRow[] = [],
 ): TableColumnSizing {
   const rows: RowMeasurementSource[] = [
     { row: table.header, rowKind: "header", rowIndex: 0 },
@@ -54,6 +62,7 @@ export function measureTableColumnSizing(
       rowKind: "body" as const,
       rowIndex,
     })),
+    ...additionalRows.map(({ rowKind, values }) => ({ row: null, values, rowKind, rowIndex: -1 })),
   ];
   const columns = Array.from({ length: table.columnCount }, (_value, column) =>
     measureColumn(rows, table.columnCount, column, cellOverride),
@@ -192,6 +201,7 @@ function getCellDisplayValue(
   column: number,
   cellOverride: TableCellSizingOverride | undefined,
 ): string {
+  if (!source.row) return source.values?.[column] ?? "";
   if (
     cellOverride &&
     cellOverride.rowKind === source.rowKind &&

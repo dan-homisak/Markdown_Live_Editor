@@ -14,8 +14,8 @@ can type into, select and paste across. Your file stays plain Markdown the whole
   table cells alike.
 - **Multiple cursors.** `Ctrl+D`, `Ctrl+Shift+L`, `Alt+click` and the other multi-cursor
   commands of VS Code, for typing in many places at once.
-- **Compare versions.** Any Markdown comparison in VS Code can be shown rendered, side by side,
-  with the colors, alignment and shortcuts of VS Code's own diff editor.
+- **Compare versions.** Any Markdown comparison in VS Code can be shown rendered, side by side or
+  inline, with the colors, alignment and shortcuts of VS Code's own diff editor.
 - **Nothing proprietary.** Every edit is written straight to the `.md` file through VS Code's own
   document and Undo history. Switch back to the standard editor at any time.
 - **Feels like VS Code.** Your font, theme, line numbers and selection colors carry over.
@@ -374,10 +374,10 @@ puts it back as a line above the one with the caret.
 ## Comparing versions
 
 Open a comparison of a Markdown file as you always do: from Source Control, with **Compare
-Selected**, or from an extension such as GitLens. Then select the eye icon in its title bar, or
-press `Ctrl+Alt+M` (`Cmd+Ctrl+M` on macOS). The same tab now shows both versions rendered, with
-the original on the left and the changed file on the right. The eye icon switches back to the
-raw comparison.
+Selected**, or from an extension such as GitLens. It opens rendered, with the original on the left
+and the changed file on the right. The eye icon in the title bar, or `Ctrl+Alt+M` (`Cmd+Ctrl+M` on
+macOS), switches to the raw comparison and back. One you switched to raw stays raw until you close it.
+To have comparisons open raw, turn `diff.openAutomatically` off; the eye icon works either way.
 
 - **Changed lines and characters** have the colors your theme gives VS Code's diff editor, and
   the `+` and `-` beside the line numbers. Lines that only one side has leave a hatched gap on the
@@ -400,16 +400,30 @@ raw comparison.
   table, a row or a column that was added or removed comes over when it is selected as a whole.
   Each arrow is one Undo step.
 - Drag the divider to give one side more room, and double-click it to make them equal again.
+- **The inline view** shows one text, with the original's lines above the ones that replaced them. It
+  comes by itself when the window is narrow. Choose **Inline**, **Side by Side** or **Automatic**
+  under **Diff View** in the `…` menu of the title bar. A table shows its old rows in the table itself,
+  above the new ones; when columns were added or removed, the old table stands above the new one.
+  Removed lines can be selected and copied, old rows inside a table cannot.
+- **Unchanged regions can be collapsed** with the map icon in the title bar. A bar says how many lines
+  are left out and under which headings. Click its upper or lower edge to show 20 more lines, drag it
+  to show as many as you like, or select its icon to show them all. A long table keeps its header and the
+  rows around a change. Going to a hidden line, also with Find, shows it.
 
-Some extensions keep a comparison open while they wait for you to accept or reject it. Such a tab
-stays as it is, and the rendered comparison opens in a second tab beside it. What you change there
-is part of the proposal; go back with the eye button to accept or reject it. The second tab closes
-with the first. Going back to raw with unsaved changes also leaves the rendered tab open, because
-VS Code would ask you to save before closing it.
+Some extensions keep a comparison open while they wait for you to accept or reject it, and so does
+`git difftool`. Such a tab always opens raw and stays as it is. The eye icon opens the rendered
+comparison in a second tab beside it. What you change there is part of the proposal; go back with
+the eye icon to accept or reject it. The second tab closes with the first. Going back to raw with
+unsaved changes also leaves the rendered tab open, because VS Code would ask you to save before
+closing it.
 
 The comparison follows VS Code's own `diffEditor.wordWrap`, `diffEditor.renderIndicators`,
-`diffEditor.renderGutterMenu` (the arrows), `diffEditor.ignoreTrimWhitespace` and `diffEditor.maxComputationTime`. As in VS Code, spaces at the
-start and the end of a line are not compared unless `diffEditor.ignoreTrimWhitespace` is off.
+`diffEditor.renderGutterMenu` (the arrows), `diffEditor.ignoreTrimWhitespace` and
+`diffEditor.maxComputationTime`. As in VS Code, spaces at the start and the end of a line are not
+compared unless `diffEditor.ignoreTrimWhitespace` is off. The commands for the inline view and for
+unchanged regions change VS Code's settings for them, so raw and rendered comparisons always agree:
+`diffEditor.renderSideBySide`, `diffEditor.useInlineViewWhenSpaceIsLimited`,
+`diffEditor.renderSideBySideInlineBreakpoint` and `diffEditor.hideUnchangedRegions`.
 
 ## Settings
 
@@ -419,7 +433,7 @@ All settings start with `markdownLiveRenderTables.`.
 | --- | --- | --- |
 | `markdownRendering.enabled` | `true` | Live preview. Turn it off for plain source everywhere except tables, which stay editable |
 | `markdownRendering.showHeadingMarkers` | `true` | Keep heading `#` markers visible. Turn it off to hide them until the caret is in the heading |
-| `lineHighlight.enabled` | `false` | Highlight the line the caret is on, outside tables |
+| `lineHighlight.enabled` | `false` | Highlight the line the caret is on, outside tables. A comparison follows `editor.renderLineHighlight` instead, as the stock diff does |
 | `occurrenceHighlight.enabled` | `true` | Highlight other occurrences of the word at the caret or of the selected text, as VS Code does, with the same look in text and in table cells |
 | `tableLayout.typingResizeDelay` | `0` | Milliseconds typing in a table cell must pause before the columns resize, up to `5000`. `0` resizes on every keystroke |
 | `tableNavigation.modifierKey` | `F2` | Key held with an arrow to jump between cells, for example `Control`, `Ctrl+Space` or `KeyQ` |
@@ -429,6 +443,7 @@ All settings start with `markdownLiveRenderTables.`.
 | `tableShortcuts.insertColumnLeft` | `Alt+Shift+Enter` | |
 | `clipboard.defaultCopyMode` | `smart` | `smart`, `rich`, `plain` or `markdown` |
 | `clipboard.defaultPasteMode` | `auto` | `auto`, `rich`, `plain` or `markdown` |
+| `diff.openAutomatically` | `true` | Show comparisons of Markdown files rendered when they open. Turn it off to have them open raw; the eye icon switches either way |
 | `debug` | `false` | Write diagnostics to the **Markdown Live Editor** output channel |
 
 The editor also follows VS Code's own `editor.wordWrap`, `editor.roundedSelection`,
@@ -450,6 +465,8 @@ Available from the Command Palette under **Markdown Live Editor**.
 | Replace | `Ctrl+H` (`Cmd+Option+F` on macOS) |
 | Undo, Redo | VS Code's own shortcuts |
 | Next Change, Previous Change | `Alt+F5`, `Shift+Alt+F5` in a rendered comparison |
+| Toggle Inline View, Toggle Collapse Unchanged Regions | |
+| Collapse All Unchanged Regions, Show All Unchanged Regions | |
 | Show Debug Log | |
 
 ## Limitations
@@ -462,8 +479,10 @@ Available from the Command Palette under **Markdown Live Editor**.
   aliases, not a note's headings or blocks.
 - Links inside table cells are shown as text, and typing in a cell offers no suggestions.
 - A file can be open in one live editor at a time, and in one rendered comparison.
-- A rendered comparison is always side by side. It cannot stage single changes; switch to the raw
-  comparison for that. Links open from the right side only.
+- `code --wait --diff` can stop waiting when its comparison is shown rendered. If a script uses it on
+  Markdown files, turn `diff.openAutomatically` off.
+- A rendered comparison cannot stage single changes; switch to the raw comparison for that. Links
+  open from the changed file only.
 - VS Code's screen-reader mode shows literal Markdown markers instead of hiding them. Behavior
   with a screen reader, and with input methods for languages such as Chinese and Japanese, has
   been tested only through automation, not with the real tools.

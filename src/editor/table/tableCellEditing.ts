@@ -37,7 +37,10 @@ import {
   getRenderedTableModel,
   getTableWidgetId,
   getTableWidgetTable,
+  TABLE_HIDDEN_ROW_CLASS,
+  tableBodyRows,
 } from "./tableWidgetState";
+import { passHiddenLinesBeside } from "../tableBoundaryNavigation";
 import {
   isTableNavigationModifierHeld,
   tableNavigationModifierFacet,
@@ -533,11 +536,10 @@ function resolveAdjacentGridCell(
     return null;
   }
 
-  const target = adjacentTableCell(
-    { row: rowKind === "header" ? 0 : rowIndex + 1, column },
-    direction,
-    { rowCount: table.body.length + 1, columnCount: table.columnCount },
-  );
+  const size = { rowCount: table.body.length + 1, columnCount: table.columnCount };
+  const rows = tableBodyRows(cell.closest<HTMLElement>(".mlrt-table")!);
+  let target = adjacentTableCell({ row: rowKind === "header" ? 0 : rowIndex + 1, column }, direction, size);
+  while (target && rows[target.row - 1]?.classList.contains(TABLE_HIDDEN_ROW_CLASS)) target = adjacentTableCell(target, direction, size);
   if (!target) {
     return null;
   }
@@ -602,6 +604,9 @@ function restoreFocusAfterWrite(
   setCellCaretOffset(replacement, caretOffset);
 }
 
+/** A comparison can leave out rows, and the keys pass over them. */
+const showsCell = (cell: HTMLElement): boolean => !cell.closest(`.${TABLE_HIDDEN_ROW_CLASS}`);
+
 function resolveRelativeCell(
   cell: HTMLElement,
   delta: number,
@@ -610,7 +615,7 @@ function resolveRelativeCell(
     cell
       .closest(".mlrt-table")
       ?.querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR) ?? [],
-  );
+  ).filter(showsCell);
   const index = cells.indexOf(cell);
   const next = cells[index + delta];
   if (!next) {
@@ -634,7 +639,7 @@ function resolveVerticalCell(
       ?.querySelectorAll<HTMLElement>(
         `${TABLE_CELL_SELECTOR}[data-column="${column}"]`,
       ) ?? [],
-  );
+  ).filter(showsCell);
   const index = columnCells.indexOf(cell);
   const next = columnCells[index + rowDelta];
   if (!next) {
@@ -683,6 +688,7 @@ function exitCellToBoundary(
 ): void {
   commitCellEdit(view, wrapper, cell);
   const table = getTableWidgetTable(currentWrapper(view, wrapper));
+  if (table && passHiddenLinesBeside(view, table, side)) return;
   cell.blur();
   view.focus();
   if (table) {

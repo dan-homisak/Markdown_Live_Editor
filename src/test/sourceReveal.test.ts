@@ -67,3 +67,17 @@ test("a callout that starts folded opens when a change is in it", () => {
   assert.equal(folded(end + 1, end + 1), false, "the same below the last line");
   assert.equal(folded(at("After"), at("After") + 5), true, "a change below it");
 });
+
+test("a table of contents that was added or removed shows its source, which can be colored", () => {
+  const doc = "# Title\n\n[toc]\n\nText\n", from = doc.indexOf("[toc]");
+  const drawn = (ranges: { from: number; to: number }[]): boolean => {
+    const state = EditorState.create({ doc, extensions: [changedSource.of(ranges), createMarkdownRenderingExtensions({ enabled: true, screenReaderOptimized: false, readOnly: false })] });
+    let found = false;
+    state.field(markdownPreviewField).decorations.between(from, from + 5, (_from, _to, value) => { if ((value.spec as { block?: boolean }).block) found = true; });
+    return found;
+  };
+  assert.equal(drawn([]), true);
+  assert.equal(drawn([{ from, to: from + 5 }]), false);
+  assert.equal(drawn([{ from: 0, to: 7 }, { from: from + 7, to: from + 11 }]), true, "changes beside it");
+  assert.equal(drawn([{ from, to: from }]), true, "a line the other side has above it");
+});

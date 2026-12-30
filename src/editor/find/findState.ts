@@ -60,6 +60,9 @@ export const setFindState = StateEffect.define<FindQueryChange>();
 /** Rebuilds what the find plugin shows after results arrived outside a transaction. */
 export const refreshFind = StateEffect.define<null>();
 
+/** Goes with a match in a table cell, which selects nothing in the document: the offset it is at. */
+export const goesToCell = StateEffect.define<number>();
+
 const initialOptions: FindOptions = { matchCase: false, wholeWord: false, regex: false };
 
 const initialState: FindQueryState = {

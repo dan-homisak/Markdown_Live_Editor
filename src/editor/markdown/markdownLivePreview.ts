@@ -1,6 +1,6 @@
 import { markdownChangedWindows, markdownRenderTree as syntaxTree } from "./markdownRenderTree";
 import { focusedElementIn } from "../editorScope";
-import { changedSource, foldHidesChange, revealedSource, sourceRevealed } from "./sourceReveal";
+import { changedSource, foldHidesChange, replacedLineChanged, revealedSource, sourceRevealed } from "./sourceReveal";
 import { ChangeDesc, EditorSelection, EditorState, Extension, Facet, Range, StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, keymap, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import { SyntaxNode, Tree } from "@lezer/common";
@@ -359,10 +359,10 @@ function decorations(state: EditorState, value: Omit<PreviewState, "decorations"
   // without rescanning every earlier block on each selection/scroll update.
   let coveredTo = -1;
   // Every part of a construct opens together, whichever of them a change touches.
-  const changes = state.facet(revealedSource), revealed = new Set<string>();
+  const changes = state.facet(revealedSource), changedLines = state.facet(changedSource), revealed = new Set<string>();
   const ownerKey = (part: PreviewPart): string => `${part.owner.from}:${part.owner.to}`;
-  if (changes.length) for (const part of value.parts) {
-    if (sourceRevealed(changes, part, part.owner)) revealed.add(ownerKey(part));
+  if (changes.length || changedLines.length) for (const part of value.parts) {
+    if (sourceRevealed(changes, part, part.owner) || (part.kind === "toc" && replacedLineChanged(changedLines, part))) revealed.add(ownerKey(part));
   }
   for (const part of value.parts) {
     if (markdownListRangeHidden(state, part)) continue;

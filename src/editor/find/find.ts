@@ -1,5 +1,6 @@
 import { Extension, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { highlightedCells } from "../cellHighlight";
 import { findController, OpenFindOptions } from "./findController";
 import { FindConfig, findConfig, FindHighlightNames, findStateField } from "./findState";
 
@@ -18,8 +19,8 @@ let instances = 0;
 export function createFindExtension(config: FindConfig): Extension {
   const id = ++instances;
   const highlightNames: FindHighlightNames = { match: `mlrt-find-${id}`, current: `mlrt-find-current-${id}` };
-  const match = `.mlrt-table-cell::highlight(${highlightNames.match})`;
-  const current = `.mlrt-table-cell::highlight(${highlightNames.current})`;
+  const match = `.mlrt-table-cell${highlightedCells(highlightNames.match)}::highlight(${highlightNames.match})`;
+  const current = `.mlrt-table-cell${highlightedCells(highlightNames.current)}::highlight(${highlightNames.current})`;
   return [
     findConfig.of({ ...config, highlightNames }),
     findStateField,
@@ -27,16 +28,25 @@ export function createFindExtension(config: FindConfig): Extension {
     // The fill of a match inside a table cell. The names are this editor's
     // own, so the rules are generated here, not kept in the shared stylesheet.
     EditorView.theme({
-      [match]: { backgroundColor: "var(--mlrt-find-match-fill)" },
-      [current]: { backgroundColor: "var(--mlrt-find-current-fill)" },
+      [match]: cellFill("var(--mlrt-find-match-fill)"),
+      [current]: cellFill("var(--mlrt-find-current-fill)"),
       "@media (forced-colors: active)": {
-        [match]: { backgroundColor: "transparent" },
-        [current]: { backgroundColor: "transparent" },
+        [match]: { textDecoration: "none" },
+        [current]: { textDecoration: "none" },
       },
     }),
     // Escape closes the widget from prose only when nothing else wanted the key.
     Prec.lowest(keymap.of([{ key: "Escape", run: closeFind }])),
   ];
+}
+
+/** As high as the row: an underline of that thickness, below the letters (rowMetrics.ts). */
+function cellFill(color: string): Record<string, string> {
+  return {
+    textDecoration: `underline var(--mlrt-row-height, 1em) ${color}`,
+    textDecorationSkipInk: "none",
+    textUnderlineOffset: "calc(-1 * var(--mlrt-row-baseline, 0px))",
+  };
 }
 
 export function openFind(view: EditorView, options: OpenFindOptions = {}): void {

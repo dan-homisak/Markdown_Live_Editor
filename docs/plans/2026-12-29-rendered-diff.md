@@ -1,6 +1,6 @@
 # Rendered comparisons for Markdown that look and work like the stock diff
 
-Status: active. Owner approval: A39, A40, A41, A42.
+Status: complete. Owner approval: A39, A40, A41, A42.
 
 ## Outcome and acceptance
 
@@ -56,8 +56,8 @@ Each step is a branch and a pull request, merged and installed when its checks p
    Try the approval flow of the Claude Code extension: accept, reject, edit then save. Done
    (milestone 17).
 4. The inline view and collapsed unchanged regions, with the automatic switch to inline when the
-   window is narrow.
-5. Automatic opening through the new setting.
+   window is narrow. Done (milestone 19).
+5. Automatic opening through the new setting. Done (milestone 20).
 
 Only `file`, `vscode-remote`, `untitled`, `git` and `gitlens` documents have their tab replaced.
 Any other comparison keeps its tab, and the eye button opens the rendered diff beside it. Going

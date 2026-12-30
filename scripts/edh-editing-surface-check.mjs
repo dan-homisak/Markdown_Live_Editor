@@ -29,7 +29,7 @@ const settingsPath = path.join(profile, "User/settings.json");
 const settings = { ...edhSettings,
   "workbench.startupEditor": "none", "window.restoreWindows": "none",
   "security.workspace.trust.enabled": false, "editor.wordWrap": "on", "files.autoSave": "off",
-  "workbench.colorCustomizations": { "editor.selectionHighlightBackground": FILL, "editor.selectionHighlightBorder": BORDER },
+  "workbench.colorCustomizations": { "editor.wordHighlightTextBackground": FILL, "editor.wordHighlightTextBorder": BORDER },
 };
 await writeFile(settingsPath, JSON.stringify(settings));
 const file = path.join(profile, "EditingSurface.md");
@@ -257,7 +257,7 @@ try {
       win.__MLRT_SURFACE_SAMPLES__ = []; win.__MLRT_SURFACE_SAMPLING__ = true;
       const sample = () => {
         if (!win.__MLRT_SURFACE_SAMPLING__) return;
-        const active = doc.activeElement, highlight = win.CSS.highlights.get('mlrt-occurrence');
+        const active = doc.activeElement, highlight = win.CSS.highlights.get('mlrt-occurrence-word');
         const own = highlight ? [...highlight].filter(range => active.contains(range.startContainer))
           .map(range => ({ text: range.toString(), width: range.getBoundingClientRect().width })) : [];
         win.__MLRT_SURFACE_SAMPLES__.push({ cell: active.textContent, own });
@@ -291,7 +291,7 @@ try {
       await frames(4);
       const box = rect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
       const marks = [...doc.querySelectorAll('.mlrt-occurrence')];
-      const highlight = win.CSS.highlights.get('mlrt-occurrence');
+      const highlight = win.CSS.highlights.get('mlrt-occurrence-word');
       // The first cell of the first body row holds only the word; it has no focus.
       const cell = bodyCell(0, 0);
       const cellRanges = highlight ? [...highlight].filter(range => cell.contains(range.startContainer)) : [];
@@ -302,6 +302,7 @@ try {
       return { marks: marks.map(mark => box(mark.getBoundingClientRect())), cell: cellRanges.map(range => box(range.getBoundingClientRect())),
         ranges: allRanges, rings: rings.map(ring => box(ring.getBoundingClientRect())),
         markRadius: markStyle?.borderRadius ?? null, markShadow: markStyle?.boxShadow ?? null, markFill: markStyle?.backgroundColor ?? null,
+        rowAbove: parseFloat(win.getComputedStyle(view.dom).getPropertyValue('--mlrt-row-above')),
         ringShadow: ringStyle?.boxShadow ?? null, ringFill: ringStyle?.backgroundColor ?? null,
         frame: (() => { const f = win.frameElement?.getBoundingClientRect(); return f ? { x: f.left, y: f.top } : { x: 0, y: 0 }; })() };`);
     const outer = await evaluate(wb, `(() => { const frame = [...document.querySelectorAll('iframe')].find(f => f.src.startsWith('vscode-webview:') && f.getBoundingClientRect().width > 0).getBoundingClientRect();
@@ -324,7 +325,11 @@ try {
         // Walk across the left edge in device pixels and keep the greenest one: the border.
         let border = [0, 0, 0];
         for (let x = box.left - 3; x <= box.left + 3; x += 1 / sx) { const pixel = at(x, middle); if (pixel[1] > border[1]) border = pixel; }
-        return { fill: at(box.left + box.width / 2, middle), border, outside: at(box.left - 8, middle) };
+        // How high the fill is painted, in CSS pixels.
+        const x = box.left + box.width / 2, fill = at(x, middle);
+        let height = 0;
+        for (let y = middle - 20; y <= middle + 20; y += 1 / sy) if (at(x, y).every((value, index) => Math.abs(value - fill[index]) <= 3)) height += 1 / sy;
+        return { fill, height, border, outside: at(box.left - 8, middle) };
       };
       const result = { prose: ${JSON.stringify(style.marks[0] ?? null)} ? measure(${JSON.stringify(style.marks[0] ?? null)}) : null,
         cell: ${JSON.stringify(style.cell[0] ?? null)} ? measure(${JSON.stringify(style.cell[0] ?? null)}) : null };
@@ -337,12 +342,13 @@ try {
     assert.equal(style.rings.length, style.ranges.length, "every cell occurrence has a border box");
     for (const [index, ring] of style.rings.entries()) {
       const range = style.ranges[index];
-      assert.ok(["left", "top", "width", "height"].every(key => Math.abs(ring[key] - range[key]) <= 0.5),
-        `border box ${index} sits on its match: ${JSON.stringify({ ring, range })}`);
+      // The box is as high as the row, like the mark in prose. The range of the match is only as high as its letters.
+      assert.ok(["left", "width"].every(key => Math.abs(ring[key] - range[key]) <= 0.5) && Math.abs(ring.top - (range.top - style.rowAbove)) <= 0.5
+        && Math.abs(ring.height - style.marks[0].height) <= 0.5, `border box ${index} sits on its match: ${JSON.stringify({ ring, range, mark: style.marks[0] })}`);
     }
     assert.equal(style.ringShadow, style.markShadow, "the cell border is the prose border");
-    assert.ok(Math.abs(style.cell[0].height - style.marks[0].height) <= 0.5, "the same height");
     assert.ok(pixels.prose && pixels.cell, "both occurrences were measured");
+    assert.ok(Math.abs(pixels.cell.height - pixels.prose.height) <= 0.5 && pixels.prose.height > style.cell[0].height, `the same height, more than that of the letters: ${JSON.stringify(pixels)}`);
     assert.ok(!near(pixels.prose.fill, pixels.prose.outside, 30), `the prose fill is painted: ${JSON.stringify(pixels.prose)}`);
     assert.ok(near(pixels.cell.fill, pixels.prose.fill, 3), `the same fill: ${JSON.stringify(pixels)}`);
     assert.ok(pixels.prose.border[1] >= 110, `the prose border is painted: ${JSON.stringify(pixels.prose)}`);

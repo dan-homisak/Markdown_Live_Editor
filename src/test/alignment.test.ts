@@ -6,7 +6,7 @@ import { alignedLines, documentDiff, TextReplacement } from "../shared/diffModel
 /** Lines of the given heights. Those in `block` are drawn as one, so each of its lines but the first starts below it. */
 function lines(heights: number[], block?: LineSpan, measured: LineSpan[] = [{ from: 1, to: heights.length + 1 }]): SideLines {
   const inside = (line: number): boolean => !!block && line > block.from && line < block.to;
-  return { inside, measured, visible: { from: 1, to: heights.length + 1 }, estimate: span => (span.to - span.from) * 20,
+  return { inside, together: (line, length) => !!block && line >= block.from && line + length <= block.to, measured, visible: { from: 1, to: heights.length + 1 }, estimate: span => (span.to - span.from) * 20,
     top: line => heights.slice(0, (inside(line) ? block!.to : line) - 1).reduce((sum, height) => sum + height, 0) };
 }
 const spread = (count: number, height = 20): number[] => Array.from({ length: count }, () => height);
@@ -76,7 +76,7 @@ test("a change out of sight gets the room its text would take", () => {
 
 test("a long document with few differences is measured in few places", () => {
   const count = 20000, reads = { original: 0, modified: 0 }, measured = [{ from: 1, to: count + 1 }];
-  const read = (side: "original" | "modified"): SideLines => ({ inside: () => false, measured, visible: { from: 100, to: 150 }, estimate: () => 0,
+  const read = (side: "original" | "modified"): SideLines => ({ inside: () => false, together: () => false, measured, visible: { from: 100, to: 150 }, estimate: () => 0,
     top: line => { reads[side]++; return line * 20 + (side === "original" && line > 7000 ? 20 : 0); } });
   assert.deepEqual(levelSides(comparisonSegments([], [count + 1, count + 1], []), read("original"), read("modified")),
     { original: [], modified: [{ line: 7001, height: 20 }] });
@@ -91,4 +91,13 @@ test("a line finds its counterpart", () => {
   assert.deepEqual(counterpart(segments, "modified", 5), { line: 5, other: 3 }, "in a change on both sides, where it starts");
   assert.deepEqual(counterpart(segments, "modified", 6), { line: 6, other: 4 });
   assert.deepEqual(counterpart(segments, "original", 99), { line: 99, other: 101 });
+});
+
+test("lines that both sides draw as one block are looked at once, however many they are", () => {
+  const count = 20000;
+  let reads = 0;
+  const side: SideLines = { inside: line => line > 11 && line < count - 10, together: (line, length) => line >= 11 && line + length <= count - 10, measured: [{ from: 1, to: count + 1 }],
+    visible: { from: 1, to: count + 1 }, estimate: () => 0, top: line => { reads++; return line <= 11 ? line * 20 : line < count - 10 ? 244 : 244 + (line - count + 10) * 20; } };
+  assert.deepEqual(levelSides(comparisonSegments([], [count + 1, count + 1], []), side, side), { original: [], modified: [] });
+  assert.ok(reads < 1000, `${reads} reads`);
 });

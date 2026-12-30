@@ -39,9 +39,11 @@ import { findCell, getCellSelectionOffsets, readCellDisplayValue } from "./table
  * editor or a rendered table cell. Matches are painted in prose with
  * CodeMirror mark decorations and inside rendered table cells with the CSS
  * Custom Highlight API, so cell DOM (and the user's caret in it) is never
- * modified. Both use the theme's `editor.selectionHighlightBackground`, and
- * both get the border `editor.selectionHighlightBorder` asks for: the prose
- * mark carries it, and a cell match gets a box with the same rule over it.
+ * modified. As in VS Code, a word at the caret has the theme's
+ * `editor.wordHighlightTextBackground` and selected text its
+ * `editor.selectionHighlightBackground`. Both places get the border that goes
+ * with it (`...Border`): the prose mark carries it, and a cell match gets a
+ * box with the same rule over it.
  *
  * A cell highlight follows the text in the same frame. The query is read from
  * the focused cell itself, and cells are repainted in a microtask after the
@@ -63,8 +65,13 @@ export interface OccurrenceQuery {
 
 const MAX_QUERY_LENGTH = 200;
 const MAX_MATCHES = 2000;
-const CELL_HIGHLIGHT_NAME = "mlrt-occurrence";
-const occurrenceMark = Decoration.mark({ class: "mlrt-occurrence" });
+/** Which colors a match has. A class on the editor would do too, but changing one restyles every cell of a large table. */
+interface OccurrenceStyle { mark: Decoration; highlight: string; ring: string; border: string }
+const RING_CLASS = "mlrt-table-occurrence-ring";
+const selectionStyle: OccurrenceStyle = { mark: Decoration.mark({ class: "mlrt-occurrence" }), highlight: "mlrt-occurrence",
+  ring: RING_CLASS, border: "--vscode-editor-selectionHighlightBorder" };
+const wordStyle: OccurrenceStyle = { mark: Decoration.mark({ class: "mlrt-occurrence mlrt-occurrence-word" }), highlight: "mlrt-occurrence-word",
+  ring: `${RING_CLASS} mlrt-occurrence-word`, border: "--vscode-editor-wordHighlightTextBorder" };
 const cellWordCharacter = /[\p{L}\p{N}_]/u;
 
 /** Query taken from a focused table cell, which CodeMirror cannot observe. */
@@ -216,7 +223,7 @@ const occurrencePlugin = ViewPlugin.fromClass(
       this.destroyed = true;
       this.mutationObserver?.disconnect();
       this.view.dom.ownerDocument.removeEventListener("selectionchange", this.onSelectionChange);
-      setCellHighlight(this.view, CELL_HIGHLIGHT_NAME, []);
+      for (const { highlight } of [selectionStyle, wordStyle]) setCellHighlight(this.view, highlight, []);
       syncCellRings(this.view, new Map(), RING_LAYER_CLASS, RING_CLASS);
     }
 
@@ -274,7 +281,7 @@ const occurrencePlugin = ViewPlugin.fromClass(
           if (start < lastEnd) continue;
           if (query.exclude && start === query.exclude.from && end === query.exclude.to) continue;
           if (hiddenInTaskMarker(view.state, start, end)) continue;
-          builder.add(start, end, occurrenceMark);
+          builder.add(start, end, (query.wholeWord ? wordStyle : selectionStyle).mark);
           lastEnd = end;
           count++;
         }
@@ -300,14 +307,14 @@ const occurrencePlugin = ViewPlugin.fromClass(
       const rings = new Map<HTMLElement, CellRing[]>();
       const query = this.query;
       if (!query || !cellHighlightRegistry(this.view)) {
-        setCellHighlight(this.view, CELL_HIGHLIGHT_NAME, []);
+        for (const { highlight } of [selectionStyle, wordStyle]) setCellHighlight(this.view, highlight, []);
         syncCellRings(this.view, rings, RING_LAYER_CLASS, RING_CLASS);
         return;
       }
       const ranges: Range[] = [];
       const doc = this.view.dom.ownerDocument;
       const isWordChar = (character: string): boolean => cellWordCharacter.test(character);
-      const ringed = cellRingsVisible(this.view, "--vscode-editor-selectionHighlightBorder");
+      const style = query.wholeWord ? wordStyle : selectionStyle, ringed = cellRingsVisible(this.view, style.border);
       for (const cell of Array.from(this.view.contentDOM.querySelectorAll<HTMLElement>(".mlrt-table-cell"))) {
         const walker = doc.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node && ranges.length < MAX_MATCHES; node = walker.nextNode()) {
@@ -321,8 +328,8 @@ const occurrencePlugin = ViewPlugin.fromClass(
           }
         }
       }
-      setCellHighlight(this.view, CELL_HIGHLIGHT_NAME, ranges);
-      syncCellRings(this.view, rings, RING_LAYER_CLASS, RING_CLASS);
+      for (const { highlight } of [selectionStyle, wordStyle]) setCellHighlight(this.view, highlight, highlight === style.highlight ? ranges : []);
+      syncCellRings(this.view, rings, RING_LAYER_CLASS, style.ring);
     }
   },
   { decorations: (plugin) => plugin.decorations },
@@ -340,11 +347,10 @@ function cellQuery(cell: HTMLElement): OccurrenceQuery | null {
 /**
  * The border around an occurrence inside a table cell: one positioned box per
  * match (see cellHighlight.ts), carrying the same rule as the border of a
- * prose occurrence. `editor.selectionHighlightBorder` is the only mark a
+ * prose occurrence. The border is the only mark a
  * high-contrast theme draws.
  */
 const RING_LAYER_CLASS = "mlrt-table-occurrence-rings";
-const RING_CLASS = "mlrt-table-occurrence-ring";
 
 function sameQuery(left: OccurrenceQuery | null, right: OccurrenceQuery | null): boolean {
   return left === right || Boolean(
