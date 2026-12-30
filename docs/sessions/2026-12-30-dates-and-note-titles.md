@@ -1,16 +1,15 @@
 # Session 2026-12-30: natural language dates and note title templates
 
-Status: open · Updated: 2026-12-30
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
-- Working on: [the plan](../plans/2026-12-30-dates-and-note-titles.md), its last steps, on branch `dates-and-note-titles`.
-  Everything is built, both reviews are answered and the documents are written.
-- Next step: read the results of every host suite on commit ddbdd6b, put them into PROGRESS as milestone 24, then the pull
-  request, the merge and `./Build_and_Install`.
+- Working on: nothing; [the plan](../plans/2026-12-30-dates-and-note-titles.md) is carried out and recorded as milestone 24 in
+  [PROGRESS](../PROGRESS.md).
+- Next step: the list in PROGRESS, first a real input method, a screen reader and Windows.
 - Waiting on a decision: nothing
-- Uncommitted: clean at checkpoint 7
-- Installed: unchanged by this session
+- Uncommitted: nothing
+- Installed: the version of the merge of this branch
 
 ## Direction
 
@@ -138,3 +137,9 @@ Status: open · Updated: 2026-12-30
   first note's links and task commands were refused. Fixed in `src/extension.ts`, with a case in `src/test/markdownLinks.test.ts`.
 - `scripts/edh-diff-check.mjs`: a section that leaves a comparison open changes what the next one works on, because the next takes any
   rendered comparison that is open. The new section closes its own.
+
+### 8. Every suite passes on the finished tree
+
+- Results: milestone 24 in PROGRESS.
+- Learned: a script inside a comparison's page cannot take the focus for a cell when it is elsewhere in the window; the cell is then
+  the active element and still shows its preview. A section has to click with the mouse. It passed alone and failed in a full run.

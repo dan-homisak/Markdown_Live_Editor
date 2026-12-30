@@ -13,14 +13,15 @@ Updated: 2026-12-30.
   cursors in milestone 7, wikilinks in a workspace folder in milestone 8, suggestions while
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
   rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
-  the kept preview of milestone 21, and the corrections of milestone 22.
+  the kept preview of milestone 21, the corrections of milestone 22, and titles, dates, links in
+  cells and new notes of milestone 24.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
 - Gates that pass: unit tests; the visual, structure-control, toggle, save-and-typing,
-  editing-surface, editor-state, find, wikilink, comparison, rendering and whole-surface release
+  editing-surface, editor-state, find, wikilink, titles and dates, comparison, rendering and whole-surface release
   host checks; the documentation and privacy checks; the agent tooling tests; and the install. They
   pass on macOS as well since 2026-12-29. Two host runs are not gates: the preview-only run, which reports a
   console warning, and the code-highlighting check, which times out on some runs. See
@@ -1518,6 +1519,65 @@ work that never left the computer it was made on.
 Not exercised: the changed hooks in a live session, and the commands on Windows and Linux outside the
 tests that GitHub runs.
 
+## Milestone 24: note titles, dates, links in cells and new notes (2026-12-30)
+
+Decisions A51, A52 and A53. The spec has the contract in sections 6 and 14, the README the use.
+
+- One controller (`src/editor/suggest/`) serves the text and table cells, because CodeMirror's list
+  cannot work in a cell. The `[[` list moved to it first, without a change in behavior.
+- After `[[` the title templates stand above the caret and the notes below it. The host writes the
+  titles from the settings. Templates have shortcuts, and an entry in the Explorer's menu.
+- After `@`, dates in words; a picker; commands for a selection, the current date and time, and daily
+  notes. The parser is `chrono-node` 2.10.3, English only. Corrected around it: phrases about weeks,
+  months, quarters and their edges, weekdays, steps of months, and days across a change of the clocks.
+- Links in cells open on a plain click, are dimmed when their note is missing, and `\|` separates an
+  alias there. Following a link to a missing note creates the note, after a search of the disk.
+- Size: the page's script grew from 1.94 MB to 2.18 MB and the host's from 0.96 MB to 1.11 MB; about
+  0.1 MB of each is the parser.
+
+### Review (2026-12-30)
+
+Two reviews of the branch, of the page and of the host, before the merge. Each finding was checked in
+the code. The confirmed ones are fixed, with a unit test that failed before or a case in the host check, but for
+three named below. The weightier ones:
+
+- A date from the picker could be written into another row, when a row was added from outside while the
+  picker was open. The way back to a cell now holds only while its table is unchanged.
+- A table with more than 2,000 different wikilinks made the page ask about them without end.
+- A bare weekday meant today before noon and a week later after it, and "friday last week" the future.
+- "In 5 days" was off by an hour, or near midnight by a day, across a change of the clocks.
+- `{{number:00}}` gave a number in use once numbers had outgrown the width.
+- A note could be created although one of its name existed where the listing was out of date or hid it.
+
+Left as they are: from a Sunday "next friday" is the same day as "this friday", and "next sunday" is not the first
+day of "next week", as the parser reads them; on a virtual file system a note is checked for and then written in two
+steps; and a folder that is a symbolic link is judged by its path only.
+
+A defect older than this branch came up in the checks: when a second note was opened and closed at once, VS
+Code reported nothing for the first, and the host refused its links and task commands until another tab was
+shown. The host now looks up the active editor whenever one is left or closed.
+
+### Verification
+
+On macOS with VS Code 1.150, on the finished tree:
+
+- `npm test`: 299 unit tests pass, 76 more than before, and both bundle checks.
+- The new `scripts/edh-titles-dates-check.mjs`: 65 of 65 cases, almost every one in the text and in a cell. Its first run as a whole
+  failed 7: the check ran "Close All Editor Groups" for "Close Editor", which led to the defect above.
+- `scripts/edh-wikilink-check.mjs`: 18 of 18. The section for a missing note states the new rule.
+- `scripts/edh-diff-check.mjs`: 40 of 40, one section new. It failed twice in full runs, because the new section took over a
+  comparison and focused a cell without a click; it was corrected and passes whole and alone.
+- The visual, structure-control, toggle, save-and-typing, editing-surface, editor-state, find, rendering (27 of 27), whole-surface release
+  (17 of 17) and code-highlighting checks pass. `qa/edh-stock.png` and `qa/edh-live.png` were compared.
+- `npm run test:agent`: 75 of 75. `npm run check:docs` and `npm run check:privacy`: no problems.
+- Screenshots opened: both lists in text and cells, at both edges of the window, in light, dark and both
+  high-contrast themes beside the stock suggest widget; the picker; a dimmed and a hovered link in a
+  cell; the Explorer's menu and name box. In high contrast the lists had a thinner border than the stock
+  widget and a shadow it lacks; both corrected.
+
+Not exercised: a real input method or screen reader, Windows, a remote or virtual folder, and a very
+large folder of notes. Composition was tested through the browser's own test interface only.
+
 ## Known gaps and findings
 
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
@@ -1601,12 +1661,15 @@ tests that GitHub runs.
 
 ## Next steps
 
+From milestone 24: use titles and dates with a real input method and a screen reader, and on
+Windows. Decide whether "next friday" on a Sunday should mean the Friday of the following week; the
+parser takes the coming one.
+
 From milestone 10: use the editor with a read-only folder once.
 
 From milestone 9: use the suggestions in a real folder of notes, including a large one, and
 watch for a list that is slow to answer. The next steps of P12, each after its own approval:
-headings and blocks after `#` and `^`, creating a missing note and updating links on rename
-(both write files), and links in table cells. Suggesting tags while typing `#` in the text, as
+headings and blocks after `#` and `^`, and updating links on rename, which writes files. Suggesting tags while typing `#` in the text, as
 Obsidian does, would reuse the tag reading; it is not yet proposed.
 
 From milestone 8: answer Q12 and Q13 by looking in Obsidian.

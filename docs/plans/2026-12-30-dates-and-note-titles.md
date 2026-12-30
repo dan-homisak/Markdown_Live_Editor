@@ -1,6 +1,6 @@
 # Natural language dates and note title templates, in text and in table cells
 
-Status: active. Owner approval: 2026-12-30, for everything under "Approved"; to be recorded in DECISIONS when it lands.
+Status: complete. Owner approval: A51, A52, A53.
 
 ## Outcome and acceptance
 
