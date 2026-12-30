@@ -2,6 +2,7 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorState, Range, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, DecorationSet, ViewPlugin, EditorView } from "@codemirror/view";
 import { Tree } from "@lezer/common";
+import { getParsedTables } from "../../shared/tableModel";
 import { MarkdownRange } from "./markdownSyntax";
 
 // A partial Markdown tree cannot decide whether a distant row is code, prose,
@@ -32,6 +33,33 @@ function blocks(tree: Tree): readonly Block[] {
   return known;
 }
 
+/** Tables whose rows are not the same after the edit, where they were and where they are. A row
+ * next to one can enter or leave it without its own block changing. */
+function changedTables(transaction: Transaction): { before: MarkdownRange[]; after: MarkdownRange[] } {
+  const after = new Map(getParsedTables(transaction.state.doc).map(table => [table.from, table])), before: MarkdownRange[] = [];
+  for (const table of getParsedTables(transaction.startState.doc)) {
+    const from = transaction.changes.mapPos(table.from, 1);
+    if (after.get(from)?.to === transaction.changes.mapPos(table.to, -1)) after.delete(from);
+    else before.push(table);
+  }
+  return { before, after: [...after.values()] };
+}
+
+/** For blocks asked in document order: whether one of the ranges touches the block. */
+function touching(ranges: readonly MarkdownRange[]): (block: MarkdownRange) => boolean {
+  const merged: { from: number; to: number }[] = [];
+  for (const { from, to } of [...ranges].sort((a, b) => a.from - b.from)) {
+    const previous = merged.at(-1);
+    if (previous && previous.to >= from) previous.to = Math.max(previous.to, to);
+    else merged.push({ from, to });
+  }
+  let index = 0;
+  return block => {
+    while (index < merged.length && merged[index].to < block.from) index++;
+    return index < merged.length && merged[index].from <= block.to;
+  };
+}
+
 /** Reused Lezer block trees retain their mapped decorations after edits. Only
  * changed owners are projected again; a changed fence/reference can still
  * invalidate distant blocks because their tree identity changes too. */
@@ -41,10 +69,18 @@ export function markdownChangedWindows(transaction: Transaction): readonly Markd
   const oldBlocks = blocks(markdownRenderTree(transaction.startState)), newBlocks = blocks(markdownRenderTree(transaction.state));
   const byStart = new Map(newBlocks.map(block => [block.from, block]));
   const touched: MarkdownRange[] = [], dirty: MarkdownRange[] = [], retained = new Set<Block>();
-  transaction.changes.iterChangedRanges((fromA, toA, fromB, toB) => { touched.push({ from: fromA, to: toA }); dirty.push({ from: fromB, to: toB }); });
+  // Windows are whole rows, so a block that begins after spaces on a changed row is touched too.
+  // Otherwise the window would take its first row alone.
+  const oldDoc = transaction.startState.doc;
+  transaction.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    touched.push({ from: oldDoc.lineAt(fromA).from, to: oldDoc.lineAt(toA).to });
+    dirty.push({ from: fromB, to: toB });
+  });
+  const tables = changedTables(transaction);
+  const touchedBefore = touching([...touched, ...tables.before]), touchedAfter = touching(tables.after);
   for (const block of oldBlocks) {
     const from = transaction.changes.mapPos(block.from, 1), to = transaction.changes.mapPos(block.to, -1), next = byStart.get(from);
-    if (next?.to === to && next.tree === block.tree && !touched.some(range => range.from <= block.to && range.to >= block.from)) retained.add(next);
+    if (next?.to === to && next.tree === block.tree && !touchedBefore(block) && !touchedAfter(next)) retained.add(next);
     else dirty.push({ from: Math.min(from, to), to: Math.max(from, to) });
   }
   for (const block of newBlocks) if (!retained.has(block)) dirty.push(block);
