@@ -221,6 +221,13 @@ export function drawnTop(view: EditorView, fillers: readonly Filler[], line: num
   return top + (block.bottom - top) * (line - first) / lines;
 }
 
+/** Where the line above ends: the same place, but above the filler that stands between the two. */
+export function drawnEnd(view: EditorView, fillers: readonly Filler[], line: number): number {
+  const { doc } = view.state, last = fillers[fillers.length - 1];
+  const filler = line <= doc.lines ? fillerBefore(fillers, doc.line(line).from) : last?.below ? last.height : 0;
+  return drawnTop(view, fillers, line) - filler;
+}
+
 interface FillerHeights { total: number; before(position: number): number; at(position: number): number }
 
 /** By the list itself, which is never changed: every line that is looked up asks for its sums. */

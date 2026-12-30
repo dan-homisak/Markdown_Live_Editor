@@ -1,3 +1,4 @@
+import { Facet } from "@codemirror/state";
 import { EditorView, LayerMarker } from "@codemirror/view";
 import { SelectionPiece, snapToDevicePixel } from "./selectionGeometry";
 
@@ -6,6 +7,16 @@ import { SelectionPiece, snapToDevicePixel } from "./selectionGeometry";
  * here runs in CodeMirror's measure phase (layer `markers`), where layout reads
  * are allowed. Coordinates are client pixels unless noted.
  */
+
+/**
+ * VS Code's selections start at, and are wide, a whole number of CSS pixels, up to a pixel beside the letters. A
+ * comparison stands in the place of the stock one and does the same. Elsewhere a selection ends where its letters do.
+ */
+export const selectionInWholePixels = Facet.define<boolean, boolean>({ combine: values => values.some(Boolean) });
+
+export function wholePixels(view: EditorView): (value: number) => number {
+  return view.state.facet(selectionInWholePixels) ? Math.round : value => value;
+}
 
 export interface VisualRow {
   top: number;
@@ -158,6 +169,37 @@ export function extentsByRow(
   }
   return extents;
 }
+
+/** Where the spaces and tabs of [from, to], within one line, are drawn. Text of widgets is not the document's. */
+export function whitespaceRects(view: EditorView, from: number, to: number): Array<{ rect: DOMRect; tab: boolean }> {
+  const line = from < to ? lineElementAt(view, from) : null, found: Array<{ rect: DOMRect; tab: boolean }> = [];
+  if (!line) return found;
+  let start: { node: Node; offset: number }, end: { node: Node; offset: number };
+  const selected = line.ownerDocument.createRange(), character = line.ownerDocument.createRange();
+  try {
+    start = view.domAtPos(from, 1);
+    end = view.domAtPos(to, -1);
+    selected.setStart(start.node, start.offset);
+    selected.setEnd(end.node, end.offset);
+  } catch {
+    return found;
+  }
+  const walker = line.ownerDocument.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!isRowText(node, line) || !selected.intersectsNode(node) || node.parentElement!.closest('[contenteditable="false"]')) continue;
+    const text = node.textContent!, last = node === end.node ? end.offset : text.length;
+    for (let index = node === start.node ? start.offset : 0; index < last; index++) {
+      if (!WHITESPACE.has(text[index])) continue;
+      character.setStart(node, index);
+      character.setEnd(node, index + 1);
+      const rect = character.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) found.push({ rect, tab: text[index] === "\t" });
+    }
+  }
+  return found;
+}
+
+const WHITESPACE = new Set([" ", "\t", "\u00a0"]);
 
 /** Client x of a caret position, or null when it is not rendered. */
 export function caretX(view: EditorView, position: number, side: -1 | 1): { x: number; y: number } | null {

@@ -50,9 +50,9 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
 | `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview |
-| `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, and what cell highlights share (`src/editor/cellHighlight.ts`) |
+| `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, what cell highlights share (`src/editor/cellHighlight.ts`), and the height of a row around its letters (`src/editor/rowMetrics.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
-| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), what each editor shows in the inline view (`src/editor/diff/inlineView.ts`) and the old rows drawn into its tables (`src/editor/diff/wovenTables.ts`), which unchanged lines are left out (`src/editor/diff/regions.ts`) and the bars in their place (`src/editor/diff/regionBar.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
+| `src/editor/diff/` | A comparison in the page: the two panes, the read-only editor of the original, the colors and gaps (`src/editor/diff/comparisonField.ts`), what is drawn for each row of a wrapped line (`src/editor/diff/rowEnds.ts`), the line with the caret (`src/editor/diff/caretLine.ts`), the signs beside changed lines (`src/editor/diff/signs.ts`), which heights to level (`src/editor/diff/alignment.ts`), what a rendered table shows of its changes (`src/editor/diff/comparisonTables.ts`), equal row heights (`src/editor/diff/tableLeveling.ts`), the arrows between the sides (`src/editor/diff/comparisonActions.ts`), what each editor shows in the inline view (`src/editor/diff/inlineView.ts`) and the old rows drawn into its tables (`src/editor/diff/wovenTables.ts`), which unchanged lines are left out (`src/editor/diff/regions.ts`) and the bars in their place (`src/editor/diff/regionBar.ts`), and the controller that levels, scrolls, navigates and brings changes over (`src/editor/diff/comparisonController.ts`) |
 | `src/editor/multiCursor.ts` | Multiple cursors: turning them on, the keys that act while several exist, the occurrence commands, mouse cursors and column selection |
 | `src/shared/` | Logic used by both sides and by tests: the table parser (`src/shared/tableModel.ts`), table source protection, change validation and mapping, clipboard model, what Automatic paste takes (`src/shared/clipboardPasteSource.ts`), link validation, which file a wikilink names (`src/shared/wikiLinkResolution.ts`) and the messages about it (`src/shared/wikiLinkStatus.ts`), what a note declares (`src/shared/noteMetadata.ts`) and how notes and tags are ranked for suggestions (`src/shared/noteSuggestions.ts`), column sizing and its typing delay (`src/shared/tableResizeDelay.ts`), key bindings, the find model (`src/shared/findModel.ts`), how several selections are copied and pasted (`src/shared/multiCursorModel.ts`), the changes of a comparison (`src/shared/diffModel.ts`), those in its tables (`src/shared/tableDiff.ts`), the edits that bring them over (`src/shared/diffRevert.ts`, `src/shared/tableRevert.ts`) and which rows and columns belong together (`src/shared/tableMatch.ts`), and which comparisons may lose their tab, with what is stored about them (`src/shared/comparison.ts`) |
 | `src/highlighting/` | Host-side grammar and theme collection for code blocks |
@@ -167,6 +167,16 @@ CodeMirror owns a pointer selection that starts in its content. Two places adjus
 - A transaction filter in `src/editor/markdown/markdownRendering.ts` moves a pointer selection
   that would end inside a concealed task marker to the start of the task's text.
 
+## Selected text
+
+`src/editor/documentSelectionDecorations.ts` paints selections in a layer behind the text, by the rules of
+the stock editor: a piece for each row. In a comparison its sides are at whole pixels from the edge of the page, as in stock and
+up to a pixel beside the letters; the ordinary live editor keeps them within half a pixel of the letters. The dots and arrows on
+selected spaces and tabs are one drawing in a layer above. As marks around each space they cut the text into
+pieces, and its letters moved when it was selected. In the high contrast themes selected text has the theme's
+`editor.selectionForeground`, by a mark that exists in these themes only. Selected table cells keep the
+color of their text, because their fill is a light tint and not the theme's selection color.
+
 ## Occurrence highlight
 
 `src/editor/occurrenceHighlight.ts` highlights the word at the caret or the selected text. In
@@ -174,7 +184,19 @@ prose the matches are mark decorations. Inside table cells the DOM must not chan
 caret, so the fill is painted through the CSS Custom Highlight API and the border by one
 positioned box per match in a layer over the table; that layer exists only while the theme draws
 a border. Find paints its matches in cells the same way; the shared parts are in
-`src/editor/cellHighlight.ts`. The query for a focused cell is read from the cell itself, and cells are repainted in a
+`src/editor/cellHighlight.ts`. The word at the caret has the theme's `editor.wordHighlightText`
+colors and selected text its `editor.selectionHighlight` colors, as in the stock editor, so each has
+a highlight name of its own.
+
+A browser works a `::highlight` rule out for every element the rule matches, highlighted or not. With
+thousands of cells that was a third of the time of each key. So `setCellHighlight` writes the names of a
+cell's highlights on the cell, as `data-mlrt-highlight`, and each rule asks for its name there.
+
+The background of an inline element is only as high as its font, so matches in rows below each
+other would be striped. `src/editor/rowMetrics.ts` measures on hidden text how far a row reaches
+above and below its letters and sets it as `--mlrt-row-*` on the editor. Marks in prose use it as
+padding, which changes no layout. A highlight in a cell has no box to pad, so it is an underline
+as thick as the row, below the letters. The query for a focused cell is read from the cell itself, and cells are repainted in a
 microtask after the change that moved them, so the highlight is right in the frame the text
 changes.
 
@@ -279,7 +301,15 @@ open in both.
   group and closes the stock tab. `vscode.openWith` replaces a preview tab by itself. VS Code asks
   about unsaved changes before it closes a diff tab, except when the group also shows the plain
   file; with unsaved changes the toggle therefore opens the plain file, closes the diff, and turns
-  the plain tab into the comparison.
+  the plain tab into the comparison. That last step takes the focus and works on the active editor, so
+  where the focus has to stay elsewhere the comparison opens beside the plain tab instead.
+- **Opening by itself.** `onDidChangeTabs` reports stock diffs that open or come to the front, and
+  `AutomaticComparisons` (`src/host/automaticComparisons.ts`) says which of them to replace. A tab is
+  marked while it is replaced, so that events of its own swap start nothing, and when it is read raw;
+  that mark goes when the tab closes. Swaps share the queue of the eye button. A swap waits until
+  both texts are in the stock diff, because VS Code moves the focus only then, and asks whether the
+  diff has it: a dry run of the built-in `diffEditor.switchSide` answers only then, and the active text editor says that it is this diff. No API tells it.
+  The extension starts with the window (`onStartupFinished`), or it would miss the first comparison.
 - **Changes.** `ComparisonSession` holds the original and compares again shortly after either side
   changed. VS Code releases documents no editor shows, so the original is matched by address and
   read again when it is released. `computeDocumentDiff` runs `@vscode/diff`, the only importer of
@@ -326,7 +356,14 @@ open in both.
   lines join. The browser deletes in ordinary text, and beside a gap or a bar it would join whatever it
   finds beyond, so a comparison handles deleting at the ends of a line itself, and refuses typed
   edits that reach over hidden lines nobody selected. An ordinary live editor has none of this.
-- **Styles.** `media/liveDiff.css` is added to the page of a comparison only.
+- **Styles.** `media/liveDiff.css` is added to the page of a comparison only. Lines and cells are
+  colored by inset shadows: they lie over any background of their own, and a gradient of one color
+  would be drawn with a grain. Changed characters are the outermost mark, so that a change is one box.
+  What depends on where a line wraps, the color to the end of a row and the frames of high contrast,
+  is drawn by a layer that measures the rows on show (`src/editor/diff/rowEnds.ts`). The line at the left
+  of the scrollbar is in that layer too, above the text and below the bars of hidden lines. The images the
+  signs are cut from depend on the display alone, so they are a style sheet of the page that
+  `src/editor/diff/signs.ts` writes once, and not custom properties, which each row of a table would work out again.
 
 ## Paste
 

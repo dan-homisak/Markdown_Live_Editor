@@ -57,7 +57,7 @@ Each step is a branch and a pull request, merged and installed when its checks p
    (milestone 17).
 4. The inline view and collapsed unchanged regions, with the automatic switch to inline when the
    window is narrow. Done (milestone 19).
-5. Automatic opening through the new setting.
+5. Automatic opening through the new setting. Done (milestone 20).
 
 Only `file`, `vscode-remote`, `untitled`, `git` and `gitlens` documents have their tab replaced.
 Any other comparison keeps its tab, and the eye button opens the rendered diff beside it. Going

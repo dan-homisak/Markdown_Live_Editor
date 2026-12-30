@@ -52,11 +52,12 @@ body,
     color-mix(in srgb, var(--mlrt-text-selection-accent) 86%, transparent)
   );
   /* VS Code's editor.selectionHighlightBackground: a faint blue in the default
-     themes, used for other occurrences of the caret word or selected text. */
+     themes, used for other occurrences of the selected text. */
   --mlrt-occurrence-fill: var(
     --vscode-editor-selectionHighlightBackground,
     rgb(173 214 255 / 15%)
   );
+  --mlrt-occurrence-border: var(--vscode-editor-selectionHighlightBorder, transparent);
   --mlrt-selection-fill: color-mix(
     in srgb,
     var(--mlrt-selection-accent) 13%,
@@ -137,10 +138,25 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
   background: transparent;
   box-shadow: none;
 }
-.cm-content .mlrt-selection-whitespace {
-  background-image: radial-gradient(circle, var(--vscode-editorWhitespace-foreground, #80808080) 0.7px, transparent 0.9px);
-  background-position: center;
-  background-size: 1ch 100%;
+/* Dots and arrows on selected spaces and tabs, drawn by documentSelectionDecorations.ts. */
+.mlrt-selection-whitespace-layer { pointer-events: none; }
+.mlrt-selection-whitespace-layer > div { position: absolute; }
+.mlrt-selection-whitespace-layer svg {
+  display: block;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  fill: var(--vscode-editorWhitespace-foreground, #80808080);
+}
+
+/* High contrast themes fill a selection with a color their text cannot be read
+   on, and name another color for the text. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-content :is(.mlrt-selection-text, .mlrt-selection-text *) {
+  color: var(--vscode-editor-selectionForeground, inherit) !important;
+}
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-content .mlrt-table-cell[contenteditable="true"]:focus::selection,
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .cm-content .mlrt-table-cell[contenteditable="true"]:focus *::selection {
+  color: var(--vscode-editor-selectionForeground, inherit);
 }
 
 @media (forced-colors: active) {
@@ -162,13 +178,60 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
   background-color: var(--mlrt-occurrence-fill);
 }
 
-.mlrt-table-cell::highlight(mlrt-occurrence) {
-  background-color: var(--mlrt-occurrence-fill);
+/* The word at the caret has colors of its own in VS Code. */
+:is(.mlrt-occurrence, .mlrt-table-occurrence-ring).mlrt-occurrence-word {
+  --mlrt-occurrence-fill: var(--vscode-editor-wordHighlightTextBackground, transparent);
+  --mlrt-occurrence-border: var(--vscode-editor-wordHighlightTextBorder, transparent);
+}
+
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence"]::highlight(mlrt-occurrence) {
+  text-decoration: underline var(--mlrt-row-height, 1em) var(--mlrt-occurrence-fill);
+  text-decoration-skip-ink: none;
+  text-underline-offset: calc(-1 * var(--mlrt-row-baseline, 0px));
+}
+
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence-word"]::highlight(mlrt-occurrence-word) {
+  text-decoration: underline var(--mlrt-row-height, 1em) var(--vscode-editor-wordHighlightTextBackground, transparent);
+  text-decoration-skip-ink: none;
+  text-underline-offset: calc(-1 * var(--mlrt-row-baseline, 0px));
+}
+
+/* Every fill behind text is as high as its row, as in VS Code: matches below each other join. The
+   sizes are measured (rowMetrics.ts). In a cell the fill is an underline that covers the row, below the letters. */
+.cm-content :is(.mlrt-occurrence, .mlrt-find-match) {
+  padding-block: var(--mlrt-row-above, 0px) var(--mlrt-row-below, 0px);
+}
+
+.cm-content .mlrt-markdown-inline-code {
+  --mlrt-row-above: var(--mlrt-code-row-above, 0px);
+  --mlrt-row-below: var(--mlrt-code-row-below, 0px);
+}
+
+.mlrt-row-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+}
+
+.mlrt-row-probe-baseline {
+  display: inline-block;
+  width: 0;
+  height: 0;
 }
 
 .cm-content .mlrt-occurrence,
 .mlrt-table-occurrence-ring {
-  box-shadow: 0 0 0 1px var(--vscode-editor-selectionHighlightBorder, transparent);
+  box-shadow: inset 0 0 0 1px var(--mlrt-occurrence-border);
+}
+
+/* Dotted there, as in the stock editor, so that it differs from the frames of a comparison. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlrt-occurrence, .mlrt-table-occurrence-ring) {
+  box-shadow: none;
+  outline: 1px dotted var(--mlrt-occurrence-border);
+  outline-offset: -1px;
 }
 
 .mlrt-table-occurrence-rings {
@@ -194,8 +257,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
     background-color: transparent;
     outline: 1px dotted CanvasText;
   }
-  .mlrt-table-cell::highlight(mlrt-occurrence) {
-    background-color: transparent;
+  .mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence"]::highlight(mlrt-occurrence),
+  .mlrt-table-cell[data-mlrt-highlight~="mlrt-occurrence-word"]::highlight(mlrt-occurrence-word) {
+    text-decoration: none;
   }
 }
 
@@ -461,7 +525,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
   position: relative;
   background: var(--mlrt-selection-fill);
   border-color: transparent;
-  color: var(--vscode-editor-selectionForeground, inherit);
+  /* The fill is a light tint, not the theme's selection color, so the text keeps its own. */
   box-shadow: none;
 }
 
@@ -993,12 +1057,12 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
 
 .cm-content .mlrt-find-match {
   background-color: var(--mlrt-find-match-fill);
-  box-shadow: 0 0 0 1px var(--mlrt-find-match-border);
+  box-shadow: inset 0 0 0 1px var(--mlrt-find-match-border);
 }
 
 .cm-content .mlrt-find-current {
   background-color: var(--mlrt-find-current-fill);
-  box-shadow: 0 0 0 1px var(--mlrt-find-current-border);
+  box-shadow: inset 0 0 0 2px var(--mlrt-find-current-border);
 }
 
 .mlrt-find-widget {
@@ -1212,12 +1276,12 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-selection-fill
 
 .mlrt-table-find-ring {
   position: absolute;
-  box-shadow: 0 0 0 1px var(--mlrt-find-match-border);
+  box-shadow: inset 0 0 0 1px var(--mlrt-find-match-border);
   pointer-events: none;
 }
 
 .mlrt-table-find-ring-current {
-  box-shadow: 0 0 0 1px var(--mlrt-find-current-border);
+  box-shadow: inset 0 0 0 2px var(--mlrt-find-current-border);
 }
 
 @media (forced-colors: active) {

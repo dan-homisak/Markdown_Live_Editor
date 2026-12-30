@@ -18,6 +18,7 @@ import {
 import { createEditorGeometrySync } from "./editorGeometrySync";
 import { createEditorScopeRegistration } from "./editorScope";
 import { createEditorTheme } from "./editorTheme";
+import { createRowMetrics } from "./rowMetrics";
 import {
   createMarkdownRenderingExtensions,
   markdownRenderingCompartment,
@@ -86,6 +87,7 @@ export function createLiveEditorExtensions(
     history(),
     createMultiCursorExtension(options.multiCursor),
     createEditorTheme(),
+    createRowMetrics(),
     lineHighlightCompartment.of(createLineHighlightAttributes(options.lineHighlight ?? false)),
     occurrenceHighlightCompartment.of(createOccurrenceHighlight(options.occurrenceHighlight ?? true)),
     createTableBoundaryArrowNavigation(),

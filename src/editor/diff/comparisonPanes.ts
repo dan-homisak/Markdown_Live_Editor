@@ -12,6 +12,10 @@ export interface ComparisonPanes {
   /** Between the sides. */
   actions: HTMLElement;
   overview: HTMLElement;
+  /** The scrollbar of each side, with its slider. */
+  scrollbars: Record<"original" | "modified", HTMLElement>;
+  /** What always shows in the place of each scrollbar: where the carets are. */
+  rulers: Record<"original" | "modified", HTMLElement>;
   /** Gives the strip for the arrows its room, or takes it away. */
   showActions(shown: boolean): void;
   /** One over the other in the same place, or side by side. */
@@ -40,6 +44,14 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
   overview.setAttribute("aria-hidden", "true");
   const sash = element("mlrt-diff-sash", root);
   const original = element("", originalPane), modified = element("", modifiedPane);
+  const scrollbar = (pane: HTMLElement): HTMLElement => {
+    const bar = element("mlrt-diff-scrollbar", pane);
+    bar.setAttribute("aria-hidden", "true");
+    element("mlrt-diff-slider", bar);
+    return bar;
+  };
+  const rulers = { original: element("mlrt-diff-ruler", originalPane), modified: element("mlrt-diff-ruler", modifiedPane) };
+  const scrollbars = { original: scrollbar(originalPane), modified: scrollbar(modifiedPane) };
 
   let ratio = 0.5, actionsWidth = ACTIONS_WIDTH;
   const listeners: (() => void)[] = [];
@@ -79,12 +91,12 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
   });
   new ResizeObserver(layout).observe(root);
   layout();
-  return { root, original, modified, actions, overview, onLayout: listener => { listeners.push(listener); }, showActions: shown => {
+  return { root, original, modified, actions, overview, scrollbars, rulers, onLayout: listener => { listeners.push(listener); }, showActions: shown => {
     const width = shown ? ACTIONS_WIDTH : 0;
     if (width === actionsWidth) return;
     actionsWidth = width;
     layout();
   }, setInline: inline => { root.classList.toggle("mlrt-diff-inline", inline); }, setNumbersWidth: width => {
-    root.style.setProperty("--mlrt-diff-original-numbers", `${width}px`);
+    root.style.setProperty("--mlrt-diff-original-numbers", `${Math.round(width)}px`);
   } };
 }

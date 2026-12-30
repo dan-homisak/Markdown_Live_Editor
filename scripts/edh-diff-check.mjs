@@ -22,7 +22,9 @@ const theme = option("theme"), only = option("only");
 const debugPort = await freePort(), driverPort = await freePort(), token = randomUUID();
 for (const directory of [path.join(profile, "User"), workspace, driver, qa]) await mkdir(directory, { recursive: true });
 const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.restoreWindows": "none", "workbench.secondarySideBar.defaultVisibility": "hidden",
-  "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on",
+  "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on", "window.dialogStyle": "custom",
+  // Most sections measure the stock diff first. The one about automatic opening turns this on.
+  "markdownLiveRenderTables.diff.openAutomatically": false,
   ...(theme ? { "workbench.colorTheme": theme } : {}) };
 await writeFile(path.join(profile, "User/settings.json"), JSON.stringify(settings));
 await writeFile(path.join(driver, "package.json"), JSON.stringify({ name: "comparison-driver", publisher: "local-test", version: "0.0.1",
@@ -143,10 +145,40 @@ async function livePage() {
   }, "the live editor");
 }
 let workbench;
+/** Keeps a picture of the window in `qa/`, and returns it. */
 async function screenshot(name) {
   const { result } = await workbench.send("Page.captureScreenshot", { format: "png" });
   if (!result?.data) throw new Error("The window gave no screenshot.");
   await writeFile(path.join(qa, `diff-${name}${theme ? `-${theme.toLowerCase().replace(/[^a-z]+/g, "-")}` : ""}.png`), Buffer.from(result.data, "base64"));
+  return decodePng(Buffer.from(result.data, "base64"));
+}
+/**
+ * What differs between two pictures of the window in an area, in device pixels. `fills` counts places where both are of one color all
+ * around, so a filled area has another color, size or gaps. `edges` is the rest: the smoothing of letters and lines, and edges that lie
+ * a device pixel apart. `along` has the longest straight lines of differing pixels: a stripe is too thin to be a fill, and longer than any
+ * stroke of a letter.
+ */
+function pictureDifferences(one, other, { left, top, right, bottom }) {
+  const { width } = one, color = ({ pixels: { data, channels } }, x, y, channel) => data[(y * width + x) * channels + channel];
+  const apart = (a, ax, ay, b, bx, by) => Math.max(...[0, 1, 2].map(channel => Math.abs(color(a, ax, ay, channel) - color(b, bx, by, channel))));
+  const flat = (picture, x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (apart(picture, x, y, picture, x + dx, y + dy) > 1) return false; return true; };
+  const found = { fills: 0, edges: 0, places: [], along: { row: { length: 0 }, column: { length: 0 } } }, columns = new Map();
+  const extend = (length, x, y, way) => { if (length > found.along[way].length) found.along[way] = { length, x, y }; };
+  for (let y = top, row = 0; y < bottom; y++, row = 0) for (let x = left; x < right; x++) {
+    if (apart(one, x, y, other, x, y) <= 6) { row = 0; columns.delete(x); continue; }
+    columns.set(x, (columns.get(x) ?? 0) + 1);
+    extend(++row, x, y, "row");
+    extend(columns.get(x), x, y, "column");
+    if (!flat(one, x, y) || !flat(other, x, y)) { found.edges++; continue; }
+    found.fills++;
+    if (found.places.length < 8) found.places.push([x, y]);
+  }
+  return found;
+}
+/** A stripe across is longer than a stroke of a letter. One that goes down is higher than the box of a word on three rows, whose side may be a pixel off. */
+function assertNoStripes({ along: { row, column } }, ratio, place) {
+  assert.ok(row.length < 15 * ratio, `${place}: a stripe across, ${JSON.stringify(row)}`);
+  assert.ok(column.length < 60 * ratio, `${place}: a stripe from top to bottom, ${JSON.stringify(column)}`);
 }
 /** The painted color at a place in the page on show, counted in CSS pixels from its corner. */
 async function webviewPixels() {
@@ -227,8 +259,11 @@ try {
 
   const stockChanges = () => until(() => evaluate(workbench, "document.querySelectorAll('.monaco-diff-editor .line-insert, .monaco-diff-editor .line-delete').length > 0"), "stock diff colors");
   const rendered = async () => {
-    const page = await comparisonPage();
-    await until(() => page.run("return now.state.doc.length > 0 && !!doc.querySelector('.mlrt-diff-overview div div');"), "rendered changes");
+    // Looked up each time, because a page can be replaced by another one meanwhile.
+    const page = await until(async () => {
+      const found = await comparisonPage();
+      return await found.run("return now.state.doc.length > 0 && !!doc.querySelector('.mlrt-diff-overview div div');") && found;
+    }, "rendered changes").catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await tabs())}`); });
     await sleep(250);
     return page;
   };
@@ -264,8 +299,8 @@ try {
         if (element.style.visibility !== "hidden" && element.textContent) rows[element.textContent] = Math.round((element.getBoundingClientRect().top - frame.top) * 100) / 100;
       }
       const number = view.dom.querySelector(".cm-lineNumbers .cm-gutterElement:not([style*=hidden])");
-      // The line's color is an image over whatever the line itself has.
-      const tint = win.getComputedStyle(view.dom.querySelector(".cm-line.mlrt-diff-line")).backgroundImage;
+      // The line's color is a shadow over whatever the line itself has.
+      const tint = win.getComputedStyle(view.dom.querySelector(".cm-line.mlrt-diff-line")).boxShadow;
       return { rows, line: tint.slice(tint.lastIndexOf("rgb")).match(/^[^)]*\\)/)[0], text: color(".mlrt-diff-text"), gutter: color(".cm-gutterElement.mlrt-diff-number"),
         changed: { left: line.getBoundingClientRect().left - frame.left, right: line.getBoundingClientRect().right + padding - frame.left },
         number: number.getBoundingClientRect().right - parseFloat(win.getComputedStyle(number).paddingRight) - frame.left,
@@ -335,8 +370,8 @@ try {
     await page.run("const at = now.state.doc.toString().indexOf('const changed'); now.dispatch({ effects: now.constructor.scrollIntoView(at, { y: 'center' }) }); return true;");
     await sleep(200);
     const code = await page.run(`const line = [...now.contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")].find(element => element.textContent.startsWith("const changed"));
-      const style = win.getComputedStyle(line, "::before"); return { image: style.backgroundImage, color: style.backgroundColor };`);
-    assert.match(code.image, /^linear-gradient\(.*, linear-gradient\(rgba?\((?!0, 0, 0, 0\))/, `a changed line of code is tinted, not ${code.image}`);
+      const style = win.getComputedStyle(line, "::before"); return { shadow: style.boxShadow, color: style.backgroundColor };`);
+    assert.match(code.shadow, /rgba?\((?!0, 0, 0, 0\))[^)]*\) 0px 0px 0px 100000px inset/, `a changed line of code is tinted, not ${code.shadow}`);
     assert.notEqual(code.color, "rgba(0, 0, 0, 0)", "and keeps the color of its block");
     // As its scrollbar does: a press on that side, then the scroll.
     await page.run("old.scrollDOM.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true })); old.scrollDOM.scrollTop = 0; return true;");
@@ -538,6 +573,29 @@ try {
     }
   });
 
+  await section("words: the word at the caret is marked in the side that has the focus, in tables too", async () => {
+    const files = { original: path.join(workspace, "words-before.md"), modified: path.join(workspace, "words.md") };
+    const text = value => `The word tracker.\n\n| A | B |\n| --- | --- |\n| tracker | ${value} |\n`;
+    await writeFile(files.original, text("old")); await writeFile(files.modified, text("new"));
+    await closeAll();
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(files.original)}, ${uri(files.modified)}, "words", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    // What is painted for the word on each side: its fill in the text, in the cell, and the border where the theme has one.
+    const marks = async focused => {
+      await page.run(`old.dispatch({ selection: { anchor: 11 } }); now.dispatch({ selection: { anchor: 11 } }); ${focused}.focus(); return true;`);
+      await sleep(400);
+      return page.run(`const read = view => { const mark = view.contentDOM.querySelector(".cm-line .mlrt-occurrence-word"), cell = [...view.dom.querySelectorAll(".mlrt-table-cell")].find(cell => cell.textContent.trim() === "tracker"), ring = view.dom.querySelector(".mlrt-table-occurrence-ring");
+        const style = win.getComputedStyle(mark), ringStyle = ring && win.getComputedStyle(ring), painted = value => !/rgba\\(\\d+, \\d+, \\d+, 0\\)|^none$/.test(value);
+        return { text: painted(style.backgroundColor), cell: painted(win.getComputedStyle(cell, "::highlight(mlrt-occurrence-word)").textDecorationColor),
+          textBorder: style.outlineStyle !== "none" && painted(style.outlineColor), cellBorder: !!ring && ringStyle.outlineStyle !== "none" && painted(ringStyle.outlineColor) }; };
+      return { old: read(old), now: read(now) };`);
+    };
+    const framed = /High Contrast/.test(theme), none = { text: false, cell: false, textBorder: false, cellBorder: false }, shown = framed ? { ...none, textBorder: true, cellBorder: true } : { ...none, text: true, cell: true };
+    assert.deepEqual(await marks("now"), { old: none, now: shown }, "with the focus in the modified side");
+    assert.deepEqual(await marks("old"), { old: shown, now: none }, "with the focus in the original");
+  });
   await section("hidden: a change in a fold or in the row of dashes is shown", async () => {
     const page = await showSmall();
     const changed = await page.run(`const lines = side => [...side.contentDOM.querySelectorAll(".mlrt-diff-line")].map(line => line.textContent);
@@ -799,10 +857,162 @@ try {
     const numbers = view => Object.fromEntries([...view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].filter(element => element.style.visibility !== "hidden" && element.textContent)
       .map(element => [element.textContent, { top: box(element).top, right: round(box(element).right - parseFloat(win.getComputedStyle(element).paddingRight)) }]));
     const lines = view => [...view.contentDOM.querySelectorAll(".cm-line.mlrt-diff-line")].filter(line => win.getComputedStyle(line).visibility === "visible")
-      .map(line => ({ ...box(line), text: line.textContent, tint: win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/g)?.at(-1) }));
+      .map(line => ({ ...box(line), text: line.textContent, tint: win.getComputedStyle(line).boxShadow.match(/rgba?\\([^)]*\\)/g)?.at(-1) }));
     return { inline: doc.querySelector(".mlrt-diff").classList.contains("mlrt-diff-inline"), numbers: { original: numbers(old), modified: numbers(now) }, removed: lines(old), added: lines(now),
       marks: [...doc.querySelectorAll(".mlrt-diff-marks > div")].map(element => ({ original: element.parentElement.classList.contains("mlrt-diff-marks-original"), top: box(element).top })) };`);
   const setDiff = (name, value) => api(`await vscode.workspace.getConfiguration("diffEditor").update(${JSON.stringify(name)}, ${JSON.stringify(value)}, vscode.ConfigurationTarget.Global);`);
+
+  // Boxes and styles can agree while the picture does not: a fill as high as its letters leaves stripes between rows. This comes
+  // before any other inline comparison: after one, the stock editor does not wrap the original side for a while.
+  await section("pixels: the shading is that of the stock diff, pixel by pixel", async () => {
+    const shaded = { original: path.join(workspace, "shaded-before.md"), modified: path.join(workspace, "shaded.md") };
+    const long = (word, count = 3) => Array.from({ length: count }, (_, index) => `Part ${index + 1} of this paragraph has some ${word} words, and it goes on until the row ends.`).join(" ");
+    // Text without Markdown, which looks the same in both: added, removed and partly changed lines that wrap, empty ones, joined ones and places without text.
+    const text = isNew => ["Shading", "", "Same line.", ...isNew ? [long("added")] : [], "The line below.", `Starts the same. ${isNew ? `And then ${long("other")}` : "Short."}`, "Between.",
+      `${long("plain", 2)} ${isNew ? "new" : "old"} ${long("plain", 1)}`, "Between.", ...isNew ? [] : [long("removed"), "And one more that goes."], "Kept.",
+      `Text ${isNew ? "with more " : ""}inside.`, `Text ${isNew ? "" : "with more "}inside.`, "Kept.", ...isNew ? ["", ""] : [], "Kept too.", ...isNew ? ["Two lines are one now."] : ["Two lines", "are one now."], "Kept.",
+      `The end changes${isNew ? " here" : ""}`, "Kept.", `Tall lyg ${isNew ? "\u00c5y" : "\u00c4y"} gyl`, "Kept.", `One word${isNew ? "." : `, then a lot that goes away and wraps onto the next row, ${long("old", 2)}`}`, "Last.", ""].join("\n");
+    await writeFile(shaded.original, text(false)); await writeFile(shaded.modified, text(true));
+    try {
+      // In high contrast the stock diff moves old lines above the new ones by the width of their frame. They stay in line here.
+      for (const layout of /High Contrast/.test(theme) ? ["side"] : ["side", "inline"]) {
+        await closeAll();
+        await setDiff("renderSideBySide", layout === "side");
+        await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(shaded.original)}, ${uri(shaded.modified)}, "shading", { preview: true });`);
+        await stockChanges();
+        // The arrows of all changes show while the pointer is over their strip. The stock editor can still take it to be there from an earlier section.
+        const strip = await evaluate(workbench, `(() => { const box = document.querySelector(".monaco-diff-editor .gutter").getBoundingClientRect(); return { x: box.left + 17, y: box.top + 300 }; })()`);
+        // It ends above both sides, where the sliders of the scrollbars fade as well.
+        for (const at of [{ x: strip.x, y: strip.y }, { x: strip.x + 200, y: strip.y }, { x: strip.x + 200, y: strip.y - 312 }]) { await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at }); await sleep(100); }
+        // A caret blinks in either picture as it likes.
+        await evaluate(workbench, `document.querySelectorAll(".monaco-diff-editor .cursors-layer").forEach(layer => { layer.style.visibility = "hidden"; })`);
+        await sleep(2000);
+        const areas = await evaluate(workbench, `(() => {
+          const frame = document.querySelector(".monaco-diff-editor"), box = frame.getBoundingClientRect(), ratio = devicePixelRatio;
+          // With the place of each scrollbar, where the caret has a mark. Inline, the original has none.
+          const bars = [...frame.querySelectorAll("${layout === "side" ? ".editor" : ".editor.modified"} .overflow-guard > .editor-scrollable > .scrollbar.vertical")].map(bar => bar.getBoundingClientRect()).filter(bar => bar.width > 0 && bar.height > 0).sort((a, b) => a.left - b.left);
+          let left = box.left;
+          const strip = frame.querySelector(".diffOverview").getBoundingClientRect(), // Inline, the red marks of old lines that wrap are longer here: as high as what shows. Stock counts such a line as one row.
+            marks = { left: Math.ceil((strip.left + ${layout === "side" ? 0 : 15}) * ratio), right: Math.floor(strip.right * ratio) - 2, top: Math.ceil(strip.top * ratio) + 2, bottom: Math.floor(strip.bottom * ratio) - 2 };
+          // In the middle of its scrollbar the stock editor marks the words like the one at the caret, which this one does not.
+          const beside = area => area.right > strip.left * ratio - 4 ? [{ ...area, right: Math.floor((strip.left - 10) * ratio) }, { ...area, left: Math.ceil((strip.left - 3) * ratio) }] : [area];
+          return bars.map(bar => { const area = { left: Math.ceil(left * ratio) + 2, right: Math.floor(Math.min(bar.right, strip.left) * ratio), top: Math.ceil(box.top * ratio) + 2, bottom: Math.floor(box.bottom * ratio) - 2 }; left = bar.right; return area; }).flatMap(beside).concat(marks);
+        })()`);
+        assert.equal(areas.filter(({ left, right }) => right - left > 400).length, layout === "side" ? 2 : 1, JSON.stringify(areas));
+        const stock = await screenshot(`stock-pixels-${layout}`);
+        await toggle();
+        const shown = await rendered();
+        await shown.run("doc.querySelectorAll('.cm-cursorLayer').forEach(layer => { layer.style.visibility = 'hidden'; }); return true;");
+        await sleep(2000);
+        const ours = await screenshot(`rendered-pixels-${layout}`);
+        assert.equal(ours.width, stock.width);
+        for (const area of areas.filter(({ left, right }) => right > left)) {
+          const differences = pictureDifferences(stock, ours, area), { fills, edges, places, along } = differences, share = edges / ((area.right - area.left) * (area.bottom - area.top));
+          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, share }, JSON.stringify(along));
+          assertNoStripes(differences, await evaluate(workbench, "devicePixelRatio"), layout);
+          // With frames for colors, stock also frames the start of a line whose line break before it changed: an empty frame two pixels wide.
+          assert.ok(fills <= (/High Contrast/.test(theme) ? 200 : 0), `${layout}: ${fills} pixels of the shading differ, first at ${JSON.stringify(places)}`);
+          assert.ok(share < 0.002, `${layout}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
+        }
+        // The thin line at the left of the scrollbar is one device pixel wide, too narrow to count as a fill above. High contrast has frames there.
+        const { left: marksLeft, top: marksTop, bottom: marksBottom } = areas.at(-1), thinLine = marksLeft - Math.round((layout === "side" ? 14 : 29) * await evaluate(workbench, "devicePixelRatio")), wrong = [];
+        const colorAt = ({ width, pixels: { data, channels } }, y) => [0, 1, 2].map(channel => data[(y * width + thinLine) * channels + channel]);
+        for (let y = marksTop; y < marksBottom; y++) if (Math.max(...colorAt(stock, y).map((value, channel) => Math.abs(value - colorAt(ours, y)[channel]))) > 6) wrong.push([y, colorAt(stock, y), colorAt(ours, y)]);
+        if (!/High Contrast/.test(theme)) assert.deepEqual(wrong.slice(0, 4), [], `${layout}: the thin line has other colors in ${wrong.length} places`);
+      }
+    } finally {
+      await setDiff("renderSideBySide", undefined);
+    }
+    // In a cell the color of changed characters is painted in another way. Each of its rows joins the next there too. High contrast has frames for colors.
+    if (/High Contrast/.test(theme)) return;
+    await closeAll();
+    const cells = isNew => ["| Key | Text |", "| --- | --- |", `| wraps | ${isNew ? long("entirely other", 6) : "Short."} |`, ""].join("\n");
+    await writeFile(shaded.original, cells(false)); await writeFile(shaded.modified, cells(true));
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(shaded.original)}, ${uri(shaded.modified)}, "cells", { preview: true });`);
+    await stockChanges();
+    await toggle();
+    const page = await rendered();
+    await page.run("doc.activeElement.blur(); return true;");
+    await sleep(300);
+    const { rows, ratio } = await page.run(`const range = [...win.CSS.highlights.get("mlrt-diff-cell-text")].filter(range => now.dom.contains(range.startContainer)).sort((a, b) => b.toString().length - a.toString().length)[0];
+      return { rows: [...range.getClientRects()].filter(row => row.width > 20).map(({ left, top, right, bottom }) => ({ left, top, right, bottom })), ratio: win.devicePixelRatio };`);
+    assert.ok(rows.length > 2, `the cell wraps: ${rows.length}`);
+    const pixel = await webviewPixels(), last = rows.at(-1), inside = [];
+    // Down through the rows: at every height, the most frequent color is that of the fill.
+    for (let y = rows[0].bottom - 3; y < last.top + 3; y += 1 / ratio) {
+      const seen = new Map();
+      for (let x = Math.max(...rows.map(row => row.left)) + 1; x < Math.min(...rows.map(row => row.right)) - 1; x += 1 / ratio) { const key = pixel(x, y).join(); seen.set(key, (seen.get(key) ?? 0) + 1); }
+      inside.push([...seen].sort((a, b) => b[1] - a[1])[0][0]);
+    }
+    const fill = inside.map(color => color.split(",").map(Number)), farthest = Math.max(...fill.flatMap(color => color.map((value, index) => Math.abs(value - fill[0][index]))));
+    assert.ok(farthest <= 3, `rows of changed text in a cell have gaps between them: ${[...new Set(inside)].join("; ")}`);
+    await screenshot("rendered-pixels-cells");
+  });
+
+  await section("pixel states: scrollbars under the pointer and held, and selected text, look like those of the stock diff", async () => {
+    const shaded = { original: path.join(workspace, "shaded-before.md"), modified: path.join(workspace, "shaded.md") };
+    const long = (word, count = 3) => Array.from({ length: count }, (_, index) => `Part ${index + 1} of this paragraph has some ${word} words, and it goes on until the row ends.`).join(" ");
+    const text = isNew => ["Shading", "", "Same line.", ...isNew ? [long("added")] : [], "The line below.", `Starts the same. ${isNew ? `And then ${long("other")}` : "Short."}`, "Between.",
+      `${long("plain", 2)} ${isNew ? "new" : "old"} ${long("plain", 1)}`, "Between.", ...isNew ? [] : [long("removed"), "And one more that goes."], "Kept.",
+      ...Array.from({ length: 70 }, (_, index) => `Filler ${index}.`), `Last ${isNew ? "new" : "old"}.`, ...Array.from({ length: 30 }, (_, index) => `End ${index}.`), ""].join("\n");
+    await writeFile(shaded.original, text(false)); await writeFile(shaded.modified, text(true));
+    await closeAll();
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(shaded.original)}, ${uri(shaded.modified)}, "states", { preview: true });`);
+    await stockChanges();
+    const root = await evaluate(workbench, `(() => { const box = document.querySelector(".monaco-diff-editor").getBoundingClientRect(); return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, ratio: devicePixelRatio }; })()`);
+    const move = async (x, y) => { await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x - 3, y }); await sleep(80); await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }); };
+    const press = type => (x, y) => workbench.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    const middle = (root.left + root.right) / 2, away = [middle + 200, root.top - 12];
+    const shots = async (name, page) => {
+      const hide = page ? () => page.run("doc.querySelectorAll('.cm-cursorLayer').forEach(layer => { layer.style.visibility = 'hidden'; }); return true;") : () => evaluate(workbench, `document.querySelectorAll(".monaco-diff-editor .cursors-layer").forEach(layer => { layer.style.visibility = "hidden"; })`);
+      const taken = {};
+      await hide();
+      await move(...away); await sleep(2000);
+      await move(middle + 300, root.top + 200); await sleep(1000);
+      taken.hover = await screenshot(`${name}-state-hover`);
+      await move(root.right - 37, root.top + 60); await sleep(700);
+      taken.slider = await screenshot(`${name}-state-slider`);
+      await press("mousePressed")(root.right - 37, root.top + 60); await sleep(200);
+      taken.pressed = await screenshot(`${name}-state-pressed`);
+      await press("mouseReleased")(root.right - 37, root.top + 60);
+      await move(root.right - 15, root.top + 60); await sleep(700);
+      taken.marks = await screenshot(`${name}-state-marks`);
+      await press("mousePressed")(root.right - 15, root.top + 60); await sleep(200);
+      taken.marksPressed = await screenshot(`${name}-state-marks-pressed`);
+      await press("mouseReleased")(root.right - 15, root.top + 60);
+      // It stays over the text from here. A pointer moved by this protocol never tells a page in a tab that it left.
+      await move(middle + 300, root.top + 200); await sleep(1500);
+      if (page) await page.run(`const from = now.state.doc.line(4).from + 60, to = now.state.doc.line(8).from + 200; now.focus(); now.dispatch({ selection: { anchor: from, head: to } }); return true;`);
+      else await api(`const editor = vscode.window.visibleTextEditors.find(editor => editor.document.uri.fsPath === ${JSON.stringify(shaded.modified)}); editor.selection = new vscode.Selection(3, 60, 7, 200);`);
+      await hide(); await sleep(1500);
+      taken.selection = await screenshot(`${name}-state-selection`);
+      return taken;
+    };
+    // VS Code can remember another place of the caret for these files.
+    const start = async () => {
+      await api(`const editor = vscode.window.visibleTextEditors.find(editor => editor.document.uri.fsPath === ${JSON.stringify(shaded.modified)}); editor.selection = new vscode.Selection(3, 0, 3, 0); editor.revealRange(new vscode.Range(0, 0, 0, 0));`);
+      await sleep(500);
+    };
+    await start();
+    const stock = await shots("stock");
+    await start();
+    await toggle();
+    const page = await rendered();
+    await page.run("return true;");
+    await sleep(800);
+    const ours = await shots("rendered", page);
+    // Without the middle of the right scrollbar, where the stock editor marks the words like the one at the caret.
+    const strip = root.right - 30, area = (left, right) => ({ left: Math.ceil(left * root.ratio), right: Math.floor(right * root.ratio), top: Math.ceil(root.top * root.ratio) + 2, bottom: Math.floor(root.bottom * root.ratio) - 2 });
+    const isFramed = /High Contrast/.test(theme);
+    // In high contrast the slider of the stock diff is gone while it is held. Here it stays.
+    for (const name of Object.keys(stock).filter(name => !isFramed || !/pressed/iu.test(name))) for (const [place, part] of Object.entries({ "both sides": area(root.left + 1, strip - 10), "the end of the scrollbar": area(strip - 3, strip), "the marks": area(strip + 1, root.right - 1) })) {
+      const differences = pictureDifferences(stock[name], ours[name], part), { fills, edges, places, along } = differences, share = edges / ((part.right - part.left) * (part.bottom - part.top));
+      if (process.argv.includes("--colors")) console.log("state", name, place, { fills, edges, share }, JSON.stringify(along));
+      assertNoStripes(differences, root.ratio, `${name}, ${place}`);
+      assert.ok(fills <= (isFramed ? 200 : 0), `${name}, ${place}: ${fills} pixels differ, first at ${JSON.stringify(places)}`);
+      assert.ok(share < 0.002, `${name}, ${place}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
+    }
+  });
 
   await section("inline: old lines stand above the new ones, as in the stock diff", async () => {
     await closeAll();
@@ -909,7 +1119,7 @@ try {
 
     const chosen = async what => {
       // The line with the caret is one of the changed ones.
-      assert.match(await page.run(`return win.getComputedStyle([...now.dom.querySelectorAll(".cm-line.mlrt-diff-line")].find(line => line.textContent.startsWith("The "))).backgroundImage;`), /gradient/, `the changed line keeps its color with ${what} selected`);
+      assert.match(await page.run(`return win.getComputedStyle([...now.dom.querySelectorAll(".cm-line.mlrt-diff-line")].find(line => line.textContent.startsWith("The "))).boxShadow;`), /High Contrast/.test(theme) ? /inset/ : /rgba?\((?!0, 0, 0, 0\))[^)]*\) 0px 0px 0px 100000px inset/, `the changed line keeps its color with ${what} selected`);
       await until(async () => (await arrows(page)).length === 1, `one arrow for ${what}`).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await arrows(page))}`); });
       const [arrow] = await arrows(page);
       assert.equal(arrow.label, "Revert Selection"); assert.equal(arrow.opacity, "1", `shown without the pointer, ${what}`);
@@ -935,6 +1145,17 @@ try {
     await drag("first", "after");
     await chosen("selected cells");
     await screenshot("rendered-arrow-selection");
+    // In every theme the letters of a selected cell stand out from its fill. Measured on the picture, inside the frame of the cell.
+    const chosenCells = await page.run(`return [...now.contentDOM.querySelectorAll(".mlrt-table-cell-selected")].map(cell => { const box = cell.getBoundingClientRect(); return { text: cell.textContent.trim(), x: box.left + 5, y: box.top + 5, right: box.right - 5, bottom: box.bottom - 5 }; });`);
+    const painted = await webviewPixels(), light = color => { const [r, g, b] = color.map(value => value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    assert.ok(chosenCells.length > 0, "cells are selected");
+    for (const { text, x, y, right, bottom } of chosenCells) {
+      const values = [];
+      for (let across = x; across < right; across += 0.5) for (let down = y; down < bottom; down += 0.5) values.push(light(painted(across, down).slice(0, 3)));
+      const ratio = (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+      // Selected changed words of the stock diff have about 2.8 in the dark theme.
+      assert.ok(ratio >= 3, `"${text}" can be read while it is selected: ${ratio.toFixed(2)}`);
+    }
     await press(0, "selected cells", set(8, "| first | before | 11 |"));
     await drag("added", "5");
     await chosen("a selected row");
@@ -986,7 +1207,8 @@ try {
     const gutters = await page.run(`return [...old.dom.querySelectorAll(".cm-gutterElement.mlrt-diff-signed")].map(element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, y: box.top + box.height / 2 }; });`);
     assert.equal(gutters.length, 4, "two lines, and the table of contents with the empty line below it");
     for (const { left, right, y } of gutters) {
-      const drawn = (from, to) => new Set(Array.from({ length: Math.floor((to - from) * 2) }, (_, step) => pixels(from + step / 2, y).join())).size > 1;
+      // The stroke of a minus lies right above the middle of its line.
+      const drawn = (from, to) => [-1, -0.5, 0].some(up => new Set(Array.from({ length: Math.floor((to - from) * 2) }, (_, step) => pixels(from + step / 2, y + up).join())).size > 1);
       assert.ok(drawn(left, left + 24), "a removed line shows its number"); assert.ok(drawn(right - 16, right - 1), "and its sign");
     }
     const narrowest = await page.run(`const row = now.dom.querySelector(".mlrt-table-old-row"), cell = row.cells[2]; return { row: row.getBoundingClientRect().height, line: parseFloat(win.getComputedStyle(cell).lineHeight) };`);
@@ -1034,10 +1256,12 @@ try {
         bars: [...editor.querySelectorAll(".diff-hidden-lines .center")].filter(bar => bar.getBoundingClientRect().top >= frame.top && bar.getBoundingClientRect().top < frame.bottom).map(bar => { const box = bar.getBoundingClientRect(), icon = bar.querySelector(".codicon-unfold")?.getBoundingClientRect(), text = bar.querySelector(".content-row").getBoundingClientRect(), style = getComputedStyle(bar);
           return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(Math.min(box.right, edge) - frame.left), icon: icon && [round(icon.left - frame.left), round(icon.top - box.top)], text: bar.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow] }; }).sort((a, b) => a.top - b.top) }]; })); })()`);
   const renderedRegions = page => page.run(`const frame = doc.querySelector(".mlrt-diff").getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
+    // Here too, the modified side is a pixel wider than its place and ends below the marks.
+    const marks = doc.querySelector(".mlrt-diff-overview").getBoundingClientRect(), edge = marks.width > 0 ? marks.left : frame.right;
     return Object.fromEntries([["original", old], ["modified", now]].map(([name, view]) => { const rows = {};
       for (const element of view.dom.querySelectorAll(".cm-lineNumbers .cm-gutterElement")) if (element.textContent && element.style.visibility !== "hidden" && element.getBoundingClientRect().height) rows[element.textContent] = round(element.getBoundingClientRect().top - frame.top);
       return [name, { rows, bars: [...view.dom.querySelectorAll(".mlrt-diff-bar")].map(bar => { const center = bar.querySelector(".mlrt-diff-bar-center"), box = center.getBoundingClientRect(), icon = bar.querySelector(".mlrt-diff-bar-unfold svg").getBoundingClientRect(), text = bar.querySelector(".mlrt-diff-bar-row").getBoundingClientRect(), style = win.getComputedStyle(center);
-        return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(box.right - frame.left), icon: [round(icon.left - frame.left), round(icon.top - box.top)], text: center.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow], inTable: !!bar.closest(".mlrt-table-widget") }; }).sort((a, b) => a.top - b.top) }]; }));`);
+        return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(Math.min(box.right, edge) - frame.left), icon: [round(icon.left - frame.left), round(icon.top - box.top)], text: center.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow], inTable: !!bar.closest(".mlrt-table-widget") }; }).sort((a, b) => a.top - b.top) }]; }));`);
   for (const inline of [false, true]) await section(`regions${inline ? " inline" : ""}: unchanged lines are left out where the stock diff leaves them out`, async () => {
     await closeAll();
     await setDiff("renderSideBySide", inline ? false : undefined);
@@ -1070,7 +1294,7 @@ try {
     // Lines that could be hidden have a shading of their own when they show.
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.showAllRegions");`);
     await until(async () => (await renderedRegions(page)).modified.bars.length === 0, "all lines");
-    const shades = await page.run(`return [...now.contentDOM.querySelectorAll(".cm-line")].filter(line => line.classList.contains("mlrt-diff-unchanged")).slice(0, 1).map(line => win.getComputedStyle(line).backgroundImage.match(/rgba?\\([^)]*\\)/)[0]);`);
+    const shades = await page.run(`return [...now.contentDOM.querySelectorAll(".cm-line")].filter(line => line.classList.contains("mlrt-diff-unchanged")).slice(0, 1).map(line => win.getComputedStyle(line).boxShadow.match(/rgba?\\([^)]*\\)/)[0]);`);
     await api(`await vscode.commands.executeCommand("markdownLiveRenderTables.collapseAllRegions");`);
     await toggle();
     await stockChanges();
@@ -1497,6 +1721,195 @@ try {
     console.log(`     scrolling 240 px a frame: median ${frames.median.toFixed(1)}, 95% ${frames.p95.toFixed(1)}, worst ${frames.worst.toFixed(1)} ms`);
   };
   // Numbers and no judgment: `--measure`, on a document of 20,000 lines with 400 changes.
+  const automatically = on => api(`await vscode.workspace.getConfiguration("markdownLiveRenderTables").update("diff.openAutomatically", ${on}, vscode.ConfigurationTarget.Global);`);
+  const kinds = async () => (await tabs()).map(tab => `${tab.kind}${tab.active ? "*" : ""}${tab.preview ? " preview" : ""}`);
+  /** `list`, `page` or whatever else has the keyboard. */
+  const keyboard = () => evaluate(workbench, `(() => { const at = document.activeElement; return at.matches("iframe.webview") ? "page" : at.closest(".scm-view .monaco-list") ? "list" : at.closest(".monaco-diff-editor") ? "stock diff" : at.tagName + "." + at.className; })()`);
+  await section("automatic: a comparison opens rendered by itself, and the keyboard stays where it was", async () => {
+    await closeAll();
+    await automatically(true);
+    try {
+      const far = { original: path.join(workspace, "far-before.md"), modified: path.join(workspace, "far.md") };
+      const text = change => [...Array.from({ length: 120 }, (_, index) => `Line ${index + 1}.`), `Far down is ${change}.`, ""].join("\n");
+      await writeFile(far.original, text("old")); await writeFile(far.modified, text("new"));
+      const open = (pair, title, options = "preview: true") => api(`await vscode.commands.executeCommand("vscode.diff", ${uri(pair.original)}, ${uri(pair.modified)}, ${JSON.stringify(title)}, { ${options} });`);
+      const becomes = (expected, what) => until(async () => JSON.stringify(await kinds()) === JSON.stringify(expected), what, 6000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await tabs())}`); });
+      const live = "Markdown Diff Editor";
+
+      await open(far, "far");
+      await becomes([`${live}* preview`], "one rendered tab");
+      let page = await rendered();
+      assert.equal((await tabs())[0].label, "far");
+      await until(async () => await keyboard() === "page", "the keyboard in a comparison a command opened", 3000).catch(async error => { throw new Error(`${error.message}: ${await keyboard()}`); });
+      assert.ok(await page.run(`return [...now.contentDOM.querySelectorAll(".cm-line")].some(line => { const box = line.getBoundingClientRect(); return line.textContent === "Far down is new." && box.top > 0 && box.bottom < win.innerHeight; });`), "the first change is in view, as in the stock diff");
+
+      // The eye button goes to raw, and raw stays raw for as long as the tab is open.
+      await toggle();
+      await becomes(["stock* preview"], "the raw comparison");
+      await sleep(700);
+      assert.deepEqual(await kinds(), ["stock* preview"], "it stays raw");
+      await open(files, "other", "preview: false");
+      await becomes(["stock preview", `${live}*`], "another comparison beside it");
+      await open(far, "far");
+      await sleep(700);
+      assert.ok((await kinds()).includes("stock* preview"), `raw when it is opened again: ${await kinds()}`);
+      await closeAll();
+      await open(far, "far");
+      await becomes([`${live}* preview`], "rendered again after its tab was closed");
+
+      // One after the other, faster than a page loads.
+      await closeAll();
+      await open(files, "first"); await open(far, "second"); await open(files, "third"); await open(far, "last");
+      await becomes([`${live}* preview`], "only the last one");
+      await sleep(700);
+      assert.deepEqual((await tabs()).map(tab => tab.label), ["last"]);
+      page = await rendered();
+      assert.ok((await page.run("return now.state.doc.toString();")).includes("Far down is new."));
+
+      // A file with unsaved changes.
+      await closeAll();
+      await api(`const editor = await vscode.window.showTextDocument(${uri(far.modified)}); await editor.edit(edit => edit.insert(new vscode.Position(0, 0), "Unsaved. ")); await vscode.commands.executeCommand("workbench.action.closeOtherEditors");`);
+      await open(far, "unsaved");
+      await until(async () => (await tabs()).some(tab => tab.kind === live && tab.active) && !(await tabs()).some(tab => tab.kind === "stock"), "a file with unsaved changes");
+      assert.equal(await documentText(far.modified), `Unsaved. ${text("new")}`);
+      assert.equal(await readFile(far.modified, "utf8"), text("new"), "nothing was saved");
+
+      // One that someone read raw while this was off does not change later.
+      await closeAll();
+      await automatically(false);
+      await open(far, "read raw", "preview: false"); await open(files, "in front", "preview: false");
+      await sleep(400);
+      assert.deepEqual(await kinds(), ["stock", "stock*"], "off means raw");
+      await automatically(true);
+      await api(`await vscode.commands.executeCommand("workbench.action.openEditorAtIndex1");`);
+      await sleep(700);
+      assert.deepEqual(await kinds(), ["stock*", "stock"]);
+
+      // Going back passes the raw comparison at most once and gets to where one came from.
+      await closeAll();
+      await api(`await vscode.window.showTextDocument(${uri(files.original)}, { preview: false });`);
+      await open(far, "on the way");
+      await becomes(["other", `${live}* preview`], "the comparison to go back from");
+      await rendered();
+      const way = [];
+      for (let step = 0; step < 3 && way.at(-1) !== "other"; step++) {
+        await api(`await vscode.commands.executeCommand("workbench.action.navigateBack");`);
+        await sleep(900);
+        way.push((await tabs()).find(tab => tab.active)?.kind);
+      }
+      assert.equal(way.at(-1), "other", `going back: ${way}`);
+
+      // A raw one keeps its state when it moves, and a file that is rendered in another group stays there.
+      await closeAll();
+      await open(far, "moves", "preview: false");
+      await becomes([`${live}*`], "the comparison that will move");
+      await toggle();
+      await becomes(["stock*"], "raw before it moves");
+      await api(`await vscode.window.showTextDocument(${uri(files.original)}, { preview: false }); await vscode.commands.executeCommand("workbench.action.openEditorAtIndex1"); await vscode.commands.executeCommand("workbench.action.moveEditorToNextGroup");`);
+      await sleep(900);
+      assert.deepEqual(await kinds(), ["other*", "stock*"], "raw in the other group");
+      await closeAll();
+      await open(files, "stays", "preview: false");
+      await becomes([`${live}*`], "the comparison of the first group");
+      await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(far.modified)}, ${uri(files.modified)}, "second", { viewColumn: 2, preview: false });`);
+      await sleep(900);
+      assert.deepEqual((await tabs()).map(({ kind, label }) => [kind, label]), [[live, "stays"], ["stock", "second"]], "nothing is taken from another group");
+
+      // git difftool waits until its comparison closes, and then removes the original.
+      await closeAll();
+      const blob = path.join(workspace, "git-blob-a1B2c3", "far.md");
+      await mkdir(path.dirname(blob)); await writeFile(blob, text("old"));
+      await open({ original: blob, modified: far.modified }, "difftool", "preview: false");
+      await sleep(700);
+      assert.deepEqual(await kinds(), ["stock*"], "the comparison of git difftool");
+
+      // From the list of Source Control: one click leaves the keyboard there, two go into the comparison.
+      git("reset", "-q");
+      const repository = `(async () => { const git = vscode.extensions.getExtension("vscode.git"), api = (await git.activate()).getAPI(1);
+        return api.repositories.find(({ rootUri }) => rootUri.path.endsWith("/repository")) ?? await api.openRepository(${uri(path.dirname(tracked))}); })()`;
+      await until(() => api(`const repository = await ${repository}; if (!repository) return false; await repository.status(); return repository.state.workingTreeChanges.length > 0;`), "the change in the repository");
+      await api(`await vscode.commands.executeCommand("workbench.view.scm");`);
+      // The list follows the repository a little later. Until then a click opens the staged version.
+      await until(() => evaluate(workbench, `(() => { const rows = [...document.querySelectorAll(".scm-view .monaco-list-row")].map(row => row.textContent); return rows.some(text => /tracked/.test(text)) && !rows.some(text => /Staged/.test(text)); })()`), "the list without staged changes");
+      for (const clicks of [1, 2]) {
+        await closeAll();
+        const row = await until(() => evaluate(workbench, `(() => { const row = [...document.querySelectorAll(".scm-view .monaco-list-row")].find(row => /tracked/.test(row.textContent)), box = row?.getBoundingClientRect(); return box && { x: box.left + 60, y: box.top + box.height / 2 }; })()`), "the file in the list");
+        for (let count = 1; count <= clicks; count++) for (const type of ["mousePressed", "mouseReleased"]) await workbench.send("Input.dispatchMouseEvent", { type, ...row, button: "left", clickCount: count, buttons: type === "mousePressed" ? 1 : 0 });
+        await becomes([`${live}*${clicks === 1 ? " preview" : ""}`], `the comparison after ${clicks} click(s)`);
+        await rendered();
+        await sleep(300);
+        assert.equal(await keyboard(), clicks === 1 ? "list" : "page", `the keyboard after ${clicks} click(s)`);
+        if (clicks === 1) await screenshot("rendered-from-source-control");
+      }
+      // With unsaved changes in the live editor: the list keeps the keyboard, and nothing is asked, saved or lost.
+      await closeAll();
+      const unsaved = async file => {
+        await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(file)}, "markdownLiveRenderTables.liveEditor", { viewColumn: 1, preview: false });
+          const edit = new vscode.WorkspaceEdit(); edit.insert(${uri(file)}, new vscode.Position(0, 0), "Unsaved. "); await vscode.workspace.applyEdit(edit);`);
+        return async what => {
+          await until(async () => { const all = await tabs(); return all.some(tab => tab.kind === live && tab.active) && !all.some(tab => tab.kind === "stock"); }, what, 6000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await tabs())}`); });
+          await sleep(500);
+          assert.equal(await evaluate(workbench, `document.querySelectorAll(".monaco-dialog-box").length`), 0, "nothing is asked");
+          assert.ok((await documentText(file)).startsWith("Unsaved. ")); assert.ok(!(await readFile(file, "utf8")).startsWith("Unsaved. "));
+        };
+      };
+      const kept = await unsaved(tracked);
+      const row = await until(() => evaluate(workbench, `(() => { const row = [...document.querySelectorAll(".scm-view .monaco-list-row")].find(row => /tracked/.test(row.textContent)), box = row?.getBoundingClientRect(); return box && { x: box.left + 60, y: box.top + box.height / 2 }; })()`), "the file in the list");
+      for (const type of ["mousePressed", "mouseReleased"]) await workbench.send("Input.dispatchMouseEvent", { type, ...row, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 });
+      await kept("an unsaved file from the list");
+      assert.equal(await keyboard(), "list", "the keyboard with an unsaved file");
+      await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar");`);
+
+      // Beside a group that has the keyboard, which keeps it and its editor. VS Code makes the group of the diff the active one.
+      await closeAll();
+      const alone = await unsaved(far.modified);
+      await open(far, "unsaved, from a command");
+      await alone("an unsaved file only the live editor shows");
+      await until(async () => await keyboard() === "page", "the keyboard in it", 3000);
+      await closeAll();
+      const beside = await unsaved(far.modified);
+      await api(`await vscode.window.showTextDocument(${uri(files.modified)}, { viewColumn: 2, preview: false });`);
+      await open(far, "elsewhere", "viewColumn: 1, preserveFocus: true, preview: true");
+      await beside("an unsaved file in the other group");
+      assert.deepEqual(await api(`return vscode.window.tabGroups.all[1].tabs.map(tab => tab.input instanceof vscode.TabInputText);`), [true], "the other group keeps its text editor");
+      assert.equal(await evaluate(workbench, `!!document.activeElement.closest(".editor-instance") && !document.activeElement.matches("iframe")`), true, "and the keyboard");
+    } finally {
+      await automatically(false);
+    }
+  });
+
+  if (process.argv.includes("--measure")) await section("measure opening: what shows until a comparison is there", async () => {
+    // In every frame: whether the stock diff has its colors, and whether a page lies there.
+    await evaluate(workbench, `(() => { const shows = element => !!element && element.getBoundingClientRect().height > 0 && getComputedStyle(element).visibility !== "hidden"; window.mlrtFrames = [];
+      const look = () => { window.mlrtFrames.push([performance.timeOrigin + performance.now(), shows(document.querySelector(".monaco-diff-editor")), !!document.querySelector(".monaco-diff-editor .line-insert, .monaco-diff-editor .line-delete"), [...document.querySelectorAll("iframe.webview")].some(shows)]); window.mlrtLooking = requestAnimationFrame(look); }; look(); return true; })()`);
+    const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
+    try {
+      for (const on of [false, true]) {
+        await automatically(on);
+        const seen = { opened: [], stock: [], colored: [], text: [], changes: [] };
+        for (let round = 0; round < 9; round++) {
+          await closeAll(); await sleep(250);
+          clients.clear();
+          await evaluate(workbench, "window.mlrtFrames.length = 0; true");
+          const asked = performance.timeOrigin + performance.now();
+          await openStock();
+          if (!on) { await stockChanges(); await sleep(60); }
+          else {
+            const page = await comparisonPage();
+            await until(() => page.run("return !!doc.querySelector('.mlrt-diff-line');"), "the changes");
+            seen.changes.push(performance.timeOrigin + performance.now() - asked);
+            const painted = await page.run(`const paint = win.performance.getEntriesByName("first-contentful-paint")[0]; return paint ? win.performance.timeOrigin + paint.startTime : null;`);
+            if (painted) seen.text.push(painted - asked);
+          }
+          const frames = await evaluate(workbench, "window.mlrtFrames"), stock = frames.filter(([, shown]) => shown);
+          if (stock.length) { seen.opened.push(stock[0][0] - asked); seen.stock.push(stock.at(-1)[0] - stock[0][0] + 16); }
+          seen.colored.push(frames.filter(([, , colored]) => colored).length);
+        }
+        console.log(`     ${on ? "rendered" : "stock"}:`, JSON.stringify(Object.fromEntries(Object.entries(seen).filter(([, all]) => all.length).map(([name, all]) => [name, { median: Math.round(middle(all)), worst: Math.round(Math.max(...all)), count: all.length }]))));
+      }
+    } finally { await evaluate(workbench, "cancelAnimationFrame(window.mlrtLooking); true"); await automatically(false); }
+  });
+
   if (process.argv.includes("--measure")) await section("measure: a large document", async () => {
     await closeAll();
     const block = index => `## Part ${index}\n\nA paragraph with **strong** text, \`code\` and a [link](https://example.com/${index}).\n\n- one\n- two\n\n| A | B |\n| --- | --- |\n| ${index} | cell |\n\n`;
@@ -1588,7 +2001,12 @@ try {
     await closeAll();
     await api(`provider.set("/note.md", ${JSON.stringify(modified.replace("both.", "both, as proposed."))});
       await vscode.commands.executeCommand("vscode.diff", ${uri(files.modified)}, vscode.Uri.parse("proposal:/note.md"), "Proposed note.md", { preview: true });`);
-    await sleep(500);
+    // Its tab stays as it is, also where comparisons open rendered by themselves.
+    await automatically(true);
+    await api(`await vscode.commands.executeCommand("workbench.action.keepEditor");`);
+    await sleep(700);
+    assert.deepEqual(await kinds(), ["stock*"], "it opens raw");
+    await automatically(false);
     await toggle();
     await rendered();
     assert.deepEqual((await tabs()).map(({ kind, label, active }) => ({ kind, label, active })), [
@@ -1611,10 +2029,23 @@ try {
     await stockChanges();
     await toggle();
     await rendered();
+    // Beside it one that was switched to raw, although comparisons open rendered.
+    const raw = { original: path.join(workspace, "raw-before.md"), modified: path.join(workspace, "raw.md") };
+    await writeFile(raw.original, original); await writeFile(raw.modified, modified);
+    await automatically(true);
+    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(raw.original)}, ${uri(raw.modified)}, "raw", { preview: false });`);
+    await until(async () => (await kinds()).join() === "Markdown Diff Editor,Markdown Diff Editor*", "both rendered");
+    await rendered();
+    await toggle();
+    await until(async () => (await kinds()).join() === "Markdown Diff Editor,stock*", "one of them raw");
     clients.clear();
     await api(`setTimeout(() => vscode.commands.executeCommand("workbench.action.reloadWindow"), 50);`);
     await sleep(1500);
     await until(() => api("return true;").catch(() => false), "the driver extension after the reload", 30000);
+    await sleep(1500);
+    assert.deepEqual(await kinds(), ["Markdown Diff Editor", "stock*"], "raw stays raw over a reload");
+    await automatically(false);
+    await api(`await vscode.commands.executeCommand("workbench.action.closeActiveEditor");`);
     const page = await rendered();
     assert.equal(await page.run("return old.state.doc.toString();"), original);
     assert.deepEqual((await tabs()).map(({ kind, label }) => ({ kind, label })), [{ kind: "Markdown Diff Editor", label: "before.md ↔ note.md" }]);

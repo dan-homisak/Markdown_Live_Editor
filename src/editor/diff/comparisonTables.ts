@@ -2,7 +2,7 @@ import type { StateField } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { TextRange } from "../../shared/diffModel";
 import type { ParsedTable } from "../../shared/tableModel";
-import { affectsCellHighlights, CellRing, cellRingsVisible, collectCellRings, setCellHighlight, syncCellRings } from "../cellHighlight";
+import { affectsCellHighlights, CellRing, cellRingsVisible, collectCellRings, rowAround, setCellHighlight, syncCellRings } from "../cellHighlight";
 import { cellRangeForOffsets } from "../table/cellSelection";
 import { cellHidesChange } from "../table/markdownCellPresentation";
 import { presentTableCell, tableCellPreviewEnabled } from "../table/tableCellPresentation";
@@ -319,7 +319,8 @@ function collectPlace(cell: HTMLElement, range: Range | null, rings: Map<HTMLEle
   const scroll = cell.closest<HTMLElement>(".mlrt-table-scroll");
   if (!scroll) return;
   const origin = scroll.getBoundingClientRect(), text = range?.getClientRects()[0];
-  let left = text?.left, top = text?.top, height = text?.height;
+  const { above, below } = rowAround(cell);
+  let left = text?.left, top = text && text.top - above, height = text && text.height + above + below;
   if (left === undefined || top === undefined || !height) {
     // A cell without text.
     const box = cell.getBoundingClientRect(), style = getComputedStyle(cell);

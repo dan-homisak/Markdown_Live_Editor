@@ -87,3 +87,16 @@ test("both editors' cell highlights are painted, and one can be cleared alone", 
   setCellHighlight(original.view, "match", []);
   assert.equal(highlights.has("match"), false);
 });
+
+test("only cells that hold a highlight carry its name, each name apart", () => {
+  const { modified } = page();
+  const cell = () => { let held: string | null = null; const self = { nodeType: 1, closest: () => self, getAttribute: () => held, setAttribute: (_: string, value: string) => { held = value; }, removeAttribute: () => { held = null; }, read: () => held }; return self; };
+  const [one, two] = [cell(), cell()], ranges = (...cells: object[]) => cells.map(startContainer => ({ startContainer })) as unknown as Range[];
+  setCellHighlight(modified.view, "match", ranges(one, one, two));
+  setCellHighlight(modified.view, "word", ranges(one));
+  assert.deepEqual([one.read(), two.read()], ["match word", "match"]);
+  setCellHighlight(modified.view, "match", ranges(two));
+  assert.deepEqual([one.read(), two.read()], ["word", "match"]);
+  setCellHighlight(modified.view, "word", []);
+  assert.deepEqual([one.read(), two.read()], [null, "match"], "nothing is left on a cell without a highlight");
+});

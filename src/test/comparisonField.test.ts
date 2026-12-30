@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ChangeSpec, EditorSelection, EditorState, Text } from "@codemirror/state";
+import { ChangeSpec, EditorSelection, EditorState, Range, Text } from "@codemirror/state";
+import { Decoration } from "@codemirror/view";
 import { blockAt, changeWithin, createComparisonField, setComparisonDiff, setComparisonFillers, setComparisonRegions, setComparisonRooms } from "../editor/diff/comparisonField";
 import { endsInHidden, joinLines, selectionOutside } from "../editor/hiddenLines";
 import { revealedSource } from "../editor/markdown/sourceReveal";
@@ -16,7 +17,10 @@ type Opened = ReturnType<typeof open>;
 /** What is painted, as `class: text`. */
 function painted({ field, state }: Opened): string[] {
   const result: string[] = [];
-  state.field(field).decorations.between(0, state.doc.length, (from, to, value) => {
+  const { decorations, text } = state.field(field);
+  const changed: Range<Decoration>[] = [];
+  text.between(0, state.doc.length, (from, to, value) => { changed.push(value.range(from, to)); });
+  decorations.update({ add: changed, sort: true }).between(0, state.doc.length, (from, to, value) => {
     const spec = value.spec as { class?: string; block?: boolean; widget?: { className?: string; height?: number } };
     result.push(spec.class ? `${spec.class}: ${from === to ? state.doc.lineAt(from).text : state.sliceDoc(from, to)}`
       : spec.block ? `filler ${spec.widget?.height} before line ${state.doc.lineAt(from).number}` : `${spec.widget?.className} at ${from}`);
@@ -49,6 +53,18 @@ test("lines the other side lacks are colored as a whole, and the side without th
   assert.deepEqual(painted(right), ["mlrt-diff-line mlrt-diff-whole: new **x**"]);
   assert.deepEqual(right.state.facet(revealedSource), [], "its syntax stays hidden");
   assert.deepEqual(painted(open("a\nb\n", "original", "a\nb\n", "a\nnew **x**\nb\n", added)), []);
+});
+
+test("old lines above the new ones are colored behind their text only", () => {
+  // Characters were added, and a line break went away.
+  const before = "one two\nthree\nend", after = "one new two three\nend";
+  const joined: TextReplacement[] = [{ from: 4, to: 4, insert: "new " }, { from: 7, to: 8, insert: " " }];
+  const beside = open(before, "original", before, after, joined);
+  assert.ok(painted(beside).includes("mlrt-diff-missing at 4") && painted(beside).includes("mlrt-diff-line-break at 7"), painted(beside).join());
+  const { field, extension } = createComparisonField("original");
+  const state = EditorState.create({ doc: before, extensions: extension }).update({ effects: setComparisonDiff.of({ diff: documentDiff(before, after, joined), indicators: true,
+    inline: { shown: [{ from: 0, to: 13 }], taken: [], woven: [] } }) }).state;
+  assert.deepEqual(painted({ field, state }).filter(entry => /text|missing|break/.test(entry)), []);
 });
 
 test("syntax in a changed line is offered for revealing", () => {
@@ -94,7 +110,7 @@ test("one large block is colored in one pass over its changes", () => {
   const state = EditorState.create({ doc, extensions: extension }).update({
     effects: setComparisonDiff.of({ diff: { exact: true, blocks: [{ original: all, modified: all, inner }] }, indicators: true }) }).state;
   let marks = 0;
-  state.field(field).decorations.between(0, doc.length, (from, to) => { if (from < to) marks++; });
+  state.field(field).text.between(0, doc.length, (from, to) => { if (from < to) marks++; });
   assert.equal(marks, count);
   assert.ok(reads < count * 20, `${reads} reads for ${count} changes`);
 });

@@ -22,20 +22,19 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
     });
     const report = () => JSON.stringify({
       prose: [...view.contentDOM.querySelectorAll('.mlrt-occurrence')].map(mark => mark.textContent),
-      cells: root.defaultView.CSS.highlights.get('mlrt-occurrence')
-        ? [...root.defaultView.CSS.highlights.get('mlrt-occurrence')].map(range => range.toString())
-        : [],
+      cells: [...(root.defaultView.CSS.highlights.get('mlrt-occurrence-word') ?? [])].map(range => range.toString()),
+      selectedCells: [...(root.defaultView.CSS.highlights.get('mlrt-occurrence') ?? [])].map(range => range.toString()),
       fill: (() => {
         const mark = view.contentDOM.querySelector('.mlrt-occurrence');
         return mark ? root.defaultView.getComputedStyle(mark).backgroundColor : null;
       })(),
       theme: (() => {
         const probe = root.createElement('span');
-        probe.style.backgroundColor = 'var(--vscode-editor-selectionHighlightBackground)';
         view.dom.append(probe);
-        const color = root.defaultView.getComputedStyle(probe).backgroundColor;
+        const read = name => { probe.style.backgroundColor = 'var(--vscode-editor-' + name + 'Background)'; return root.defaultView.getComputedStyle(probe).backgroundColor; };
+        const colors = { word: read('wordHighlightText'), selection: read('selectionHighlight') };
         probe.remove();
-        return color;
+        return colors;
       })(),
     });
     ${body}
@@ -65,8 +64,9 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
     await frames(4);
     return report();`);
   assert.deepEqual(caret.prose, ["tracker", "tracker", "tracker"], "whole-word, case-sensitive prose matches");
-  assert.deepEqual(caret.cells, ["tracker", "tracker"], "matches inside rendered table cells");
-  assert.equal(caret.fill, caret.theme, "occurrences use editor.selectionHighlightBackground");
+  assert.deepEqual([caret.cells, caret.selectedCells], [["tracker", "tracker"], []], "matches inside rendered table cells, as the word at the caret");
+  assert.notEqual(caret.theme.word, "rgba(0, 0, 0, 0)", "the theme colors the word at the caret");
+  assert.equal(caret.fill, caret.theme.word, "the word at the caret uses editor.wordHighlightTextBackground, as in stock");
   await captureWorkbenchScreenshot(wb, path.join(qaDir, "edh-occurrence-caret.png"));
 
   // 2. A selection highlights its other case-insensitive occurrences.
@@ -77,7 +77,8 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
     return report();`);
   assert.deepEqual(selected.prose, ["tracker", "Tracker", "TRACKER", "tracker"],
     "other occurrences of the selection, excluding the selection itself");
-  assert.deepEqual(selected.cells, ["tracker", "tracker"]);
+  assert.deepEqual([selected.cells, selected.selectedCells], [[], ["tracker", "tracker"]], "as selected text, and no longer as the word at the caret");
+  assert.equal(selected.fill, selected.theme.selection, "selected text uses editor.selectionHighlightBackground");
   await captureWorkbenchScreenshot(wb, path.join(qaDir, "edh-occurrence-selection.png"));
 
   // 3. Caret inside a table cell.
@@ -98,7 +99,8 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
   const inCell = await evaluate(`await frames(4); return report();`);
   assert.deepEqual(inCell.prose, ["tracker", "tracker", "tracker"],
     `a caret in a cell word drives prose highlighting: ${JSON.stringify(inCell)}`);
-  assert.deepEqual(inCell.cells, ["tracker", "tracker"], "and highlights the same word in every cell");
+  assert.equal(inCell.fill, inCell.theme.word, "with the color of the word at the caret");
+  assert.deepEqual([inCell.cells, inCell.selectedCells], [["tracker", "tracker"], []], "and highlights the same word in every cell");
 
   // 4. The setting turns highlighting off immediately.
   const off = await evaluate(`root.defaultView.dispatchEvent(new root.defaultView.MessageEvent('message', {
@@ -112,7 +114,7 @@ export async function runOccurrenceHighlightCheck({ liveClient, wb, evaluateJson
     await frames(4);
     return report();`);
   assert.deepEqual(off.prose, [], "disabled: no prose highlights");
-  assert.deepEqual(off.cells, [], "disabled: no cell highlights");
+  assert.deepEqual([off.cells, off.selectedCells], [[], []], "disabled: no cell highlights");
   await evaluate(`root.defaultView.dispatchEvent(new root.defaultView.MessageEvent('message', {
       data: { type: 'setEditorOptions', editorOptions: { lineWrapping: true, scrollBeyondLastLine: true,
         clipboardDocumentToken: root.documentElement.dataset.mlrtDocumentToken, defaultCopyMode: 'smart',

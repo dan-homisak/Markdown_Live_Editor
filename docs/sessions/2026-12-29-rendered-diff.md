@@ -4,12 +4,12 @@ Status: open · Updated: 2026-12-29
 
 ## State now
 
-- Working on: step 4 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), the inline view and
-  collapsed unchanged regions, on branch `live-diff-inline`. Steps 1 to 3 are merged (b85c7af)
-- Next step: merge pull request 10 (step 4) when its checks are green, install; then step 5 on its own branch
-- Waiting on a decision: nothing here; pull request 7 (another branch) is green and open
+- Working on: step 5 of [the rendered diff plan](../plans/2026-12-29-rendered-diff.md), automatic opening, on branch
+  `live-diff-automatic`, pull request 11. Steps 1 to 4 are merged (4270e08)
+- Next step: when all window checks pass on the last commit that changes code, merge and install pull request 11
+- Waiting on a decision: nothing here; pull request 7 (another branch) is open and conflicts with `main` again
 - Uncommitted: nothing
-- Installed: 0.1.259, with steps 1 to 3
+- Installed: 0.1.260, with steps 1 to 4
 
 ## Direction
 
@@ -21,38 +21,14 @@ Status: open · Updated: 2026-12-29
 
 ## Checkpoints
 
-### 1. to 6. Route, and how the page holds two editors (step 1)
+### 1. to 11. Step 1: route, and two editors in one page (merged)
 
-- Learned: in VS Code 1.150 a custom editor opened on the changed file replaces a stock diff tab
-  that is in preview. A pinned one stays and must be closed, after looking the tab up again: the
-  earlier reference throws. The swap took 16 to 23 ms with a trivial page; the real page is not measured.
-- Rejected: a custom editor shown by the stock diff (two separate pages, and Undo does not reach
-  the document), and the proposed `customEditorDiffs` API (needs a launch flag on every machine).
-- Learned: Claude Code finds its diff by its tab and takes the tab closing as a rejection.
-- Rejected: the original in a nested frame. VS Code forwards shortcuts and copy only from the outer page.
-- Decided (agent): both panes scroll from one wheel handler, as the stock editor does; following scroll
-  events would lag a frame. Hidden syntax is revealed where a change touches the hidden part itself.
-- The view type is `Markdown Diff Editor`: VS Code 1.150 shows the raw identifier in the
-  breadcrumbs for an editor whose selector does not match, and one that matches would be listed in
-  "Reopen Editor With...".
-- Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the
-  modified file or the document is open in another group (`doHandleCloseConfirmation`). So the way in
-  with unsaved changes goes through the plain file, and the way back leaves the rendered tab open.
-
-### 7. Tests and documents of step 1 (cb3f457, 58efebe)
-
-- VS Code keeps a closed document in memory for minutes, so deleting the original's file does not
-  make it unreadable until the window reloads.
-- Code and quote lines paint their fill on a layer of their own below the selection and clear the
-  line's background with `!important`. Anything that colors such a line has to paint there.
-
-### 10. and 11. Review of step 1 fixed (f881331), ready to merge
-
-- Kept: `setOptions` replaces the original editor's state instead of reconfiguring it, because
-  CodeMirror keeps the old content of nested compartments on a reconfiguration.
-- Direction: changes in tables must be as clear to the eye as in the text, whatever shading the
-  table has. The section `tables:` compares painted colors (OKLab); `--colors` prints them.
-- The table parser wants three dashes, so `| :-- |` is no table in this editor.
+- Learned: a custom editor opened on the changed file replaces a stock diff tab that is in preview. A pinned one
+  stays and must be closed, after looking the tab up again: the earlier reference throws.
+- Rejected: a custom editor shown by the stock diff (two pages, Undo does not reach the document), the proposed
+  `customEditorDiffs` API (needs a launch flag), and the original in a nested frame (no shortcuts, no copy).
+- Closing a tab with unsaved changes asks to save unless the group also holds the plain editor of the file. So the
+  way in with unsaved changes goes through the plain file, and the way back leaves the rendered tab open.
 
 ### 12. to 14. Step 2: tables
 
@@ -60,8 +36,6 @@ Status: open · Updated: 2026-12-29
   both sides are the same lines. 6,000 random pairs of documents: none fell back to the engine's blocks.
 - A natural row height cannot be read while a least height is set, so only the lower row of a pair ever gets one.
 - Reading `view.elementAtHeight(0)` after `requestMeasure` has the editor measure at once.
-- Undo by key failed whenever the test window had no focus, also in a stock editor: the chat input counted as focused.
-  The check starts without that panel and emulates the focus.
 
 ### 15. Review of step 2, fixed
 
@@ -74,30 +48,15 @@ Status: open · Updated: 2026-12-29
 - Learned: the rendering check failed behind a locked screen on `main` as well. Its page has no focus there,
   and source at the caret needs it. It emulates the focus now, as the comparison check does.
 
-### 16. Step 3: what the stock arrows do
+### 16. Step 3: what the stock arrows do (merged)
 
-- Stock facts: an item per change in the 35 px strip, 34 px wide, as high as the change on the modified side. A
-  2 px line in `menu.separatorBackground` runs through it at half the width. The button is in the middle, kept
-  inside the visible part, on `editorGutter.itemBackground` with radius 4 px and `editorGutter.itemGlyphForeground`;
-  label padding 1 by 2 px. Items fade in over 0.1 s while the pointer is over the strip and out over 0.7 s.
-- With text selected on the modified side that meets changed characters, one item that always shows takes the
-  place of all others and covers the selected changes only.
-- Done: `diffRevert.ts` (`Reverts`), `tableRevert.ts`, `comparisonActions.ts`, and the arrows in the controller.
 - Rules in tables: a cell comes back with its padding, and with the last change of a row the row is the
-  original's again. An added row or column goes when all of it is selected; one that is gone returns when what is
-  on both sides of its place is selected as a whole. A table that is not compared by cell comes over whole or not at all.
-  Reason: by the cell's own ranges, "one" beside a removed column became "one1".
+  original's again. A table that is not compared by cell comes over whole or not at all.
 - A table drops its selection on any press outside it, before the click: the arrow takes the selection at the press
   (window, capture) and stays until the release.
-- Arrows stay up to 500 ms after an edit, without effect until the new diff is in; `aria-busy` on the strip says so.
-- The line beside a change covers its hatched room too, as in stock. No strip for a read-only side, or with
-  `diffEditor.renderGutterMenu` off.
-- Tried with the proposals of the Claude Code extension 2.1.346 in an isolated window: its tab stays, its accept and
-  reject work after going back to it, edits and arrows in the rendered tab reach the proposal, closing the rendered
-  tab answers nothing, and the rendered tab closes with the proposal. A save counts as an answer only while the
-  extension's own tab is in front; so it does not from the rendered one.
-- Fixed on the way: the line with the caret lost the color of its change while text or cells were selected.
-- A rendered tab beside another extension's comparison now closes with it, unless there is something to save.
+- Tried with the proposals of the Claude Code extension 2.1.346: accept and reject work after going back to its
+  tab, edits and arrows in the rendered tab reach the proposal, closing the rendered tab answers nothing. A save counts
+  as an answer only while the extension's own tab is in front.
 
 ### 18. The review of step 3
 
@@ -106,14 +65,11 @@ Status: open · Updated: 2026-12-29
   columns when an empty first cell, deep padding or a backslash came over (every row written is read
   back, `readsAs`); returning columns without dashes; compact empty cells; a companion tab of another
   original closed. 60 seeds of 4,000 random tables show no text in a wrong column or row.
-- Left as in stock: an engine change that spans text and a new table comes over whole.
 - Fixed as well, older and in the ordinary live editor too: a drag from a cell into the text below leaves a
   focused editor without a native selection, as `edh-visual-check.mjs` demands. Chromium puts a caret at
   its start on the next mouse move, and CodeMirror reads it. That caret is now dropped before anyone hears
   of it (`keepNativeSelectionEmpty`). Rejected: writing the range back, which that check refuses.
-- Merged as b85c7af. `--measure` had shown 1,006 ms a key in a table of 2,000 rows, because arrows were
-  measured for every changed row of a drawn table; now only those in view, 268 ms.
-- In high contrast, selected cells are unreadable in the ordinary live editor too. Older; a known gap.
+- Merged as b85c7af.
 
 ### 19. Design of step 4
 
@@ -121,9 +77,6 @@ Status: open · Updated: 2026-12-29
   numbers. Removed lines stand above their replacement and can be selected. Inner alignments of a block do not
   count. Inline when `renderSideBySide` is off, or `useInlineViewWhenSpaceIsLimited` and the width is at most the
   breakpoint. Widened past it in place, it stays inline until "Automatic" is chosen or another comparison opens.
-- Stock facts, menu: "Inline View" and the three view modes write `diffEditor.renderSideBySide` and
-  `diffEditor.useInlineViewWhenSpaceIsLimited`; "Toggle Collapse Unchanged Regions" writes
-  `diffEditor.hideUnchangedRegions.enabled` and is in the title bar.
 - Design, inline (agent): both editors stay, one over the other in the same box with equal text width. Of the
   original only removed lines show, in room the modified side leaves above their replacement.
 - Tables with the same columns: the modified table shows the old rows in red above the new ones, drawn as rows of
@@ -134,14 +87,9 @@ Status: open · Updated: 2026-12-29
   headings that begin in it and reach beyond it.
 - Design, regions (agent): a block replacement on both sides over whole lines and whole tables. A table that is
   only partly in a region hides rows itself, keeps its header, and shows a bar of its own.
-- Measured in the stock window (inline): strip 35 px, the original's numbers 3ch without glyph margin, then the
-  modified gutter as ever, so the text starts at 5.5ch more. A removed line has the light color to the edge and the
-  dark one only as far as its text. An arrow's item covers the removed and the added lines.
 - Design, inline, in detail: a table whose columns all pair is woven: removed and old changed rows go into the modified
   table, each above its replacement, with the original's number beside; the original's wrapper gets no height.
   Any other table a change touches is shown whole above the new one, so a changed piece grows to whole tables.
-- Pull request 7: its conflict (only `docs/PROGRESS.md`) is resolved by the session that owns the branch.
-- An extension's menu cannot show a check mark, so the view modes are commands with the stock names.
 
 ### 20. Inline built, regions designed
 
@@ -166,8 +114,6 @@ Status: open · Updated: 2026-12-29
   Hidden table rows keep their elements without height, the first one 24 px for the bar, which lies over the table.
 - A caret that gets into hidden lines shows them; collapsing moves a caret out. Find says where it goes
   with an effect, because a match in a cell changes no selection.
-- Fixed in the check: it took random ports and could drive the window of an earlier run. Now free ports, and the
-  window ends with the run. Another worktree's old window was left alone.
 
 ### 22. Regions in the window
 
@@ -175,7 +121,6 @@ Status: open · Updated: 2026-12-29
   New section `regions at work:` opens bars by click, drag, icon, double click, caret, keys and find, also in a table.
 - A region is cut at a table for good, not only while it is drawn, and the header belongs to no region: otherwise
   Collapse All after showing some lines gave other bars than at first. A drag counts from the regions at the press.
-- Opening from the stock diff starts at the bar when the first visible line stands right below one.
 - Stock always shows the arrow beside the caret, not only under the pointer; so does the comparison now.
 - An edited row becomes a change, so the context lines beside it show and stay on show after Undo, as in stock.
 - Stock, measured: arrow keys, also left and right, pass over a bar, and Backspace below one joins the two lines
@@ -195,6 +140,60 @@ Status: open · Updated: 2026-12-29
 - Kept: a paste or Replace All can write into hidden rows, which then show as changes; A44 has to say so.
 - Old rows that did not change stay while typing. A key in a table of 2,000 rows, inline: median 628 to 49 ms, worst 1,057 to 802.
 - All checks passed on the final code (milestone 19). One arrow click inline did nothing once in 53 tries; not explained.
-- Step 5 needs `onStartupFinished`: without an activation event the first comparison opens before the extension runs.
-  Rules: only the active tab, only `replace` placements; one switched to raw, or open at the start, stays raw.
-- Step 5, to find out first: where the focus goes when `openWith` runs with `preserveFocus` over a focused diff.
+
+### 24. Step 5: opening by itself
+
+- `onStartupFinished` is needed: without an activation event the first comparison opens before the extension runs.
+  Rules in `AutomaticComparisons`: only the active tab, only `replace` placements; one switched to raw, or open when
+  the extension starts, stays raw until its tab closes.
+- Measured: `openWith` with `preserveFocus` leaves the focus in a list that had it, but nowhere (the body) when the
+  stock diff had it. Without it, a click in the Source Control list would move the keyboard into the document.
+- No API tells which it was. `diffEditor.switchSide` with `{ dryRun: true }` answers only when a diff has the focus;
+  right in all four cases tried. VS Code moves the focus once both texts are in the diff, so the swap waits for that.
+- A diff that was just opened stands at the top, so its scroll position is not taken over: the first change shows.
+- Measured: the stock diff shows 45 ms, its colors two frames; the rendered changes are there 508 ms after the
+  request (median of nine, worst 656). Between them the pane is empty while the page loads.
+- Tried with GitLens 19.7.0 in an isolated window: its command to compare with a branch, and with the previous
+  revision, open rendered with its own title; the keyboard is in the comparison; the eye button gives the raw one.
+
+### 25. The review of step 5: no way to lose text; fixed
+
+- Focus in another diff counted as focus in this one; a `git difftool` comparison is left alone (it waits for its
+  tab); stored originals of open tabs stay; the eye pressed during a swap does nothing more; a diff read raw while the
+  setting was off, or of a file rendered in another group, stays raw. Going back was tried and does not get stuck.
+- A timeout of the section `automatic` in the full run was the check's: after `git reset` the list still offered the
+  staged version for a moment, which had no changes left. The check waits for the list now.
+- `code --wait --diff` cannot be told from other comparisons: in the README as a limitation, not tried.
+
+### 26. Pixels: what enlarged screenshots showed
+
+- All checks had passed, but beside stock at 3x to 12x the shading was striped: an inline background is as high as
+  the letters (14 px), stock fills the row (18 px). Now measured padding (`rowMetrics.ts`: `--mlrt-row-*`), in table
+  cells an underline as thick as the row under a CSS highlight. Occurrences and find matches use both too.
+- Stock facts: a change that wraps is colored to the edge in every row but the last (`rowEnds.ts`); old lines of the
+  inline view have no such ends, no colored line end and no thin bar; the bar has its color twice.
+- Also fixed: signs (11 px glyph, icon color, 0.69 px strokes), arrow outline, number columns in whole pixels, marks
+  beside the scrollbar (removed lines one gap too low, old lines too long inline), the word under the caret marked
+  in the side without focus, the system's scrollbar in place of a flat one.
+- The new section `pixels:` of the diff check compares the pictures: no pixel of a fill differs in dark and light, side by
+  side and inline (before: 21,371 fill and 117,560 edge pixels). High contrast: frames per row, drawn by the same layer.
+- A CSS gradient of one color is drawn with a grain and missed the stock color; lines and cells now use inset shadows.
+- The word at the caret has `editor.wordHighlightText*` in stock, selected text `editor.selectionHighlight*`. The live editor
+  used the second for both; corrected in both editors.
+- Left as is: a change of whole lines is 2 of 255 levels brighter, because stock paints the line over the words.
+- The thin line left of each scrollbar belongs there, at half its color (one half is cut off in stock); ours was opaque and,
+  with the scrollbar, 1 px too far left: the divider took its pixel from the modified pane. Both now equal stock.
+
+### 27. The states, the caret's line, and time
+
+- Decided → A46: in a comparison the line with the caret follows `editor.renderLineHighlight`; A13 stays elsewhere.
+- Added by the rules of the stock code: that line (`caretLine.ts`), the caret's mark and thin line on the scrollbar, the red
+  and green marks to the device pixel. A section `pixel states:` compares hover, held slider, held marks and a selection.
+- Found by it, older and in the live editor too: in high contrast selected text was white on white, and selected cells
+  black on nearly black. The dots of selected spaces cut the text into pieces, whose letters moved; now a layer.
+- A `::highlight` rule costs time on each element it matches: cells carry `data-mlrt-highlight` now, and the signs'
+  images are a style sheet of the page (`signs.ts`). 2,000 rows: shown in 2.0 s (3.2 before the shading work), inline
+  2.7 (6.3), a key 180 ms (286), in the live editor alone 145 (214).
+- What is left different is listed in milestone 20 of PROGRESS.
+- Review of 2a880af → da64f6d: whole pixels for selections in comparisons only, because the visual check allows
+  0.5 px beside the letters; a stripe passed as an edge in the pixel check, now it fails.
