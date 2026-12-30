@@ -75,7 +75,7 @@ this changes the file: opening, scrolling, selecting and folding never mark a do
 
 Horizontal rules, escaped characters and character entities render as well. HTML and
 embedded notes are shown as written. An image is not displayed: only its description shows, and its
-source when the caret is in it.
+source when the caret is in it. An image or a link without a description shows its source.
 
 Line numbers are never part of a selection. A click on a line number puts the caret at the start
 of that line, and a drag that starts there selects the document's text from that line on. Beside a

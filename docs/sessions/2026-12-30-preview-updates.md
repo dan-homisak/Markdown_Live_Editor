@@ -4,13 +4,12 @@ Status: closed · Updated: 2026-12-30
 
 ## State now
 
-- Working on: nothing. Milestone 21 in [PROGRESS](../PROGRESS.md) is merged: a numbered list, a
-  footnote or a contents list no longer makes every key project the whole preview again, and text
-  typed after a code fence on the last line reaches the file.
-- Next step: the next steps in PROGRESS.
+- Done: milestones 21 and 22 in [PROGRESS](../PROGRESS.md), and the documents compared with the code.
+- Next step: none from this session. The find check's section on the table guard can fail when it runs
+  too soon after an Undo; it is under known gaps.
 - Waiting on a decision: nothing
-- Uncommitted: clean
-- Installed: from 0.1.264 on, with this change
+- Uncommitted: nothing
+- Installed: the version of the last merge
 
 ## Direction
 
@@ -43,3 +42,14 @@ Status: closed · Updated: 2026-12-30
 - Learned: three groups of the release check run in no gate. Run on macOS they showed two faults of
   the checks and one defect, the left arrow at the start of an item that can be folded. All three
   are in TESTING and PROGRESS, under known gaps.
+
+### 4. Keys beside a control that cannot be edited
+
+- Learned: the arrows and Backspace are the browser's own in this editor, and it neither moves nor
+  deletes past a non-editable element. The editor has to carry them out wherever one stands at the
+  caret.
+- Learned: the interaction group ends on the console warning of Q10 on the unfixed build as well.
+- Learned: the dots of a collapsed item had the same fault and a worse one: CodeMirror deletes an atomic
+  range as one character, so Delete beside it took every hidden row.
+- Decided: A47, a missing label shows the source; A48, no key deletes rows that are not shown.
+- Checks: PROGRESS, milestone 22.

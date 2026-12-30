@@ -38,6 +38,10 @@ const overlaps = (a: MarkdownRange, b: MarkdownRange): boolean => a.from < b.to 
 const layoutNodes = new Set(["Document", "Blockquote", "BulletList", "OrderedList", "ListItem",
   "FootnoteDefinition", "MarkdownTOC", "MarkdownFrontmatter", "FencedCode", "CodeBlock", "SetextHeading1", "SetextHeading2"]);
 
+/** Whether a label has anything to see: not only spaces, also written as entities, or characters without a width. */
+const showsText = (label: string): boolean =>
+  /[^\s\u200b-\u200d\u2060]/u.test(label.replace(/&(?:#\w+|\w+);/gu, entity => decodeMarkdownEntity(entity)));
+
 /** Recognition uses the configured tree. Only the requested windows are visited. */
 export function classifyMarkdownPreview(doc: Text, tree: Tree, tables: readonly MarkdownRange[], windows: readonly MarkdownRange[], showHeadingMarkers = true, layoutOnly = false): PreviewPart[] {
   const parts: PreviewPart[] = [], seen = new Set<string>();
@@ -166,10 +170,11 @@ export function classifyMarkdownPreview(doc: Text, tree: Tree, tables: readonly 
       if (node.name === "Link" && !findMarkdownLinkAt(doc, tree, node.from + 1, tables)) return false;
       const marks = node.getChildren("LinkMark");
       const first = marks[0], close = marks.find(mark => read(mark.from, mark.to) === "]");
-      if (first && close) { hide(first.from, first.to, owner); hide(close.from, node.to, owner); }
+      // Without a label nothing would show at rest, so the source does.
+      if (first && close && showsText(read(first.to, close.from))) { hide(first.from, first.to, owner); hide(close.from, node.to, owner); }
     } else if (node.name === "WikiLink") {
       const label = node.getChild("WikiLabel") ?? node.getChild("WikiTarget");
-      if (label) { hide(node.from, label.from, owner); hide(label.to, node.to, owner); }
+      if (label && showsText(read(label.from, label.to))) { hide(node.from, label.from, owner); hide(label.to, node.to, owner); }
     } else if (node.name === "Autolink") {
       for (const mark of node.getChildren("LinkMark")) hide(mark.from, mark.to, owner);
     } else if (node.name === "LinkReference") {

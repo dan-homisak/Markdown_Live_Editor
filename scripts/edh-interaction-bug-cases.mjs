@@ -112,7 +112,9 @@ export async function runInteractionBugChecks({check,liveEval,select,screenshot,
     const left=()=>liveEval('return root.querySelector(".mlrt-table-scroll").scrollLeft;');
     await send('Input.dispatchMouseEvent',{type:'mouseWheel',...geometry.point,deltaX:150,deltaY:0});await sleep(250);const wheel=await left();
     await liveEval('root.querySelector(".mlrt-table-scroll").scrollLeft=0;return true;');
-    await send('Input.dispatchMouseEvent',{type:'mouseWheel',...geometry.point,deltaX:0,deltaY:150,modifiers:8});await sleep(250);const shiftWheel=await left();
+    // macOS itself turns Shift+wheel into a sideways wheel before a page sees it; elsewhere the page does.
+    const turned=process.platform==='darwin'?{deltaX:150,deltaY:0}:{deltaX:0,deltaY:150};
+    await send('Input.dispatchMouseEvent',{type:'mouseWheel',...geometry.point,...turned,modifiers:8});await sleep(250);const shiftWheel=await left();
     await liveEval('root.querySelector(".mlrt-table-scroll").scrollLeft=0;return true;');await sleep(100);
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',...geometry.thumb});
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...geometry.thumb,button:'left',buttons:1,clickCount:1});

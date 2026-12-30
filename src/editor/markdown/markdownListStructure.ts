@@ -122,18 +122,45 @@ export const markdownListField = StateField.define<ListState>({
     }
     // Explicit navigation/search into hidden content reveals its ancestors.
     // Arrow movement skips atomic folds and therefore does not open them.
-    if (transaction.selection && !folded) for (const item of items) {
-      if (transaction.state.selection.ranges.some(range => range.head > item.foldFrom && range.head < item.to)) collapsed.delete(item.from);
+    // Text written after the dots of a collapsed item joins its last row, so
+    // an edit that leaves the caret there reveals it as well.
+    if ((transaction.selection || transaction.docChanged) && !folded) for (const item of items) {
+      if (transaction.state.selection.ranges.some(range => range.head > item.foldFrom &&
+          (range.head < item.to || transaction.docChanged && range.head === item.to))) collapsed.delete(item.from);
     }
     if (!changed && collapsed.size === value.collapsed.size && [...collapsed].every(from => value.collapsed.has(from))) return value;
     return listState(items, collapsed);
   },
-  provide: field => [EditorView.decorations.from(field, value => value.decorations),
+  provide: field => [EditorState.transactionFilter.of(transaction => {
+    // CodeMirror deletes an atomic range as one character. No key takes rows
+    // that are not shown: only a selection over them does.
+    const { startState } = transaction, value = startState.field(field, false);
+    if (!transaction.docChanged || !value?.hidden.length || !transaction.isUserEvent("delete") && !transaction.isUserEvent("input.type") ||
+        startState.selection.ranges.some(range => !range.empty)) return transaction;
+    const effects: StateEffect<{ from: number; collapsed: boolean }>[] = [];
+    transaction.changes.iterChangedRanges((from, to, fromB, toB) => {
+      if (fromB === toB) for (const range of value.hidden) if (from <= range.from && to >= range.to)
+        for (const item of value.items) if (item.foldFrom === range.from && value.collapsed.has(item.from)) effects.push(markdownListFoldEffect.of({ from: item.from, collapsed: false }));
+    });
+    return effects.length ? { effects } : transaction;
+  }), EditorView.decorations.from(field, value => value.decorations),
     EditorView.atomicRanges.of(view => view.state.field(field).decorations)],
 });
 
 export function markdownListRangeHidden(state: EditorState, range: MarkdownRange): boolean {
   return state.field(markdownListField, false)?.hidden.some(hidden => range.from > hidden.from && range.to <= hidden.to) ?? false;
+}
+
+/** Whether the control that folds an item stands at a position, in front of the item's marker. */
+export function markdownListFoldControlAt(state: EditorState, position: number): boolean {
+  return state.field(markdownListField, false)?.items.some(item => item.from === position && item.to > item.foldFrom) ?? false;
+}
+
+/** The collapsed item whose dots stand right after a position, at the end of its row, or right before one. */
+export function collapsedListItemAt(state: EditorState, position: number, after: boolean): MarkdownListItem | null {
+  const value = state.field(markdownListField, false);
+  const hidden = value?.hidden.find(range => (after ? range.from : range.to) === position);
+  return hidden && value!.items.find(item => item.foldFrom === hidden.from && value!.collapsed.has(item.from)) || null;
 }
 
 function toggleList(view: EditorView, from: number): void {

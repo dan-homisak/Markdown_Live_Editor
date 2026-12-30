@@ -181,4 +181,16 @@ assert.equal(planMarkdownListEdit(state('text'), 'indent'), null);
 const listSource = '- parent\n  - child'; const doc = text(listSource);
 assert.equal(markdownListLine(doc, markdownRenderingParser.parse(listSource), 13)?.contentFrom, 13);
 assert.equal(markdownListLine(doc, markdownRenderingParser.parse(listSource), 9)?.contentFrom, 13);
+// At rest an image or a link shows its label. One without a label shows its source instead of nothing.
+const atRest = (value: string): string => {
+  const hidden = project(value).filter(part => part.kind === 'hide');
+  return [...value.split('\n')[0]].filter((_, at) => !hidden.some(part => part.from <= at && at < part.to)).join('');
+};
+const reference = '\n\n[ref]: https://example.com';
+for (const unlabeled of ['![](a.png)', '![ ](a.png)', '![](<a b.png> "Title")', '![]()', '![][ref]' + reference, '[](https://example.com)',
+  '[ ](https://example.com)', '[][ref]' + reference, '[[note|]]', '[[note| ]]', '[\u200b](b.md)'])
+  assert.equal(atRest(unlabeled), unlabeled.split('\n')[0], `${unlabeled} stays visible`);
+assert.equal(atRest('[![](a.png)](https://example.com)'), '![](a.png)', 'a linked image without a description');
+assert.equal(atRest('[&nbsp;](b.md)'), '[&nbsp;](b.md)', 'a space written as an entity is no label');
+assert.equal(atRest('![alt](a.png) [text](b.md) [[note|name]] [[note]]'), 'alt text name note', 'labels show without their syntax');
 console.log('Live Preview projection, reveal, properties, code copy, and list edit plans passed.');

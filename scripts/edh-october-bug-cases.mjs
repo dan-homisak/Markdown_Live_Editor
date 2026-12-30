@@ -43,10 +43,10 @@ export async function runOctoberBugChecks({check,liveEval,select,screenshot,fixt
     await writeSettings();return true;
   });
   await check('interaction bugs: October selected cell text copy paste preserves exact newlines',async()=>{
-    const cases=[];
+    const cases=[],primary=process.platform==='darwin'?4:2;
     for(const value of ['alpha','one<br>two','one<br><br>']){
       await fixture(table.replace('alpha',value));await focusCell(0,0,true);
-      await key('c','KeyC',67,2);await sleep(150);await focusCell(0,1,true);await key('v','KeyV',86,2);await sleep(200);
+      await key('c','KeyC',67,primary);await sleep(150);await focusCell(0,1,true);await key('v','KeyV',86,primary);await sleep(200);
       const state=await shape();cases.push(state);
       const target=await liveEval(`return root.querySelector(${JSON.stringify(cellSelector(0,1))}).textContent;`);
       assert.equal(target,value.replaceAll('<br>','\n'),JSON.stringify(state));
