@@ -1203,9 +1203,9 @@ a paragraph with strong text, code and a link, a list of two items and a table o
 The builds ran alternately, without a profiler, before milestone 15 was merged in; the third run
 and the second row include the change to reference links. In plain Node, on 18,337 lines of such
 blocks, the index went from 116 to 4 ms and the lists from 204 to 4 ms, and both now grow in
-proportion to the length. With milestones 15 to 17 merged in,
-`node scripts/edh-diff-check.mjs --only=measure --measure` gives 31.3 ms a key in the live editor
-alone and 33.2 ms in a comparison, against the 254 and 262 ms of milestone 15.
+proportion to the length. With milestones 15 to 17, 19 and 20 merged in,
+`node scripts/edh-diff-check.mjs --only=measure --measure` gives 34.6 ms a key in the live editor
+alone and 37.9 ms in a comparison, against the 254 and 262 ms of milestone 15.
 
 - Red first: `src/test/markdownClassificationWork.test.ts` counts how often a table's position is
   read. The old code failed it for the index, the markers and the reference link, for example
@@ -1216,15 +1216,19 @@ alone and 33.2 ms in a comparison, against the 254 and 262 ms of milestone 15.
   the fixtures, with the plain parser and the editor's language, at two tab sizes; links and the
   whole preview and presentation as well, except the two whole projections on the documents over
   200,000 characters. No difference.
-- With milestones 15 to 17 merged in: `npm test` exit 0, 164 of 164 and both bundle checks;
-  `npm run test:agent` 50 of 50. In a real window, exit 0 each: the visual check with both
+- With milestones 15 to 17, 19 and 20 merged in: `npm test` exit 0, 222 of 222 and both bundle
+  checks; `npm run test:agent` 50 of 50. In a real window, exit 0 each: the visual check with both
   screenshots opened, the structure-control, toggle, save-and-typing, editing-surface,
-  editor-state, find and wikilink (18 of 18) checks, the comparisons (23 sections, default theme),
-  the rendering check (25 of 25) and the whole-surface release check (17 of 17). The windows had no
-  focus; the comparison and rendering checks emulated it.
-- The preview-only run does not emulate the focus. Without it, three checks of source shown at the
-  caret failed, and the same three failed on `main` without this change. With the focus emulated in
-  a local copy of the check, both trees pass 15 of 15 and exit 1 on the console warning of Q10 only.
+  editor-state (12 sections), find (22) and wikilink (18) checks, the comparisons (39 sections,
+  default theme), the rendering check (25 of 25) and the whole-surface release check (17 of 17).
+- The preview-only run failed three of its 15 checks there, and the same three on `main` without
+  this change. The first counted inline code on the whole page, where the hidden sample that
+  measures rows (milestone 20) has the same class, and stopped with its own document loaded; the
+  two after it looked for text that document does not have. The check now counts in the document's
+  text. On the commit with that correction, which changes no code of the extension: 15 of 15, and
+  exit 1 on the console warning of Q10 only; `npm run test:agent` 50 of 50.
+- In a window without the focus the first of these checks fails for another reason, as source at
+  the caret shows only with it. The preview-only run does not emulate the focus.
 
 An independent review of the change found no input that alters a result. It found that no test
 gave the marker lookup more than one table, and the reference link; both are in this milestone.
