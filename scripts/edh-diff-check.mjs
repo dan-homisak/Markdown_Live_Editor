@@ -769,7 +769,7 @@ try {
 
   await section("tall: next and previous go to rows of a table higher than the window", async () => {
     // Far enough apart that one edited row shows at a time, on a tall window as well.
-    const step = 50 * Math.ceil(await evaluate(workbench, "innerHeight") / 900), [one, two, three] = [30, 30 + step, 30 + 2 * step], gone = 45 + step;
+    const step = 50 * Math.ceil(await evaluate(workbench, "innerHeight") / 900), [one, two, three] = [30, 30 + step, 30 + 2 * step], gone = 30 + step + 15 * step / 50;
     const rows = version => ["# Title", "", "| Key | Value |", "| --- | --- |", ...Array.from({ length: 3 * step + 10 }, (_, row) => `| row ${row} | ${row % step === 30 && version === "new" ? "edited" : `value ${row}`} |`), "", "End.", ""].join("\n");
     await closeAll();
     // Files of their own: a file opened before comes back where it was left.
@@ -1259,7 +1259,7 @@ try {
     const edge = root.querySelector(".diffOverview")?.getBoundingClientRect().left ?? frame.right;
     return Object.fromEntries(["original", "modified"].map(name => { const editor = root.querySelector(".editor." + name);
       return [name, { rows: Object.fromEntries([...editor.querySelectorAll(".line-numbers")].filter(element => element.textContent && element.getBoundingClientRect().top < frame.bottom).map(element => [element.textContent, round(element.getBoundingClientRect().top - frame.top)])),
-        bars: [...editor.querySelectorAll(".diff-hidden-lines .center")].filter(bar => bar.getBoundingClientRect().top >= frame.top && bar.getBoundingClientRect().top < frame.bottom).map(bar => { const box = bar.getBoundingClientRect(), icon = bar.querySelector(".codicon-unfold")?.getBoundingClientRect(), text = bar.querySelector(".content-row").getBoundingClientRect(), style = getComputedStyle(bar);
+        bars: [...editor.querySelectorAll(".diff-hidden-lines .center")].filter(bar => bar.getBoundingClientRect().bottom > frame.top + 1 && bar.getBoundingClientRect().top < frame.bottom).map(bar => { const box = bar.getBoundingClientRect(), icon = bar.querySelector(".codicon-unfold")?.getBoundingClientRect(), text = bar.querySelector(".content-row").getBoundingClientRect(), style = getComputedStyle(bar);
           return { top: round(box.top - frame.top), height: box.height, left: round(box.left - frame.left), right: round(Math.min(box.right, edge) - frame.left), icon: icon && [round(icon.left - frame.left), round(icon.top - box.top)], text: bar.textContent.replace(/\\u00a0/g, " "), textLeft: round(text.left - frame.left), textRight: round(text.right - frame.left), colors: [style.backgroundColor, style.color, style.boxShadow] }; }).sort((a, b) => a.top - b.top) }]; })); })()`);
   const renderedRegions = page => page.run(`const frame = doc.querySelector(".mlrt-diff").getBoundingClientRect(), round = value => Math.round(value * 100) / 100;
     // Here too, the modified side is a pixel wider than its place and ends below the marks.
@@ -1591,13 +1591,17 @@ try {
     await sleep(300);
     const reading = () => page.run(`return now.state.doc.lineAt(now.lineBlockAtHeight(now.scrollDOM.scrollTop + 5).from).number;`);
     const line = await reading();
-    await api(`await vscode.window.showTextDocument(${uri(files.original)}, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });`);
-    await becomes(true, "inline in half the window");
+    // As many columns beside it as leave it less than 900 px: one, or on a large screen more.
+    const beside = Math.ceil(await evaluate(workbench, "innerWidth") / 900) - 1;
+    // All at once: every further narrowing would wrap the text anew.
+    await api(`await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: Array.from({ length: ${beside + 1} }, () => ({})) });
+      for (let column = 2; column <= ${beside + 1}; column++) await vscode.window.showTextDocument(${uri(files.original)}, { viewColumn: column, preserveFocus: true });`);
+    await becomes(true, "inline in a part of the window");
     await sleep(400);
     await screenshot("rendered-narrow");
     assert.ok(Math.abs(await reading() - line) <= 2, `what was read stays: line ${line}, now ${await reading()}`);
     // Dragged wider it stays, as in the stock diff, until something decides anew.
-    const sash = await evaluate(workbench, `(() => { const all = [...document.querySelectorAll(".part.editor .monaco-sash.vertical")].map(sash => sash.getBoundingClientRect()).filter(box => box.height > 300 && box.left > 300); const box = all.sort((a, b) => b.left - a.left)[0]; return { x: box.left + box.width / 2, y: box.top + 200 }; })()`);
+    const sash = await evaluate(workbench, `(() => { const all = [...document.querySelectorAll(".part.editor .monaco-sash.vertical")].map(sash => sash.getBoundingClientRect()).filter(box => box.height > 300 && box.left > 300); const box = all.sort((a, b) => a.left - b.left)[0]; return { x: box.left + box.width / 2, y: box.top + 200 }; })()`);
     const drag = async (from, to) => {
       const at = x => ({ x, y: sash.y, button: "left", buttons: 1, clickCount: 1 });
       await workbench.send("Input.dispatchMouseEvent", { ...at(from), type: "mouseMoved", button: "none", buttons: 0 });

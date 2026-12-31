@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost, qaFolder } from "./host-driver.mjs";
+import { createHost, qaFolder, widestWindow } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = qaFolder;
@@ -21,6 +21,8 @@ const vault = path.join(profile, "vault");
 const user = path.join(profile, "User"), extensions = path.join(profile, "extensions");
 const { port } = host;
 
+/** Fifteen columns of it are wider than the window. A word is not broken, so the column cannot be narrower. */
+const wideWord = "some_value".padEnd(Math.ceil(widestWindow / 14 / 7), "_");
 const draft = ["---", "title: Draft", "status: open", "---", "# Draft", "", "## Part one", "", "Write here:", "",
   "| Name | Note |", "| --- | --- |", "| one | Cell: |", "| two | plain |", "", "After the table.", ""].join("\n");
 const files = {
@@ -30,7 +32,7 @@ const files = {
   "projects/Beta.md": "# Beta\n",
   // The text and the table are far from both ends, so that each can be scrolled to either edge of the window.
   "Edges.md": [...Array.from({ length: 70 }, (_, index) => `Line ${index + 1}`), "", "Middle text:", "",
-    `|${" A column |".repeat(14)} Last |`, `|${" --- |".repeat(15)}`, `|${" some value |".repeat(14)} Far: |`, "",
+    `|${" A column |".repeat(14)} Last |`, `|${" --- |".repeat(15)}`, `|${` ${wideWord} |`.repeat(14)} Far: |`, "",
     ...Array.from({ length: 70 }, (_, index) => `After ${index + 1}`), ""].join("\n"),
   "Ends.md": "| a | b |\n| --- | --- |\n| 1 | 2 |",
   "stock.css": "a {\n  col\n}\n",
@@ -951,10 +953,12 @@ try {
     await sleep(60);
   }
   const caretBox = () => liveEval("const selection=win.getSelection(),range=root.createRange();range.setStart(selection.focusNode,selection.focusOffset-1);range.setEnd(selection.focusNode,selection.focusOffset);const box=range.getBoundingClientRect();return {left:box.right,top:box.top,bottom:box.bottom};");
-  const windowSize = () => liveEval("return {width:win.innerWidth,height:win.innerHeight};");
+  // The page is measured like the lists in it. `innerWidth` is rounded, and at 125 % a list at the edge ends a fraction beyond it.
+  const windowSize = () => liveEval("const page=win.document.documentElement.getBoundingClientRect();return {width:page.width,height:win.innerHeight,inner:win.innerWidth};");
   /** The boxes are inside the window, apart from each other and from the line being typed on. */
   async function standsFree(boxes) {
-    const caret = await caretBox(), { width, height } = await windowSize();
+    const caret = await caretBox(), { width, height, inner } = await windowSize();
+    assert.ok(Math.abs(width - inner) < 1, `the page is as wide as the window: ${width}, ${inner}`);
     for (const [index, box] of boxes.entries()) {
       assert.ok(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, `inside the window: ${JSON.stringify({ box, width, height })}`);
       assert.ok(box.bottom <= caret.top + 1 || box.top >= caret.bottom - 1, `off the line: ${JSON.stringify({ box, caret })}`);

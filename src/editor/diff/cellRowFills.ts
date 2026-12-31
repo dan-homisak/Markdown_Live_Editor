@@ -1,3 +1,5 @@
+import { snapToDevicePixel } from "../selectionGeometry";
+
 export interface RowRect { left: number; right: number; top: number; bottom: number }
 
 /** The height of a row of text, and how far it reaches above and below its letters (rowMetrics.ts). */
@@ -25,7 +27,7 @@ export function cellRowFills(rects: readonly RowRect[], { height, above, below }
     rows.set(row, [...rows.get(row) ?? [], rect]);
   }
   if (rows.size < 2) return null;
-  const snap = (value: number): number => Math.round(value * ratio + 0.001) / ratio;
+  const snap = (value: number): number => snapToDevicePixel(value, ratio);
   return [...rows].sort(([a], [b]) => a - b).flatMap(([row, parts]) => {
     const top = snap(first + row * height), bottom = snap(first + (row + 1) * height), joined: RowRect[] = [];
     for (const { left, right } of parts.map(part => ({ left: snap(part.left), right: snap(part.right) })).sort((a, b) => a.left - b.left)) {

@@ -157,6 +157,7 @@ assert.equal(occurrenceQueryForCellText("two\nlines", 0, 9), null);
     "rows that do not touch (across a table) do not affect each other");
   assert.equal(snapToDevicePixel(10.3, 1.25), 10.4);
   assert.equal(snapToDevicePixel(10.3, 1), 10);
+  assert.equal(snapToDevicePixel(125.99, 1.25), 126.4, "a tie measured a layout unit early goes to the later pixel");
   assert.equal(snapToDevicePixel(124.399999, 1.25), snapToDevicePixel(124.400001, 1.25),
     "equivalent half-pixel DOM coordinates snap consistently");
 }

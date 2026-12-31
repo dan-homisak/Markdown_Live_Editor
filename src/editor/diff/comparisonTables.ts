@@ -3,6 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import type { TextRange } from "../../shared/diffModel";
 import type { ParsedTable } from "../../shared/tableModel";
 import { affectsCellHighlights, CellRing, cellRingsVisible, collectCellRings, rowAround, setCellHighlight, syncCellRings } from "../cellHighlight";
+import { snapToDevicePixel } from "../selectionGeometry";
 import { cellRangeForOffsets } from "../table/cellSelection";
 import { cellHidesChange } from "../table/markdownCellPresentation";
 import { markCellLinks } from "../markdown/markdownWikiLinkStatus";
@@ -212,7 +213,7 @@ export class ComparisonTables {
 
   /** As backgrounds of the cell, below its text and its selection, and without a change to what it contains. */
   private fillRows(fills: ReadonlyMap<HTMLElement, readonly RowRect[]>): void {
-    const ratio = this.view.dom.ownerDocument.defaultView?.devicePixelRatio ?? 1, snap = (value: number): number => Math.round(value * ratio + 0.001) / ratio;
+    const ratio = this.view.dom.ownerDocument.defaultView?.devicePixelRatio ?? 1, snap = (value: number): number => snapToDevicePixel(value, ratio);
     const placed = Array.from(fills, ([cell, rows]) => {
       const box = cell.getBoundingClientRect(), left = snap(box.left), top = snap(box.top);
       return { cell, image: rows.map(() => "linear-gradient(var(--mlrt-diff-rows-color) 0 100%)").join(), position: rows.map(row => `${row.left - left}px ${row.top - top}px`).join(), size: rows.map(row => `${row.right - row.left}px ${row.bottom - row.top}px`).join() };

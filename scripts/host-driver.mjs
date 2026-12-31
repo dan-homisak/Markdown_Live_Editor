@@ -40,6 +40,8 @@ const screenName = process.argv.find(argument => argument.startsWith("--screen="
 if (screenName && !Object.hasOwn(SCREENS, screenName)) throw new Error(`Unknown screen: ${screenName}. Known: ${Object.keys(SCREENS).join(", ")}`);
 if (screenName && !hidden) throw new Error("--screen is for runs without a window. A desktop run has the screen it is on.");
 const screen = screenName ? SCREENS[screenName] : null;
+/** The width of the window in CSS pixels, for documents that have to be wider. A desktop run has the screen it is on, for which the largest is taken. */
+export const widestWindow = screen?.width ?? (hidden ? 1440 : SCREENS["4k"].width);
 /** Where a check keeps its pictures and results. */
 export const qaFolder = path.join(checkout, "qa", ...(screenName ? [screenName] : []));
 

@@ -156,16 +156,14 @@ export function selectionPieces(
  * measuring gives it back.
  */
 export function devicePixelSnap(edge: number, devicePixelRatio: number): number {
-  // An edge measured in layout units can lie just before the tie it stands for.
-  const snapped = Math.floor(edge * devicePixelRatio + 0.53) / devicePixelRatio;
-  return Math.round((snapped - edge) * 64) / 64;
+  return Math.round((snapToDevicePixel(edge, devicePixelRatio) - edge) * 64) / 64;
 }
 
 /** Snaps a CSS-pixel coordinate to the device pixel grid. */
 export function snapToDevicePixel(value: number, devicePixelRatio: number): number {
   const ratio = devicePixelRatio > 0 && Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1;
-  // DOMRect arithmetic can land a few millionths either side of the same
-  // half-pixel. Stabilize that tie so reversing/scrolling a selection doesn't
-  // randomly change a shared edge by one physical pixel.
-  return Math.round(value * ratio + 0.0001) / ratio;
+  // An edge halfway between two pixels goes to the later one, as in the stock
+  // editor. Measured in layout units of 1/64 px, or as the middle between two
+  // rows, it can land just before that tie, and must not move for it.
+  return Math.floor(value * ratio + 0.53) / ratio;
 }

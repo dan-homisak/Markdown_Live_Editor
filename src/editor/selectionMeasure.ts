@@ -88,6 +88,11 @@ export function visualRows(view: EditorView, lineElement: HTMLElement, lineRect:
   }
   centers.sort((a, b) => a - b);
   const count = Math.max(1, centers.length);
+  // Letters of the ordinary height stand a fraction of a pixel off the middle of their row. Where the rows fill the line evenly their
+  // edges are known, and the middle between two baselines would miss them by that much, which at 125 % is a device pixel.
+  if (Math.abs(lineRect.height - count * rowHeight) < 0.05 && centers.every((center, index) => Math.abs(center - lineRect.top - (index + 0.5) * rowHeight) < 1)) {
+    return Array.from({ length: count }, (_, index) => ({ top: lineRect.top + index * rowHeight, bottom: lineRect.top + (index + 1) * rowHeight }));
+  }
   return Array.from({ length: count }, (_, index) => ({
     top: index === 0 ? lineRect.top : (centers[index - 1] + centers[index]) / 2,
     bottom: index === count - 1 ? lineRect.bottom : (centers[index] + centers[index + 1]) / 2,
