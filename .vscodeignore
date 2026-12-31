@@ -8,5 +8,7 @@
 !THIRD_PARTY_NOTICES.md
 !dist/extension.js
 !dist/diffWorker.js
+!dist/proofingWorker.js
+!dist/harper.wasm
 !dist/onig.wasm
 !media/**

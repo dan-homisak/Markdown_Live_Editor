@@ -62,6 +62,7 @@ function corrected(source: string, wrong: string, right: string): string | null 
     ["HTML blocks that hold no prose", "<style>\nbdy { colr: red }\n</style>\n\n<!-- a commnt -->\n", []],
     ["a row that breaks", "First row  \nsecond row\\\nthird row", ["First row", "second row", "third row"]],
     ["inline code", "Run `npm tset` twice.", ["Run `x` twice."]],
+    ["endings of a name in code", "The `file`'s own and `file`s and `file`-like and `a` so.", ["The `x` own and `x` and `x`-like and `x` so."]],
     ["addresses", "Go to https://exmple.com/teh or <https://exmple.com> or write a@exmple.com.", ["Go to `x` or `x` or write `x`."]],
     ["tags", "A #projct/notez here.", ["A `x` here."]],
     ["math", "The sum $a_b + teh$ is right.\n\n$$\nteh\n$$\n", ["The sum `x` is right."]],

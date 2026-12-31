@@ -142,7 +142,9 @@ class ProseBuilder {
 
   private plain(from: number, text: string): void {
     // Space at the start, and on both sides of something taken out, would be two.
-    const skipped = this.length === 0 || this.endsInSpace() ? text.length - text.trimStart().length : 0;
+    // The ending of a name belongs to it: `file`'s and `file`s are the file's and files.
+    const ending = this.pieces.at(-1) === STAND_IN ? /^['’]?s(?![\p{L}\p{N}])/u.exec(text)?.[0].length ?? 0 : 0;
+    const skipped = ending || (this.length === 0 || this.endsInSpace() ? text.length - text.trimStart().length : 0);
     const start = from + skipped, kept = text.slice(skipped);
     if (!kept) return;
     this.note(start, start + kept.length);

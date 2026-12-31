@@ -660,7 +660,7 @@
     "typecheck": "tsc -p ./ --noEmit",
     "watch": "tsc -watch -p ./",
     "bundle:webview": "esbuild ./src/webview/liveEditor.ts --bundle --minify-syntax --minify-whitespace --format=iife --platform=browser --target=es2022 --outfile=./media/liveEditor.js",
-    "bundle:extension": "esbuild ./src/extension.ts --bundle --format=cjs --platform=node --target=node20 --external:vscode --sourcemap --outfile=./dist/extension.js && esbuild ./src/host/diffWorker.ts --bundle --format=cjs --platform=node --target=node20 --outfile=./dist/diffWorker.js && node scripts/copy-syntax-assets.mjs",
+    "bundle:extension": "esbuild ./src/extension.ts --bundle --format=cjs --platform=node --target=node20 --external:vscode --sourcemap --outfile=./dist/extension.js && esbuild ./src/host/diffWorker.ts --bundle --format=cjs --platform=node --target=node20 --outfile=./dist/diffWorker.js && esbuild ./src/host/proofingWorker.ts --bundle --minify-syntax --minify-whitespace --format=cjs --platform=node --target=node20 --outfile=./dist/proofingWorker.js && node scripts/copy-syntax-assets.mjs",
     "pretest": "node -e \"require('fs').rmSync('dist/test',{recursive:true,force:true})\" && npm run compile",
     "test": "npm run test:unit && npm run test:bundle",
     "test:unit": "node --test \"dist/test/*.test.js\"",
