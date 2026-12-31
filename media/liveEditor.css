@@ -437,7 +437,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   width: var(--mlrt-live-gutter-width);
   min-width: var(--mlrt-live-gutter-width);
   max-width: var(--mlrt-live-gutter-width);
-  padding: 0 var(--mlrt-editor-gutter-right-padding) 0
+  padding: 0 calc(var(--mlrt-editor-gutter-right-padding) + var(--mlrt-gutter-snap, 0px)) 0
     var(--mlrt-editor-gutter-left-padding);
   border: 0;
   vertical-align: top;

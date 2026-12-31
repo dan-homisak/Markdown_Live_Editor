@@ -1707,17 +1707,23 @@ Three defects in the extension, found by the hidden runs and fixed:
 Results without a window on macOS with VS Code 1.151:
 
 - `npm test`: 320 unit tests pass; both bundle checks and the type check pass. `npm run test:agent`: 78 pass.
-- Default size, 13 gates in one run, four at a time: 12 pass. The titles check failed one case ("the usual days timed out"); that
-  case then passed in 4 of 4 runs by itself. The cause is not known.
-- Both screens: 11 of the 13 gates pass on each. The titles and the comparison check do not.
+- Default size, 13 gates in one run, four at a time: all pass.
+- Both screens: 11 of the 13 gates pass on each. The titles and the comparison check do not, for the reasons below.
+- With both screens in one run, several cases of these two checks timed out that pass when less runs at a time. Four at a time
+  is too many for them there.
 - The system clipboard did not change during hidden runs, which used the clipboard.
 
 Open on the two screens:
 
-- **At 125 % the rendered comparison is not exactly in the place of the stock one.** Text stands about half a device pixel further
-  left, a change's shading begins one device pixel earlier, and the right edge of a changed line is 1 CSS px off, where 0.5 is
-  allowed. About 1 % of the pixels differ, against a limit of 0.2 %. Seen on enlarged pictures of both; not fixed.
-- The check of a table scrolled sideways, and at 4K the one of a tall table, assume a smaller window.
+- **Fixed: text stood up to one device pixel left of the stock editor's**, at 125 % and, in the main editor, at 200 % too. The
+  columns beside the text are now whole CSS pixels there as well, and the text begins on a whole device pixel, as stock paints it.
+  At 125 % the differing pixels of a comparison went from 0.99 % to 0.03 % and 0.04 % side by side, and from 0.77 % to 0.08 % inline,
+  and rows of ordinary text in the main editor from hundreds of pixels to none. The right edge of a changed line is the stock one.
+- At 125 % the marks beside the scrollbar have sharp ends, where stock has a blended row of pixels: it stretches a canvas a little.
+  The check calls this a stripe and fails there. Its limits are unchanged.
+- At 125 % changed text that wraps in a cell shows a faint line of one device pixel between some of its rows. Not fixed.
+- Some cases assume a smaller window: a table scrolled sideways on both screens, and at 4K a tall table, the unchanged regions and
+  a comparison in half the window. The last two fail in the same way without the change of the text edge.
 - At 4K a list's right edge is 0.0002 px outside the window by the numbers, which an exact comparison refuses.
 - "choose" in the comparison check once found an empty list on the first screen.
 - `scripts/edh-selection-parity.mjs`, run by hand only, stops with "Could not locate single-line in the stock editor". Whether

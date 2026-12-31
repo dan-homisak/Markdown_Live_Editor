@@ -150,6 +150,17 @@ export function selectionPieces(
   return pieces;
 }
 
+/**
+ * What to add to a text edge that falls between two device pixels, as at 125 % scaling. The stock editor paints its
+ * text from a whole one, the later at a tie; a page paints from the fraction. In whole layout units, so that
+ * measuring gives it back.
+ */
+export function devicePixelSnap(edge: number, devicePixelRatio: number): number {
+  // An edge measured in layout units can lie just before the tie it stands for.
+  const snapped = Math.floor(edge * devicePixelRatio + 0.53) / devicePixelRatio;
+  return Math.round((snapped - edge) * 64) / 64;
+}
+
 /** Snaps a CSS-pixel coordinate to the device pixel grid. */
 export function snapToDevicePixel(value: number, devicePixelRatio: number): number {
   const ratio = devicePixelRatio > 0 && Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1;

@@ -7,7 +7,7 @@ import {
 } from "../editor/occurrenceHighlight";
 import { createMarkdownRenderingExtensions } from "../editor/markdown/markdownRendering";
 import { selectedLineSegments } from "../editor/documentSelectionDecorations";
-import { CornerStyle, selectionPieces, snapToDevicePixel, styleSelectionRows } from "../editor/selectionGeometry";
+import { CornerStyle, devicePixelSnap, selectionPieces, snapToDevicePixel, styleSelectionRows } from "../editor/selectionGeometry";
 
 const wordChar = (character: string): boolean => /[\p{L}\p{N}_]/u.test(character);
 
@@ -161,3 +161,12 @@ assert.equal(occurrenceQueryForCellText("two\nlines", 0, 9), null);
 }
 
 console.log("Selection painting geometry and occurrence highlighting tests passed");
+
+// A text edge moves to the nearest device pixel, and from halfway between two to the later one.
+for (const [edge, ratio, painted] of [[54, 1.25, 68], [66, 1.25, 83], [1546.796875, 1.25, 1934], [111, 1.25, 139], [57, 1.25, 71], [66, 1.75, 116], [54, 1, 54], [66, 2, 132]] as const) {
+  const snap = devicePixelSnap(edge, ratio);
+  assert.ok(Math.abs((edge + snap) * ratio - painted) <= ratio / 128, `${edge} at ${ratio} is painted at ${(edge + snap) * ratio}`);
+  assert.ok(Math.abs(snap) <= 0.5 / ratio + 1 / 64);
+  assert.equal(Math.abs(snap * 64 % 1), 0, "whole layout units");
+}
+assert.equal(devicePixelSnap(54, 1), 0);

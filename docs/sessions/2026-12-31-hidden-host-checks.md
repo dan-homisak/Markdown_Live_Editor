@@ -32,3 +32,10 @@ Status: open · Updated: 2026-12-31
 - Learned: many checks assumed a window of 1200 x 800; text that has to wrap is now measured against the window
 - Checks: recorded in milestone 29
 - Open: whether each moved check catches a deliberate defect as its desktop run does
+
+### 3. The text edge at 125 %
+
+- Learned: stock paints text from a whole device pixel, the later one at a tie; a page paints from the fraction, so equal layout numbers can still look one pixel apart
+- Learned: a check that stops at its first difference hides the later ones; the inline layout and wrapped cells came to light only past it
+- Checks: recorded in milestone 29
+- Open: the faint lines between rows of changed text in a cell, and whether the sharp marks beside the scrollbar should count as a difference

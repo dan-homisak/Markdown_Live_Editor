@@ -64,6 +64,7 @@ export function mountComparisonPanes(mount: HTMLElement): ComparisonPanes {
       : Math.min(available - MINIMUM_PANE_WIDTH, Math.max(MINIMUM_PANE_WIDTH, wanted));
     root.style.setProperty("--mlrt-diff-original-width", `${width - actionsWidth}px`);
     root.style.setProperty("--mlrt-diff-actions-width", `${actionsWidth}px`);
+    root.style.setProperty("--mlrt-diff-modified-width", `${available - width}px`);
     for (const listener of listeners) listener();
   };
   sash.addEventListener("pointerdown", event => {

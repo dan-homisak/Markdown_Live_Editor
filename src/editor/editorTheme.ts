@@ -60,13 +60,13 @@ export function createEditorTheme(): Extension {
     ".cm-lineNumbers .cm-gutterElement": {
       boxSizing: "border-box",
       width:
-        "calc(var(--mlrt-editor-line-number-width, 3ch) + var(--mlrt-editor-gutter-right-padding, 26px))",
+        "calc(var(--mlrt-editor-line-number-width, 3ch) + var(--mlrt-editor-gutter-right-padding, 26px) + var(--mlrt-gutter-snap, 0px))",
       minHeight: "var(--mlrt-editor-line-height, 1.5em)",
       minWidth:
-        "calc(var(--mlrt-editor-line-number-width, 3ch) + var(--mlrt-editor-gutter-right-padding, 26px))",
+        "calc(var(--mlrt-editor-line-number-width, 3ch) + var(--mlrt-editor-gutter-right-padding, 26px) + var(--mlrt-gutter-snap, 0px))",
       maxWidth:
-        "calc(var(--mlrt-editor-line-number-width, 3ch) + var(--mlrt-editor-gutter-right-padding, 26px))",
-      padding: "0 var(--mlrt-editor-gutter-right-padding, 26px) 0 0",
+        "calc(var(--mlrt-editor-line-number-width, 3ch) + var(--mlrt-editor-gutter-right-padding, 26px) + var(--mlrt-gutter-snap, 0px))",
+      padding: "0 calc(var(--mlrt-editor-gutter-right-padding, 26px) + var(--mlrt-gutter-snap, 0px)) 0 0",
     },
     '.cm-lineNumbers .cm-gutterElement[style*="visibility: hidden"]': {
       minHeight: "0",

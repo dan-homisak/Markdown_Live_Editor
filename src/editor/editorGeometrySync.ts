@@ -1,5 +1,6 @@
 import { Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
+import { devicePixelSnap } from "./selectionGeometry";
 import { tableCellLiveEditAnnotation } from "./tableEditAnnotations";
 import { syncTableSelectionOverlay } from "./table/tableSelectionOverlay";
 import { TABLE_WIDGET_SELECTOR } from "./table/tableWidgetState";
@@ -36,6 +37,12 @@ export function createEditorGeometrySync(
     class {
       private readonly measureKey = {};
       private lastGutterWidth = -1;
+      private gutterSnap = 0;
+      private resolution: MediaQueryList | undefined;
+      private readonly onResolution = (): void => {
+        this.watchResolution();
+        this.schedule(this.view);
+      };
       private lastContentWidth = -1;
       private lastSelectionPaddingBlockStart = -1;
       private lastSelectionPaddingBlockEnd = -1;
@@ -88,7 +95,16 @@ export function createEditorGeometrySync(
           this.resizeObserver.observe(view.dom);
           this.resizeObserver.observe(view.scrollDOM);
         }
+        this.watchResolution();
         this.schedule(view);
+      }
+
+      /** A window moved to another display can keep its size and still have other pixels. */
+      private watchResolution(): void {
+        this.resolution?.removeEventListener("change", this.onResolution);
+        const win = viewWindow(this.view);
+        this.resolution = win?.matchMedia?.(`(resolution: ${win.devicePixelRatio}dppx)`);
+        this.resolution?.addEventListener("change", this.onResolution);
       }
 
       public update(update: ViewUpdate): void {
@@ -111,6 +127,7 @@ export function createEditorGeometrySync(
 
       public destroy(): void {
         this.resizeObserver?.disconnect();
+        this.resolution?.removeEventListener("change", this.onResolution);
         const win = viewWindow(this.view);
         if (this.selectionOutlineFrame !== undefined && win) {
           win.cancelAnimationFrame(this.selectionOutlineFrame);
@@ -126,9 +143,7 @@ export function createEditorGeometrySync(
         view.requestMeasure({
           key: this.measureKey,
           read: (measuredView) => ({
-            gutterWidth:
-              measuredView.dom.querySelector<HTMLElement>(".cm-gutters")
-                ?.offsetWidth ?? 0,
+            ...this.readGutter(measuredView),
             contentWidth: measuredView.scrollDOM.clientWidth,
             lineHeightPx: readEditorLineHeight(measuredView),
             proseSelectionPadding: readProseSelectionPadding(measuredView),
@@ -137,6 +152,10 @@ export function createEditorGeometrySync(
           write: (metrics, measuredView) => {
             this.syncObservedTableWidgets(measuredView);
             const scrollerStyle = measuredView.scrollDOM.style;
+            if (metrics.gutterSnap !== this.gutterSnap) {
+              this.gutterSnap = metrics.gutterSnap;
+              scrollerStyle.setProperty("--mlrt-gutter-snap", `${metrics.gutterSnap}px`);
+            }
             if (
               metrics.gutterWidth > 0 &&
               metrics.gutterWidth !== this.lastGutterWidth
@@ -192,6 +211,15 @@ export function createEditorGeometrySync(
             this.scheduleSelectionOutlineSync(measuredView);
           },
         });
+      }
+
+      /** The width the gutter gets, with what moves the text beside it onto a whole device pixel. */
+      private readGutter(view: EditorView): { gutterWidth: number; gutterSnap: number } {
+        const box = view.dom.querySelector(".cm-gutters")?.getBoundingClientRect();
+        if (!box?.width) return { gutterWidth: 0, gutterSnap: this.gutterSnap };
+        const width = box.width - this.gutterSnap;
+        const gutterSnap = devicePixelSnap(box.left + width, viewWindow(view)?.devicePixelRatio ?? 1);
+        return { gutterWidth: width + gutterSnap, gutterSnap };
       }
 
       /**

@@ -1929,8 +1929,9 @@ function getEditorMetrics(documentUri: vscode.Uri): Record<string, string> {
     "--mlrt-editor-cursor-width": `${cursorWidth}px`,
     "--mlrt-editor-top-padding": `${paddingTop}px`,
     "--mlrt-editor-bottom-padding": `${paddingBottom}px`,
-    "--mlrt-editor-gutter-left-padding": `2.5ch`,
-    "--mlrt-editor-line-number-width": `3ch`,
+    // Stock columns are whole pixels wide.
+    "--mlrt-editor-gutter-left-padding": `round(2.5ch, 1px)`,
+    "--mlrt-editor-line-number-width": `round(3ch, 1px)`,
     "--mlrt-editor-gutter-right-padding": `26px`,
     "--mlrt-editor-right-padding": `var(--mlrt-editor-gutter-right-padding)`,
     "--mlrt-editor-gutter-width": `calc(var(--mlrt-editor-gutter-left-padding) + var(--mlrt-editor-line-number-width) + var(--mlrt-editor-gutter-right-padding))`,
