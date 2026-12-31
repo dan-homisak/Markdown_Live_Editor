@@ -5,7 +5,7 @@ Status: open · Updated: 2026-12-30
 ## State now
 
 - Working on: the last checks of the branch `compare-with`; the keys are merged and installed.
-- Next step: run the checks that milestone 26 of PROGRESS lists as still to run, write their results there, then merge and
+- Next step: run the checks that milestone 27 of PROGRESS lists as still to run, write their results there, then merge and
   install. They need an unlocked screen. Another branch changes `package.json` and `smoke.test.ts` too: merge `main` first.
 - Waiting on a decision: nothing.
 - Uncommitted: nothing.
@@ -13,9 +13,9 @@ Status: open · Updated: 2026-12-30
 
 ## Direction
 
-- 2026-12-30 → A55: what a Markdown file is compared with can be chosen easily: an earlier save, a commit, a branch or
+- 2026-12-30 → A56: what a Markdown file is compared with can be chosen easily: an earlier save, a commit, a branch or
   something else.
-- 2026-12-30 → A55: the button for comparing is always visible on a Markdown file, not only when Git sees changes.
+- 2026-12-30 → A56: the button for comparing is always visible on a Markdown file, not only when Git sees changes.
 - 2026-12-30 → A54: Home and End do not scroll the document, in table cells either.
 
 ## Checkpoints

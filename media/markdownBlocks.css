@@ -257,7 +257,9 @@
 
 /* The lists around the caret and the tags in properties use the stock editor's suggest
    widget: its colors, the editor's font and line height, twelve rows, a kind
-   icon, matched characters in bold, and the detail quiet on the right. */
+   icon and matched characters in bold. Unlike it, a list is only as wide as its
+   rows, and its details stand in a column of their own, a fixed gap after the
+   longest label. */
 .cm-editor .cm-tooltip.cm-tooltip-autocomplete.mlrt-suggest-widget {
   --mlrt-suggest-background: var(--vscode-editorSuggestWidget-background, var(--vscode-editorWidget-background, #252526));
   --mlrt-suggest-foreground: var(--vscode-editorSuggestWidget-foreground, var(--vscode-editor-foreground, #cccccc));
@@ -267,6 +269,11 @@
   --mlrt-suggest-selected-icon: var(--vscode-editorSuggestWidget-selectedIconForeground, var(--mlrt-suggest-selected-foreground));
   --mlrt-suggest-highlight: var(--vscode-editorSuggestWidget-highlightForeground, #2aaaff);
   --mlrt-suggest-focus-highlight: var(--vscode-editorSuggestWidget-focusHighlightForeground, var(--mlrt-suggest-highlight));
+  /* The text a row writes. The highlight colors of the suggest widget are not blue in every theme. */
+  --mlrt-suggest-value: var(--vscode-textLink-foreground, #4daafc);
+  /* On the chosen row, closer to that row's own text, or it is too faint there. */
+  --mlrt-suggest-focus-value: color-mix(in srgb, var(--vscode-editorSuggestWidget-focusHighlightForeground, var(--mlrt-suggest-value)) 65%, var(--mlrt-suggest-selected-foreground));
+  --mlrt-suggest-gap: 3ch;
   --mlrt-suggest-hover: var(--vscode-list-hoverBackground, rgb(90 93 94 / 31%));
   --mlrt-suggest-focus-outline: var(--vscode-list-focusOutline, transparent);
   --mlrt-suggest-shadow: var(--vscode-widget-shadow, rgb(0 0 0 / 36%));
@@ -289,14 +296,19 @@
 }
 /* The stock widget has a thicker border in high contrast, and no shadow. */
 body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-tooltip.cm-tooltip-autocomplete.mlrt-suggest-widget, .mlrt-date-picker) {
+  --mlrt-suggest-focus-value: color-mix(in srgb, var(--mlrt-suggest-value) 45%, var(--mlrt-suggest-selected-foreground));
   border-width: 2px;
   box-shadow: none;
 }
 .cm-editor .cm-tooltip.mlrt-suggest-widget > ul {
+  display: grid;
+  /* Icon, label, detail. */
+  grid-template-columns: max-content minmax(0, max-content) minmax(auto, 1fr);
+  align-content: start;
   box-sizing: border-box;
-  width: min(430px, calc(100vw - 24px));
-  min-width: 0;
-  max-width: none;
+  width: max-content;
+  min-width: 14ch;
+  max-width: min(40ch, calc(100vw - 24px));
   max-height: calc(var(--mlrt-suggest-row-height) * 12);
   padding: 0;
   font: inherit;
@@ -304,7 +316,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
 /* The lists the shared controller places itself, at the caret. */
 .cm-editor .cm-tooltip.mlrt-suggest-list { position: fixed; }
 .cm-editor .cm-tooltip.mlrt-suggest-widget > ul > li.mlrt-suggest-option {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
   box-sizing: border-box;
   height: var(--mlrt-suggest-row-height);
@@ -317,7 +331,6 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
 }
 .cm-editor .mlrt-suggest-widget .mlrt-suggest-icon {
   display: inline-flex;
-  flex: none;
   align-items: center;
   justify-content: center;
   width: 16px;
@@ -331,17 +344,15 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
 }
 .cm-editor .mlrt-suggest-widget .mlrt-suggest-icon.mlrt-suggest-tag { color: var(--mlrt-suggest-tag-icon); }
 .cm-editor .mlrt-suggest-widget .cm-completionLabel {
-  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .cm-editor .mlrt-suggest-widget .cm-completionDetail {
-  flex: 0 4 auto;
-  min-width: 0;
-  max-width: 70%;
-  margin-left: auto;
-  padding-left: 1.1em;
+  box-sizing: border-box;
+  min-width: calc(var(--mlrt-suggest-gap) + 9ch);
+  margin: 0;
+  padding-left: var(--mlrt-suggest-gap);
   overflow: hidden;
   text-overflow: ellipsis;
   font-style: normal;
@@ -353,6 +364,19 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
   font-weight: bold;
   color: var(--mlrt-suggest-highlight);
 }
+/* In the lists at the caret one color says one thing: this text is written. */
+.cm-editor .mlrt-suggest-list .mlrt-suggest-value { color: var(--mlrt-suggest-value); opacity: 1; }
+.cm-editor .mlrt-suggest-list li[aria-selected] .mlrt-suggest-value { color: var(--mlrt-suggest-focus-value); }
+.cm-editor .cm-tooltip.mlrt-suggest-list li .cm-completionLabel .cm-completionMatchedText { color: inherit; }
+/* The date or title that a phrase or a template writes is shown in full, before its label is. */
+.cm-editor .mlrt-suggest-list > ul:has(.cm-completionDetail.mlrt-suggest-value) {
+  grid-template-columns: max-content minmax(0, max-content) minmax(min-content, 1fr);
+  max-width: min(46ch, calc(100vw - 24px));
+}
+.cm-editor .mlrt-suggest-list .cm-completionDetail.mlrt-suggest-value { max-width: calc(var(--mlrt-suggest-gap) + 30ch); }
+.cm-editor .mlrt-suggest-list .cm-completionLabel:not(.mlrt-suggest-value) { max-width: 22ch; }
+/* One long note name, often on a row further down, does not push all folders away. */
+.cm-editor .mlrt-suggest-list > ul:has(.cm-completionDetail) .cm-completionLabel.mlrt-suggest-value { max-width: 24ch; }
 .cm-editor .mlrt-suggest-widget > ul > li.mlrt-suggest-option:not([aria-selected]):hover {
   background: var(--mlrt-suggest-hover);
 }
@@ -370,6 +394,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-editor .cm-t
   .cm-editor .cm-tooltip.mlrt-suggest-widget { background: Canvas; color: CanvasText; border-color: CanvasText; }
   .cm-editor .mlrt-suggest-widget > ul > li.mlrt-suggest-option[aria-selected] { background: Highlight; color: HighlightText; }
   .cm-editor .mlrt-suggest-widget .cm-completionMatchedText,
+  .cm-editor .mlrt-suggest-list li .mlrt-suggest-value,
   .cm-editor .mlrt-suggest-widget .mlrt-suggest-icon { color: inherit; }
 }
 .cm-diagnostic { font-family: var(--vscode-font-family, sans-serif); }

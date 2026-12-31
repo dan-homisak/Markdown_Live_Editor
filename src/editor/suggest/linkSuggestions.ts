@@ -54,7 +54,7 @@ function names(notes: readonly Suggestion[], written: string): boolean {
 }
 
 function noteRow(item: Suggestion): SuggestRow {
-  return { type: item.type, label: item.label, detail: item.detail, matches: item.matches,
+  return { type: item.type, label: item.label, detail: item.detail, writes: "label", matches: item.matches,
     choose(place) {
       const line = place.line(), plan = line && planLinkCompletion(line.text, line.caret, item.insert, place.cell);
       if (plan) place.write(plan, "input.complete");
@@ -64,7 +64,7 @@ function noteRow(item: Suggestion): SuggestRow {
 
 /** The link as it was typed, for a note that does not exist yet. */
 function newNoteRow(name: string): SuggestRow {
-  return { type: "new", label: name, detail: "New note", matches: [],
+  return { type: "new", label: name, detail: "New note", writes: "label", matches: [],
     choose(place) {
       const line = place.line(), plan = line && planLinkFinish(line.text, line.caret, place.cell);
       if (plan) place.write(plan, "input.complete");
@@ -74,7 +74,7 @@ function newNoteRow(name: string): SuggestRow {
 
 /** A template by name, with the title it writes. More can be typed after it. */
 function titleRow(view: EditorView, item: Suggestion): SuggestRow {
-  return { type: "title", label: item.label, detail: item.insert.trim(), matches: [],
+  return { type: "title", label: item.label, detail: item.insert.trim(), writes: "detail", matches: [],
     choose(place) {
       const line = place.line(), plan = line && planTitleInsert(line.text, line.caret, line.caret, item.insert);
       if (!plan) return "close";

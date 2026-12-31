@@ -166,7 +166,8 @@ async function verifyInstalledPayload(version) {
   if (installedManifest.version !== version) {
     throw new Error(`Installed manifest reports ${installedManifest.version}, expected ${version}.`);
   }
-  if (installedManifest.contributes.configuration.properties["markdownLiveRenderTables.markdownRendering.enabled"].default !== true) {
+  if (installedManifest.contributes.configuration.find(section => section.properties["markdownLiveRenderTables.markdownRendering.enabled"])
+    ?.properties["markdownLiveRenderTables.markdownRendering.enabled"].default !== true) {
     throw new Error("Installed extension must enable the completed Markdown rendering by default.");
   }
 }

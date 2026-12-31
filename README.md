@@ -54,6 +54,17 @@ The same button and shortcut switch back to VS Code's standard editor. Your scro
 caret travel with you. To change the shortcut, open **Keyboard Shortcuts** and search for
 **Markdown Live Editor: Toggle Markdown Live Editor**.
 
+**Spaces that vanish when you save** are removed by VS Code, not by this editor: **Format on Save**
+with a formatter such as Prettier does it, and so does `files.trimTrailingWhitespace`. To keep them
+in Markdown and go on formatting other files, add this to your `settings.json`:
+
+```json
+"[markdown]": {
+  "editor.formatOnSave": false,
+  "files.trimTrailingWhitespace": false
+}
+```
+
 The sample documents in [`samples/`](samples/) are a quick way to try everything.
 
 ## Live preview
@@ -224,7 +235,8 @@ Title templates write the name of a new note for you, and leave the caret after 
 can go on typing. Define as many as you like in the setting `noteTitles.templates`: a name, and a
 title with dynamic text. Two are there from the start, a timestamp and a date.
 
-After `[[` they are listed above the caret, and the notes below it. Up goes from the first note to
+After `[[` they are listed above the caret, each with the title it writes in blue, and the notes
+below it. Up goes from the first note to
 the templates, Down comes back. `Enter` or a click inserts the title inside the link; type the
 rest of the name, and `Enter` finishes the link. Nothing is created until you follow the link.
 
@@ -256,10 +268,19 @@ VS Code cannot remove a default entry from a settings table; give it an empty ti
 
 Type `@` and a date in words, in text or in a table cell: `@tomorrow`, `@next friday`,
 `@in 5 days`, `@3 weeks ago`, `@mid june`, `@end of march`, `@today at 5pm`, `@time:+15 minutes`.
-A list shows the date each entry writes. `Enter` writes `[[2026-12-30]]`; `Shift+Enter` keeps your
-words as the link's text, `[[2026-12-30|tomorrow]]`. An `@` alone lists the dates in
-`dates.suggestions`. Text that is not a date, such as `@anna` or a mail address, shows no list and
+A list shows each phrase and, in blue, the date it writes; `Enter` writes it. An `@` alone lists the
+dates in `dates.suggestions`. Text that is not a date, such as `@anna` or a mail address, shows no list and
 stays as it is, and so does everything in code.
+
+A date is plain text. To have dates written as links to notes, turn on `dates.link`:
+
+| You type | Written with links on | It opens |
+| --- | --- | --- |
+| `@today` | `[[2026-12-30]]` | The note of the day |
+| `@now` | `[[2026-12-30 15-49\|2026-12-30 15:49]]` | A note of its own for that time. Its name has a `-`, because a file name cannot hold a `:` |
+| `@now`, with `dates.timeNote` set to `day` | `[[2026-12-30\|2026-12-30 15:49]]` | The note of the day |
+
+`Shift+Enter` then keeps your words as the link's text: `[[2026-12-31|tomorrow]]`.
 
 **Pick a date…** at the end of the list, or the command **Insert Date from Picker...**, opens a
 small calendar at the caret. Type a date in words or use the arrow keys and `Page Up` and `Page
@@ -270,8 +291,8 @@ a Markdown link or a plain date. Without a selection they take the word at the c
 Note...** asks for a day in words and opens its note, creating it if needed.
 
 Dates are read in English, and `5/3` is May 3. A weekday alone is the next one to come. The
-settings under `dates.` change the trigger, the formats, the first day of the week, and whether a
-date is written as a link.
+section **Dates** of the [settings](#settings) changes the trigger, the formats, the first day of
+the week, and how dates are linked.
 
 ## Tables
 
@@ -519,7 +540,10 @@ unchanged regions change VS Code's settings for them, so raw and rendered compar
 
 ## Settings
 
-All settings start with `markdownLiveRenderTables.`.
+Open VS Code's Settings and search for `Markdown Live Editor`: they stand under **Extensions**, in the
+sections below. In `settings.json` every name starts with `markdownLiveRenderTables.`.
+
+**Editor**
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -527,33 +551,60 @@ All settings start with `markdownLiveRenderTables.`.
 | `markdownRendering.showHeadingMarkers` | `true` | Keep heading `#` markers visible. Turn it off to hide them until the caret is in the heading |
 | `lineHighlight.enabled` | `false` | Highlight the line the caret is on, outside tables. A comparison follows `editor.renderLineHighlight` instead, as the stock diff does |
 | `occurrenceHighlight.enabled` | `true` | Highlight other occurrences of the word at the caret or of the selected text, as VS Code does, with the same look in text and in table cells |
+| `debug` | `false` | Write diagnostics to the **Markdown Live Editor** output channel |
+
+**Dates**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `dates.enabled` | `true` | List [dates](#dates) while you type one in words after the trigger |
+| `dates.trigger` | `@` | The character that opens the list. Empty turns it off |
+| `dates.format` | `YYYY-MM-DD` | How a date is written, in the tokens of Obsidian's date settings. Text in `[brackets]` is kept. With links on, also the name of the day's note |
+| `dates.appendTime` | `true` | Write the time after the date when the words name one, as `@now` does |
+| `dates.timeFormat` | `HH:mm` | How a time is written |
+| `dates.separator` | a space | What stands between a date and its time |
+| `dates.link` | `false` | Write dates as links to notes, `[[2026-12-30]]`. Off, they are plain text |
+| `dates.timeNote` | `own` | With links on: `own` gives each date with a time a note of its own, `day` links it to the note of the day |
+| `dates.timeNoteFormat` | `YYYY-MM-DD HH-mm` | With links on: the name of a time's own note |
+| `dates.linkFolder` | empty | With links on: the folder the link names |
+| `dates.linkAlias` | empty | With links on: the text a link to a day shows, for example `MMM D` |
+| `dates.weekStart` | `sunday` | The first day of the week, for phrases such as `next week` and for the picker |
+| `dates.suggestions` | six dates | What `@` alone lists |
+| `dates.showDatePicker` | `true` | Offer **Pick a date…** at the end of the list |
+
+**New Notes**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `noteTitles.templates` | `Timestamp`, `Date` | [Titles for new notes](#note-titles), by name |
+| `noteTitles.shortcuts` | none | A key for a template, by the template's name, for example `Ctrl+Alt+T` |
+| `newNotes.folder` | empty | Where a note goes that a link names without a folder. Empty is beside the note you are in, `/` the workspace folder's root |
+| `dailyNotes.folder` | empty | The folder of the notes **Open Daily Note** opens. Empty is the workspace folder's root |
+| `dailyNotes.format` | `YYYY-MM-DD` | The name of a daily note. A `/` names a folder |
+
+**Tables**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
 | `tableLayout.typingResizeDelay` | `0` | Milliseconds typing in a table cell must pause before the columns resize, up to `5000`. `0` resizes on every keystroke |
 | `tableNavigation.modifierKey` | `F2` | Key held with an arrow to jump between cells, for example `Control`, `Ctrl+Space` or `KeyQ` |
 | `tableShortcuts.insertRowBelow` | `Ctrl+Enter` | Each of the four insert shortcuts takes modifiers plus a key, or an empty string to disable it |
 | `tableShortcuts.insertRowAbove` | `Ctrl+Shift+Enter` | |
 | `tableShortcuts.insertColumnRight` | `Alt+Enter` | |
 | `tableShortcuts.insertColumnLeft` | `Alt+Shift+Enter` | |
+
+**Copy and Paste**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
 | `clipboard.defaultCopyMode` | `smart` | `smart`, `rich`, `plain` or `markdown` |
 | `clipboard.defaultPasteMode` | `auto` | `auto`, `rich`, `plain` or `markdown` |
-| `noteTitles.templates` | `Timestamp`, `Date` | [Titles for new notes](#note-titles), by name |
-| `noteTitles.shortcuts` | none | A key for a template, by the template's name, for example `Ctrl+Alt+T` |
-| `newNotes.folder` | empty | Where a note goes that a link names without a folder. Empty is beside the note you are in, `/` the workspace folder's root |
-| `dates.enabled` | `true` | Offer [dates](#dates) after the trigger |
-| `dates.trigger` | `@` | What opens the list of dates |
-| `dates.format` | `YYYY-MM-DD` | How a date is written, in the tokens of Obsidian's date settings. Text in `[brackets]` is kept |
-| `dates.timeFormat` | `HH:mm` | How a time is written |
-| `dates.separator` | a space | What stands between a date and its time |
-| `dates.appendTime` | `true` | Write the time as well when the words name one |
-| `dates.weekStart` | `sunday` | The first day of the week, for phrases such as `next week` and for the picker |
-| `dates.link` | `true` | Write dates as wikilinks |
-| `dates.linkFolder` | empty | The folder a date's link names |
-| `dates.linkAlias` | empty | The format of the text a date's link shows, for example `MMM D` |
-| `dates.suggestions` | six dates | What `@` alone lists |
-| `dates.showDatePicker` | `true` | Offer **Pick a date…** at the end of the list |
-| `dailyNotes.folder` | empty | The folder of daily notes. Empty is the workspace folder's root |
-| `dailyNotes.format` | `YYYY-MM-DD` | The name of a daily note. A `/` names a folder |
+
+**Comparisons**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
 | `diff.openAutomatically` | `true` | Show comparisons of Markdown files rendered when they open. Turn it off to have them open raw; the eye icon switches either way |
-| `debug` | `false` | Write diagnostics to the **Markdown Live Editor** output channel |
 
 The editor also follows VS Code's own `editor.wordWrap`, `editor.roundedSelection`,
 `editor.renderWhitespace`, `editor.multiCursorModifier` and font settings. A change to them, or

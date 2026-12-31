@@ -36,6 +36,9 @@ const files = {
   "Ends.md": "| a | b |\n| --- | --- |\n| 1 | 2 |",
   "stock.css": "a {\n  col\n}\n",
   "Tagged.md": "---\naliases: [Roadmap]\ntags: [project]\n---\n",
+  // More rows than a list shows, and a name that is too long for one.
+  ...Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`archive/Entry ${String(index + 1).padStart(2, "0")}.md`, "# Entry\n"])),
+  "archive/Entry with a name that is much too long for one row of the list.md": "# Entry\n",
 };
 const settings = { ...edhSettings,
   "workbench.startupEditor": "none", "window.restoreWindows": "none", "security.workspace.trust.enabled": false,
@@ -45,6 +48,7 @@ const settings = { ...edhSettings,
   "markdownLiveRenderTables.noteTitles.templates": { Timestamp: "{{date:YYYYMMDDHHmm}}", Date: "{{date:YYYY-MM-DD}}", Meeting: "{{date}} {{heading}} {{property:status}} " },
   // Ctrl+Enter inserts a row in a table, which comes first there.
   "markdownLiveRenderTables.noteTitles.shortcuts": { Date: "Ctrl+Alt+D", Timestamp: "Ctrl+Enter" } };
+const useSettings = extra => writeFile(path.join(user, "settings.json"), JSON.stringify({ ...settings, ...extra }, null, 2));
 const pad = value => String(value).padStart(2, "0");
 const day = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 await Promise.all([mkdir(qa, { recursive: true }), mkdir(user, { recursive: true }), mkdir(extensions, { recursive: true })]);
@@ -52,7 +56,7 @@ for (const [name, text] of Object.entries(files)) {
   await mkdir(path.dirname(path.join(vault, name)), { recursive: true });
   await writeFile(path.join(vault, name), text);
 }
-await writeFile(path.join(user, "settings.json"), JSON.stringify(settings, null, 2));
+await useSettings({});
 await writeFile(path.join(user, "keybindings.json"), JSON.stringify([
   { key: "ctrl+alt+shift+n", command: "markdownLiveRenderTables.newNoteFromTitle", args: "date" },
   { key: "ctrl+alt+shift+j", command: "markdownLiveRenderTables.openDailyNote", args: "tomorrow" }]));
@@ -485,18 +489,71 @@ try {
     await listsShowing(lists => lists.Dates?.labels.join() === "Tomorrow", "tomorrow alone");
     await press("Enter");
     await closed();
-    assert.equal(await place.read(), `${place.before} [[${day(inDays(1))}]]‸`);
+    assert.equal(await place.read(), `${place.before} ${day(inDays(1))}‸`, "plain text, as the settings are from the start");
     await key("z", "KeyZ", 90, process.platform === "darwin" ? 4 : 2);
     await waitFor(async () => await place.source() === place.written(" @tom"), "one Undo takes the date back");
   });
 
-  await both("Shift+Enter keeps the words, and a phrase of several words is one date", async (place, where) => {
-    await type(" @in 5 days");
-    await listsShowing(lists => lists.Dates?.labels[0].toLowerCase() === "in 5 days", "the phrase");
-    await press(["Enter", SHIFT]);
-    const bar = where === "cell" ? "\\|" : "|";
-    assert.equal(await place.read(), `${place.before} [[${day(inDays(5))}${bar}in 5 days]]‸`);
-    assert.equal(await liveEval("return cellAt(0,2);"), null, "the table has no new column");
+  /** How the rows of a list are drawn: where its columns start and end, and the colors of what is written and of the rest. */
+  const columns = name => liveEval(`const list=root.querySelector('ul[aria-label="${name}"]'),tip=list.parentElement,rows=Array.from(list.children);
+    const probe=root.createElement('div');probe.style.color='var(--vscode-textLink-foreground)';root.body.append(probe);const blue=win.getComputedStyle(probe).color;
+    probe.style.cssText='position:absolute;width:1ch;font:'+win.getComputedStyle(rows[0]).font;const ch=probe.getBoundingClientRect().width;probe.remove();
+    const text=element=>{if(!element)return null;const range=root.createRange();range.selectNodeContents(element);const box=element.getBoundingClientRect(),inner=range.getBoundingClientRect(),value=element.classList.contains('mlrt-suggest-value');
+      return {left:inner.left,right:Math.min(inner.right,box.right),cut:element.scrollWidth>element.clientWidth+1,value,blue:win.getComputedStyle(element).color===blue};};
+    return {ch,width:tip.getBoundingClientRect().width,scrolls:list.scrollHeight>list.clientHeight+1,sideways:list.scrollWidth>list.clientWidth,
+      rows:rows.map(row=>({matched:Array.from(row.querySelectorAll('.cm-completionMatchedText')).every(each=>win.getComputedStyle(each).color===win.getComputedStyle(each.parentElement).color),right:row.getBoundingClientRect().right,chosen:row.hasAttribute('aria-selected'),label:text(row.querySelector('.cm-completionLabel')),detail:text(row.querySelector('.cm-completionDetail'))}))};`);
+  /** The contrast of what is written with its row, on the chosen row and on the others: each color painted over the ones below it. */
+  const contrasts = name => liveEval(`const list=root.querySelector('ul[aria-label="${name}"]'),canvas=root.createElement('canvas');canvas.width=canvas.height=1;
+    const paint=canvas.getContext('2d',{willReadFrequently:true}),over=(...colors)=>{for(const color of colors){paint.fillStyle=color;paint.fillRect(0,0,1,1);}
+      const [r,g,b]=Array.from(paint.getImageData(0,0,1,1).data).slice(0,3).map(part=>{part/=255;return part<=0.04045?part/12.92:((part+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};
+    const ratio=row=>{const under=[win.getComputedStyle(list.parentElement).backgroundColor,win.getComputedStyle(row).backgroundColor],text=over(...under,win.getComputedStyle(row.querySelector('.mlrt-suggest-value')).color),back=over(...under);
+      return Math.round((Math.max(text,back)+0.05)/(Math.min(text,back)+0.05)*10)/10;};
+    const chosen=list.querySelector('li[aria-selected]');return {chosen:ratio(chosen),row:win.getComputedStyle(chosen).backgroundColor,text:win.getComputedStyle(chosen.querySelector('.mlrt-suggest-value')).color,other:ratio(list.querySelector('li:not([aria-selected])'))};`);
+  /** Labels in one column, details in another, a gap between them, and only what is written in blue. */
+  function inColumns({ ch, width, sideways, rows }, writes) {
+    assert.ok(rows.every(row => row.matched), "matched letters have no color of their own");
+    const details = rows.map(row => row.detail).filter(Boolean), round = value => Math.round(value * 10) / 10;
+    assert.equal(new Set(rows.map(row => round(row.label.left))).size, 1, "the labels start in one column");
+    assert.ok(new Set(details.map(each => round(each.left))).size <= 1, `the details start in one column: ${JSON.stringify(details)}`);
+    const gap = details.length ? details[0].left - Math.max(...rows.map(row => row.label.right)) : null;
+    assert.ok(gap === null || gap >= 3 * ch - 0.5, `the gap is three characters wide: ${gap} of ${ch}`);
+    assert.equal(sideways, false, "nothing is wider than the list");
+    assert.ok(width <= (writes === "label" ? 40 : 46) * ch + 5, `not too wide: ${width}`);
+    for (const { label, detail, chosen } of rows) {
+      assert.equal(label.value, writes === "label", "the label is what is written");
+      if (detail) assert.equal(detail.value, writes === "detail", "the detail is what is written");
+      if (!chosen) assert.deepEqual([label.blue, detail?.blue ?? null], [writes === "label", detail && writes === "detail"], "blue is what is written");
+    }
+    return { width: round(width), gap: gap && round(gap), ch: round(ch) };
+  }
+  await both("the lists are as wide as their rows, in two columns, with what is written in blue", async (place, where) => {
+    await type(" @");
+    await listsShowing(lists => lists.Dates, "the dates");
+    const dates = await columns("Dates"), result = { dates: inColumns(dates, "detail") };
+    assert.ok(dates.rows.every(row => !row.label.cut && !row.detail?.cut), "nothing is cut off");
+    result.contrast = await contrasts("Dates");
+    assert.ok(result.contrast.chosen >= 4.5 && result.contrast.other >= 4.5, JSON.stringify(result.contrast));
+    await type("next friday at 5pm");
+    await listsShowing(lists => lists.Dates?.labels[0] === "next friday at 5pm", "a long phrase");
+    const phrase = await columns("Dates");
+    result.phrase = inColumns(phrase, "detail");
+    assert.ok(!phrase.rows[0].label.cut && !phrase.rows[0].detail.cut, "neither the phrase nor its date is cut off");
+    await open(place);
+    await type(" [[");
+    await listsShowing(lists => lists["Note titles"] && lists.Notes?.labels.length > 12, "both lists");
+    const titles = await columns("Note titles"), notes = await columns("Notes");
+    Object.assign(result, { titles: inColumns(titles, "detail"), notes: inColumns(notes, "label") });
+    assert.ok(titles.rows.every(row => !row.detail.cut), "the titles are not cut off");
+    assert.equal(notes.scrolls, true, "more notes than rows");
+    await screenshot(`columns-${where}`);
+    await type("entry");
+    await listsShowing(lists => lists.Notes?.labels.every(label => label.startsWith("Entry")), "the entries");
+    const entries = await columns("Notes");
+    result.entries = inColumns(entries, "label");
+    assert.deepEqual(entries.rows.map(row => row.label.cut).filter(Boolean).length, 1, "only the name that is too long is cut off");
+    assert.ok(entries.rows.every(row => !row.detail.cut), "and its folder stays");
+    await screenshot(`columns-long-${where}`);
+    return result;
   });
 
   await both("names, addresses and times", async place => {
@@ -513,17 +570,28 @@ try {
     assert.match(Dates.details[0], /^\d\d:\d\d$/u);
   });
 
-  const picker = () => liveEval("const dom=root.querySelector('.mlrt-date-picker');if(!dom)return null;const box=dom.getBoundingClientRect(),day=root.activeElement?.dataset?.day;return {text:dom.querySelector('.mlrt-date-box').value,preview:dom.querySelector('.mlrt-date-preview').textContent,title:dom.querySelector('.mlrt-date-title').textContent,picked:dom.querySelector('[aria-selected=true]')?.dataset.day,focus:day??root.activeElement?.className,box:{left:box.left,top:box.top,bottom:box.bottom}};");
+  const picker = () => liveEval("const dom=root.querySelector('.mlrt-date-picker');if(!dom)return null;const box=dom.getBoundingClientRect(),day=root.activeElement?.dataset?.day;return {text:dom.querySelector('.mlrt-date-box').value,preview:dom.querySelector('.mlrt-date-preview').textContent,link:dom.querySelector('input[type=checkbox]').checked,title:dom.querySelector('.mlrt-date-title').textContent,picked:dom.querySelector('[aria-selected=true]')?.dataset.day,focus:day??root.activeElement?.className,box:{left:box.left,top:box.top,bottom:box.bottom}};");
   const pickerShowing = (test, label) => waitFor(async () => { const now = await picker(); return now && test(now) ? now : null; }, label);
+  /** Sets the picker's switch for links by a click. It stays as it was left for the next date. */
+  async function linked(on) {
+    if ((await picker()).link !== on) await clickAt(await liveEval("const box=root.querySelector('.mlrt-date-picker input[type=checkbox]').getBoundingClientRect();return {x:frame.left+box.left+box.width/2,y:frame.top+box.top+box.height/2};"));
+    await pickerShowing(now => now.link === on, `the switch is ${on ? "on" : "off"}`);
+  }
   await both("the picker reads words, moves by keys and writes where the caret was", async (place, where) => {
     await type(" @");
     await listsShowing(lists => lists.Dates, "the dates");
     await press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "Enter");
     const first = await pickerShowing(now => now.focus === "mlrt-date-box", "the picker with its box in focus");
-    assert.deepEqual([first.preview, first.picked], [`[[${day()}]]`, day()], "empty is today");
+    if (where === "text") assert.equal(first.link, false, "no link from the start");
+    await linked(false);
+    assert.deepEqual([(await picker()).preview, first.picked], [day(), day()], "empty is today");
+    await linked(true);
+    assert.equal((await picker()).preview, `[[${day()}]]`);
+    await linked(false);
+    await liveEval("root.querySelector('.mlrt-date-box').focus();return true;");
     await type("2027-02-26");
     const typed = await pickerShowing(now => now.picked === "2027-02-26", "the typed day");
-    assert.deepEqual([typed.preview, typed.title], ["[[2027-02-26]]", "February 2027"]);
+    assert.deepEqual([typed.preview, typed.title], ["2027-02-26", "February 2027"]);
     await screenshot(`picker-${where}`);
     await press("ArrowDown");
     await pickerShowing(now => now.focus === "2027-02-26", "the grid");
@@ -531,8 +599,8 @@ try {
     await pickerShowing(now => now.focus === "2027-03-06" && now.title === "March 2027", "a week and a day on");
     await press("Enter");
     await waitFor(async () => await picker() === null, "the picker closed");
-    assert.equal(await place.read(), `${place.before} [[2027-03-06]]‸`);
-    assert.equal(await place.source(), place.written(" [[2027-03-06]]"));
+    assert.equal(await place.read(), `${place.before} 2027-03-06‸`);
+    assert.equal(await place.source(), place.written(" 2027-03-06"));
   });
 
   await both("the picker writes a label and another format, and Escape writes nothing", async (place, where) => {
@@ -548,6 +616,7 @@ try {
     await press("Enter");
     await pickerShowing(now => now.focus === "mlrt-date-box", "the picker again");
     await type("2027-02-26|the deadline");
+    await linked(true);
     await clickAt(await liveEval("const box=root.querySelector('.mlrt-date-insert').getBoundingClientRect();return {x:frame.left+box.left+box.width/2,y:frame.top+box.top+box.height/2};"));
     await waitFor(async () => await picker() === null, "the picker closed by its button");
     assert.equal(await place.read(), `${place.before} [[2027-02-26${where === "cell" ? "\\|" : "|"}the deadline]]‸`);
@@ -563,6 +632,8 @@ try {
     await type(" ");
     await palette("Markdown Live Editor: Insert Date from Picker...");
     await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+    await linked(true);
+    await liveEval("root.querySelector('.mlrt-date-box').focus();return true;");
     await press("Enter");
     await waitFor(async () => (await place.read()).endsWith(`${day()} [[${day()}]]‸`), "the picked day");
   });
@@ -664,7 +735,9 @@ try {
   await both("a date from the picker is not written when its place is another one by then", async (place, where) => {
     const changed = draft.replace("| one | Cell: |", "| new | Cell: |\n| one | Cell: |");
     await palette("Markdown Live Editor: Insert Date from Picker...");
-    await waitFor(() => liveEval("return !!root.querySelector('.mlrt-date-picker');"), "the picker");
+    await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+    await linked(false);
+    await liveEval("root.querySelector('.mlrt-date-box').focus();return true;");
     try {
       await writeFile(path.join(vault, "Draft.md"), changed);
       await waitFor(async () => await document() === changed, "the row that came from outside");
@@ -672,13 +745,110 @@ try {
       await waitFor(() => liveEval("return !root.querySelector('.mlrt-date-picker');"), "the picker closed");
       await sleep(150);
       // The text's caret moves with the text; a table's cell can no longer be told from another.
-      assert.equal(await document(), where === "cell" ? changed : changed.replace("Write here:", `Write here:[[${day()}]]`));
+      assert.equal(await document(), where === "cell" ? changed : changed.replace("Write here:", `Write here:${day()}`));
       if (where === "cell") await waitFor(() => liveEval("return /was not written/u.test(root.querySelector('.mlrt-clipboard-status')?.textContent);"), "it says so");
     } finally {
       if (await document() !== changed) await palette("File: Revert File");
       await writeFile(path.join(vault, "Draft.md"), draft);
       await waitFor(async () => await document() === draft, "the draft as it was");
     }
+  });
+
+  await check("the date picker keeps the keyboard when a change from outside brings back an earlier text", async () => {
+    await open(PLACES.text);
+    await type(" typed");
+    const other = draft.replace("After the table.", "After the table, changed.");
+    try {
+      await writeFile(path.join(vault, "Draft.md"), other);
+      await palette("File: Revert File");
+      await waitFor(async () => await document() === other, "the other text, with an Undo for the first one still known");
+      // Far from where was typed: the date belongs where the picker was opened.
+      await liveEval("view.dispatch({selection:{anchor:view.state.doc.toString().indexOf('## Part one')+11}});view.focus();return true;");
+      await palette("Markdown Live Editor: Insert Date from Picker...");
+      await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
+      await linked(false);
+      await liveEval("root.querySelector('.mlrt-date-box').focus();return true;");
+      await writeFile(path.join(vault, "Draft.md"), draft);
+      await waitFor(async () => await document() === draft, "the first text again");
+      await sleep(100);
+      assert.equal((await picker()).focus, "mlrt-date-box");
+      await press("Enter");
+      await waitFor(async () => await picker() === null, "the picker closed by its key");
+      assert.equal(await document(), draft.replace("## Part one", `## Part one${day()}`));
+    } finally {
+      await writeFile(path.join(vault, "Draft.md"), draft);
+      if (await document() !== draft) await palette("File: Revert File");
+    }
+  });
+
+  /** Until the editor has the settings: they come after the file was written. */
+  async function datesAre(expected, place) {
+    await waitFor(async () => {
+      await type(" @today");
+      await listsShowing(lists => lists.Dates?.labels[0] === "Today", "today");
+      await press("Enter");
+      const read = (await place.read()).endsWith(` ${expected}‸`);
+      await open(place);
+      return read;
+    }, `today is written as ${expected}`);
+  }
+  const links = where => where === "text" ? "root.querySelectorAll('.cm-line')[8].querySelectorAll('.mlrt-markdown-role-link')" : "cellAt(0,1).querySelectorAll('.mlrt-table-link')";
+  await both("with links on, now and today are two notes", async (place, where) => {
+    const bar = where === "cell" ? "\\|" : "|";
+    await useSettings({ "markdownLiveRenderTables.dates.link": true });
+    await datesAre(`[[${day()}]]`, place);
+    await type(" @now");
+    await listsShowing(lists => lists.Dates?.labels[0] === "Now", "now");
+    await press("Enter");
+    const written = /\[\[(\d{4}-\d\d-\d\d \d\d-\d\d)(\\?\|)(.*?)\]\]‸$/u.exec(await place.read());
+    assert.ok(written, await place.read());
+    const [, own, separator, shown] = written;
+    assert.deepEqual([separator, shown], [bar, own.replace(/-(\d\d)$/u, ":$1")], "the name of the note, and the time as it is read");
+    await type(" @today");
+    await listsShowing(lists => lists.Dates?.labels[0] === "Today", "today");
+    await press("Enter");
+    await leave();
+    await clickAt(await center(`${links(where)}[0]`));
+    await waitFor(async () => (await activeTab()).includes(`${own}.md`), "the note of the time is open");
+    assert.equal(await onDisk(`${own}.md`), "");
+    if (where === "text") assert.equal(await onDisk(`${day()}.md`), null, "and the day's was not created");
+    await back(own);
+    await clickAt(await center(`${links(where)}[1]`));
+    await waitFor(async () => (await activeTab()).includes(`${day()}.md`), "the note of the day is open");
+    await back(`${day()}.md`);
+    return { own, shown };
+  });
+  await both("Shift+Enter keeps the words, and a phrase of several words is one date", async (place, where) => {
+    await useSettings({ "markdownLiveRenderTables.dates.link": true });
+    await datesAre(`[[${day()}]]`, place);
+    await type(" @in 5 days");
+    await listsShowing(lists => lists.Dates?.labels[0].toLowerCase() === "in 5 days", "the phrase");
+    await press(["Enter", SHIFT]);
+    const bar = where === "cell" ? "\\|" : "|";
+    assert.equal(await place.read(), `${place.before} [[${day(inDays(5))}${bar}in 5 days]]‸`);
+    assert.equal(await liveEval("return cellAt(0,2);"), null, "the table has no new column");
+  });
+
+  await check("a long date format is shown in full", async () => {
+    await useSettings({ "markdownLiveRenderTables.dates.format": "MMMM D, YYYY" });
+    const now = new Date(), name = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][now.getMonth()];
+    await datesAre(`${name} ${now.getDate()}, ${now.getFullYear()}`, PLACES.text);
+    await type(" @");
+    await listsShowing(lists => lists.Dates, "the dates");
+    const found = await columns("Dates");
+    assert.ok(found.rows.every(row => !row.label.cut && !row.detail?.cut), JSON.stringify(found));
+    await screenshot("long-format");
+    return inColumns(found, "detail");
+  });
+  await both("a setting has a time link to the note of its day", async (place, where) => {
+    await useSettings({ "markdownLiveRenderTables.dates.link": true, "markdownLiveRenderTables.dates.timeNote": "day", "markdownLiveRenderTables.dates.linkFolder": "journal" });
+    await datesAre(`[[journal/${day()}]]`, place);
+    await type(" @now");
+    await listsShowing(lists => lists.Dates?.labels[0] === "Now", "now");
+    await press("Enter");
+    assert.match(await place.read(), new RegExp(`\\[\\[journal/${day()}${where === "cell" ? "\\\\" : ""}\\|${day()} \\d\\d:\\d\\d\\]\\]‸$`, "u"));
+    await useSettings({});
+    await datesAre(day(), place);
   });
 
   const input = () => workbench("(()=>{const widget=Array.from(document.querySelectorAll('.quick-input-widget')).find(each=>each.style.display!=='none');if(!widget)return null;const box=widget.querySelector('input.input');return {title:widget.querySelector('.quick-input-title')?.textContent,value:box?.value,caret:box?.selectionStart===box?.selectionEnd?box?.selectionEnd:null,message:widget.querySelector('.quick-input-message')?.textContent,rows:Array.from(widget.querySelectorAll('.monaco-list-row')).map(row=>row.textContent)};})()");
@@ -755,7 +925,7 @@ try {
     await enter();
     await waitFor(async () => (await activeTab()).includes(name) && !await input(), `${name} is open`);
   };
-  const edgeCases = ["edge", "sideways", "composed", "theme"];
+  const edgeCases = ["edge", "sideways", "composed", "theme", "the date picker stays"];
   if (!caseFilter || caseFilter.some(part => edgeCases.some(name => name.includes(part)))) {
     await openFile("Edges.md");
     await palette("Markdown Live Editor: Toggle Markdown Live Editor");
@@ -877,7 +1047,7 @@ try {
   });
   await check("themes: the lists and the picker, beside the stock suggest widget", async () => {
     const themes = [["Default Light Modern", "vscode-light"], ["Default High Contrast", "vscode-high-contrast"], ["Default High Contrast Light", "vscode-high-contrast-light"]];
-    const use = async theme => writeFile(path.join(user, "settings.json"), JSON.stringify({ ...settings, "workbench.colorTheme": theme }, null, 2));
+    const use = theme => useSettings({ "workbench.colorTheme": theme });
     const kinds = [];
     for (const [theme, kind] of themes) {
       await use(theme);
@@ -885,6 +1055,8 @@ try {
       await toEdge("text", "middle");
       await type(" [[");
       await bothLists();
+      const contrast = await contrasts("Notes");
+      assert.ok(contrast.chosen >= 4.5 && contrast.other >= 4.5, `${kind}: ${JSON.stringify(contrast)}`);
       await screenshot(`theme-lists-${kind}`);
       await press("Escape");
       await type("x]] @pick");
@@ -893,7 +1065,7 @@ try {
       await pickerShowing(now => now.focus === "mlrt-date-box", "the picker");
       await screenshot(`theme-picker-${kind}`);
       await press("Escape");
-      kinds.push(kind);
+      kinds.push([kind, contrast]);
     }
     await openFile("stock.css");
     for (const [theme, kind] of [...themes, ["Default Dark Modern", "vscode-dark"]]) {
@@ -910,6 +1082,37 @@ try {
       await key("Escape", "Escape", 27);
     }
     return kinds;
+  });
+  await check("the settings page has a section for each kind of setting, dates in the order they are used", async () => {
+    const { publisher, name, contributes } = JSON.parse(await readFile(path.join(repo, "package.json"), "utf8"));
+    const rows = selector => workbench(`Array.from(document.querySelectorAll('.settings-editor ${selector}')).map(each=>each.textContent.trim())`);
+    const at = (selector, text) => workbench(`(()=>{const element=Array.from(document.querySelectorAll('.settings-editor ${selector}')).find(each=>each.textContent.trim().startsWith('${text}'));if(!element)return null;const box=element.getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2};})()`);
+    const shown = () => rows(".setting-item-contents .setting-item-label");
+    // The page opens over the editors or in a tab, as the version of VS Code has it.
+    await palette("Preferences: Open Settings (UI)");
+    await waitFor(async () => (await shown()).length > 0, "the settings page");
+    await wb.send("Input.insertText", { text: `@ext:${publisher}.${name}` });
+    const wanted = contributes.configuration.map(section => section.title);
+    const sections = await waitFor(async () => { const found = (await rows(".settings-toc-container .monaco-list-row")).map(row => row.replace(/\s*\(\d+\)$/u, "")); return wanted.every(title => found.includes(title)) && found; }, "the sections");
+    assert.deepEqual(sections.slice(-wanted.length), wanted, "in their order");
+    const dates = await at(".settings-toc-container .monaco-list-row", "Dates");
+    for (const type of ["mousePressed", "mouseReleased"]) await wb.send("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...dates });
+    const names = await waitFor(async () => { const found = await shown(); return found.includes("Trigger") && found; }, "the settings for dates");
+    assert.deepEqual(names.slice(names.indexOf("Enabled"), names.indexOf("Enabled") + 4), ["Enabled", "Trigger", "Format", "Append Time"]);
+    await sleep(300);
+    await screenshot("settings-dates");
+    const page = await at(".settings-tree-container", "");
+    await waitFor(async () => {
+      const place = await at(".setting-item-contents .setting-item-label", "Time Note");
+      if (place && place.y < page.y) return true;
+      await wb.send("Input.dispatchMouseEvent", { type: "mouseWheel", deltaX: 0, deltaY: 100, ...page });
+      return false;
+    }, "the settings for a time's note");
+    await sleep(300);
+    await screenshot("settings-time-note");
+    await key("w", "KeyW", 87, process.platform === "darwin" ? 4 : 2);
+    await waitFor(async () => (await shown()).length === 0, "the settings page closed");
+    return { sections, names };
   });
 
   await check("edge: below a table that ends the text a command writes on a line of its own", async () => {
