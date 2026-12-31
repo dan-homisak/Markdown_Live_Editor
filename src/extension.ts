@@ -3,6 +3,9 @@ import { ComparisonSession, ComparisonStore } from "./host/comparisonSession";
 import { diffSettingCommands } from "./host/diffSettings";
 import { SavedTextProvider } from "./host/savedVersions";
 import { DiffService } from "./host/diffService";
+import { ProofingService } from "./host/proofingService";
+import { proofingRules, ProofingStore } from "./host/proofingSettings";
+import { isCheckProseMessage, isProofingActionMessage, NO_PROOFING, ProofingPageOptions, ProseIssuesMessage } from "./shared/proofing";
 import { AutomaticComparisons, DiffTab } from "./host/automaticComparisons";
 import { ComparisonCommandMessage, comparisonPlacement, ComparisonState, isMarkdownSide, StoredComparison } from "./shared/comparison";
 import { DOCUMENT_ACCESS_SETTINGS, DocumentAccess, readDocumentAccess } from "./host/documentAccess";
@@ -171,6 +174,8 @@ export function activate(context: vscode.ExtensionContext): void {
       "markdownLiveRenderTables.openMarkdownLinkAtCaret",
       () => provider.runMarkdownLinkCommand(),
     ),
+    vscode.commands.registerCommand("markdownLiveRenderTables.nextProofingIssue", () => provider.goToNextProofingIssue()),
+    vscode.commands.registerCommand("markdownLiveRenderTables.toggleProofingUnderlines", () => provider.toggleProofingUnderlines()),
     ...(["find", "replace"] as const).map(action => vscode.commands.registerCommand(
       `markdownLiveRenderTables.${action}`, () => provider.runFindCommand(action))),
     vscode.commands.registerCommand("markdownLiveRenderTables.insertNoteTitle", (template?: unknown) =>
@@ -201,6 +206,8 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   private readonly comparisonSessions = new Map<string, ComparisonSession>();
   private readonly comparisons: ComparisonStore;
   private readonly diffs: DiffService;
+  private readonly proofing: ProofingService;
+  private readonly proofingStore: ProofingStore;
   /** File names per workspace folder, for wikilinks. In memory only. */
   private readonly noteIndex = new WorkspaceNoteIndex();
   /** Tags and aliases of the notes in those folders, for suggestions. In memory only. */
@@ -209,6 +216,9 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   public constructor(private readonly context: vscode.ExtensionContext) {
     this.comparisons = new ComparisonStore(context.workspaceState);
     this.diffs = new DiffService(context.asAbsolutePath("dist/diffWorker.js"), error => logDebug(`Finding changes failed: ${error}`));
+    this.proofing = new ProofingService(context.asAbsolutePath("dist/proofingWorker.js"), context.asAbsolutePath("dist/harper.wasm"),
+      error => logDebug(`Checking spelling and grammar failed: ${error}`));
+    this.proofingStore = new ProofingStore(context.workspaceState);
     void this.comparisons.keepOnly(openComparisons());
     // Raw grammar/theme data can be reused after its panel is disposed. Keep
     // only a few documents, and invalidate even while no live panel is open.
@@ -362,6 +372,15 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   /** Find and replace run in the webview; the palette only asks for the widget. */
   public async runFindCommand(action: "find" | "replace"): Promise<void> {
     await this.activeEditor()?.panel.webview.postMessage({ type: "findCommand", action });
+  }
+
+  public async goToNextProofingIssue(): Promise<void> {
+    await this.activeEditor()?.panel.webview.postMessage({ type: "nextProofingIssue" });
+  }
+
+  public async toggleProofingUnderlines(): Promise<void> {
+    const uri = this.activeEditor()?.uri;
+    if (uri) await this.proofingStore.run({ action: "toggle", setting: "underlines", value: !this.proofingStore.pageOptions(uri, true).underlines }, uri);
   }
 
   /** Writes one template's title at the caret, or opens the list of them there. */
@@ -527,6 +546,15 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
     // guarantees the host cannot later apply one of them and diverge silently.
     let minimumWebviewBaseRevision = 0;
 
+    /** Kept, because every acknowledged keystroke carries the options. Read again when they can have changed. */
+    let proofingRead: { access: DocumentAccess; options: ProofingPageOptions } | undefined;
+    const proofingOptions = (): ProofingPageOptions => {
+      if (proofingRead?.access !== access) proofingRead = { access, options: this.proofingStore.pageOptions(document.uri, !comparison && access === "editable") };
+      return proofingRead.options;
+    };
+    let proofing: { dispose(): void } | undefined;
+    disposables.push({ dispose: () => proofing?.dispose() });
+
     const postDocument = (
       source: HostSetDocumentMessage["source"] = "host",
       ackId?: number,
@@ -544,6 +572,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           clipboardDocumentToken,
           access,
           !!comparison,
+          proofingOptions(),
         ),
         source,
         ackId,
@@ -567,6 +596,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           clipboardDocumentToken,
           access,
           !!comparison,
+          proofingOptions(),
         ),
       } satisfies HostSetEditorOptionsMessage);
     };
@@ -950,6 +980,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         }
       }),
       vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration("markdownLiveRenderTables.proofing", document.uri)) proofingRead = undefined;
         const markdownEditorScope = {
           uri: document.uri,
           languageId: "markdown",
@@ -977,6 +1008,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           event.affectsConfiguration("markdownLiveRenderTables.tableLayout", document.uri) ||
           event.affectsConfiguration("markdownLiveRenderTables.noteTitles", document.uri) ||
           event.affectsConfiguration("markdownLiveRenderTables.dates", document.uri) ||
+          event.affectsConfiguration("markdownLiveRenderTables.proofing", document.uri) ||
           event.affectsConfiguration(
             "markdownLiveRenderTables.tableNavigation",
             document.uri,
@@ -1098,6 +1130,27 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
           return;
         }
 
+        if (isCheckProseMessage(message)) {
+          // Text to read about, not an edit: it changes nothing and does not wait behind edits.
+          if (message.sessionToken !== clipboardDocumentToken || disposed) return;
+          proofing ??= this.proofing.use();
+          void this.proofing.check(proofingRules(document.uri), message.queries).then(issues => disposed ? undefined
+            : webview.postMessage({ type: "proseIssues", requestId: message.requestId, issues } satisfies ProseIssuesMessage))
+            .then(undefined, error => logDebug(`Checking spelling and grammar failed: ${String(error)}`));
+          return;
+        }
+
+        if (isProofingActionMessage(message)) {
+          if (message.sessionToken !== clipboardDocumentToken) return;
+          void this.proofingStore.run(message, document.uri).then(() => {
+            if (message.action !== "ignore") return;
+            proofingRead = undefined;
+            postEditorOptions();
+          },
+            error => void vscode.window.showErrorMessage(`The setting could not be changed: ${notificationText(String(error))}`));
+          return;
+        }
+
         if (isSuggestionRequest(message)) {
           // Like the question about which names exist, this reads the folder
           // and changes nothing, so it does not wait behind edits.
@@ -1214,6 +1267,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       initialHighlighting,
       initialViewState,
       comparisonState,
+      proofingOptions(),
     );
 
   }
@@ -1832,12 +1886,13 @@ function getEditorHtml(
   initialHighlighting?: InitialCodeHighlighting,
   initialViewState?: EditorViewState,
   comparison?: ComparisonState,
+  proofing: ProofingPageOptions = NO_PROOFING,
 ): string {
   const nonce = getNonce();
   const initialDocumentScript = inlineScriptJson(initialText);
   const editorMetricsCss = getEditorMetricsCss(documentUri);
   const editorOptionsScript = inlineScriptJson(
-    getEditorOptions(documentUri, clipboardDocumentToken, access, !!comparison),
+    getEditorOptions(documentUri, clipboardDocumentToken, access, !!comparison, proofing),
   );
   const highlightingScript = inlineScriptJson(initialHighlighting);
   return `<!DOCTYPE html>
@@ -1949,6 +2004,7 @@ function getEditorOptions(
   clipboardDocumentToken: string,
   access: DocumentAccess,
   isComparison: boolean,
+  proofing: ProofingPageOptions,
 ): {
   lineWrapping: boolean;
   lineHighlight: boolean;
@@ -1975,6 +2031,7 @@ function getEditorOptions(
     isMac: boolean;
   };
   inlineSuggestions: InlineSuggestionOptions;
+  proofing: ProofingPageOptions;
 } {
   const editorConfig = vscode.workspace.getConfiguration("editor", {
     uri: documentUri,
@@ -2005,6 +2062,7 @@ function getEditorOptions(
       true,
     ),
     clipboardDocumentToken,
+    proofing,
     markdownLinks: {
       documentUri: documentUri.scheme === "untitled" ? null : documentUri.toString(),
       multiCursorModifier: editorConfig.get<string>("multiCursorModifier", "alt") === "ctrlCmd" ? "ctrlCmd" : "alt",

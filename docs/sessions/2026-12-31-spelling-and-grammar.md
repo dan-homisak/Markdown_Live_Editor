@@ -5,10 +5,11 @@ Status: open · Updated: 2026-12-31
 ## State now
 
 - Working on: spelling and grammar checking in the live editor, on branch `spelling-and-grammar`.
-- Next step: `src/shared/proseBlocks.ts` with its unit tests first, then the host engine wrapper and
-  worker, then the page (`src/editor/proofing/`), the two menus, the host check and the documents.
+- Next step: `scripts/edh-proofing-check.mjs`, a host check of every place, menu, card and switch;
+  then README, spec, ARCHITECTURE, TESTING, DECISIONS, PROGRESS, notices, and the pull request.
 - Waiting on a decision: nothing.
-- Uncommitted: clean. Only the dependency is in; no product code yet.
+- Uncommitted: clean. Engine, worker, page, menus, settings and commands are written and compile;
+  nothing has run in a VS Code window yet.
 - Installed: unchanged by this branch.
 
 ## Direction
@@ -57,3 +58,17 @@ Status: open · Updated: 2026-12-31
   this feature.
 - Open: another branch, `hidden-host-checks`, changes how host checks start. If it merges first, the
   new check uses its driver.
+
+### 2. Engine, page and wiring written
+
+- Decided (agent): `src/shared/proseBlocks.ts` finds the prose and maps it back; `src/host/proofreader.ts`
+  runs in `dist/proofingWorker.js` through `src/host/proofingService.ts`; `src/editor/proofing/` holds the
+  controller, the card and the menu rows. Settings and ignored issues are in `src/host/proofingSettings.ts`.
+- Learned: a pattern with nested repeats, and reading the last character of a string that is still being
+  joined, each made one screen of a large document cost over a second. Both have a speed test now.
+- Learned: on 440,000 characters of this repository's prose nearly every finding of `MissingPreposition`,
+  `MissingTo`, `WrongNegative`, `MassNouns`, `SingleBe`, `OutOfDate` and `DoubleClick` was a false alarm, so
+  they count as style, which is off. `SplitWords` is always off.
+- Learned: the possessive of a custom word must be added to the engine as a word of its own.
+- Checks: unit tests 327 of 329. The README does not list the new settings yet, and one stand-in for
+  VS Code lacked `inspect`, as did the one in the lifecycle check; both stand-ins are completed.

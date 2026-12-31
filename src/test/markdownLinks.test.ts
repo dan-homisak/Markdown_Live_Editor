@@ -278,7 +278,7 @@ async function host(initialText = "[site](https://example.test)", files?: string
           return new TextEncoder().encode(contents[name]);
         } },
       get textDocuments() { return [document]; },
-      getConfiguration: () => ({ get: (key: string, fallback: unknown) => key === "markdownRendering.enabled" ? renderingEnabled : fallback }),
+      getConfiguration: () => ({ get: (key: string, fallback: unknown) => key === "markdownRendering.enabled" ? renderingEnabled : fallback, inspect: () => undefined }),
       onDidChangeTextDocument: changes.event, onDidChangeConfiguration: hub().event, onDidCloseTextDocument: hub().event,
       registerTextDocumentContentProvider: () => new Disposable(),
       workspaceFolders: files ? [workFolder] : undefined, onDidChangeWorkspaceFolders: hub().event,

@@ -75,6 +75,8 @@ import { escapeMarkdownText } from "../../shared/markdownEscape";
 import { deleteTableSelection } from "./tableDeletion";
 import { TableDeletionBehavior } from "../../shared/tableDeletion";
 import { inspectTableCellSet, rectangleCells } from "../../shared/tableSelectionSet";
+import { proofingMenuAt } from "../proofing/proofing";
+import { addProofingRows, ProofingMenu } from "../proofing/proofingMenu";
 import { editorOwnsTarget, EditorScope, tableEditorScope } from "../editorScope";
 import {
   OFFICE_RICH_CELL_ALLOWED_ATTR,
@@ -357,6 +359,8 @@ export function bindTableClipboard(
     }
     event.preventDefault();
     event.stopPropagation();
+    // Read before the menu selects the cell and draws it anew.
+    const proofing = proofingMenuAt(view, event.clientX, event.clientY);
     const nativeCellSelection = hasNativeCellSelection(cell);
     const nativeOffsets = nativeCellSelection ? getCellSelectionOffsets(cell) : null;
     const nativeRange = nativeCellSelection
@@ -429,6 +433,7 @@ export function bindTableClipboard(
     closeContextMenu();
     contextMenu = createClipboardMenu(doc, {
       extraActions,
+      proofing,
       onClose: () => closeContextMenu(),
       defaultCopyMode: readDefaultCopyMode(doc),
       defaultPasteMode: readDefaultPasteMode(doc),
@@ -487,7 +492,8 @@ export function bindTableClipboard(
     contextMenu.addEventListener("keydown", event => {
       if (event.target === contextMenu) navigateMenu(event, contextMenu!);
     });
-    contextMenu.focus({ preventScroll: true });
+    // On a word with an issue the best correction is chosen from the start: Enter takes it.
+    (proofing?.first.length ? contextMenu.querySelector<HTMLElement>("button") ?? contextMenu : contextMenu).focus({ preventScroll: true });
     doc.addEventListener("pointerdown", onDocumentPointerDown, true);
   };
 
@@ -1560,6 +1566,7 @@ function createClipboardMenu(
   doc: Document,
   actions: {
     extraActions: { label: string; action: string; run: () => void }[];
+    proofing: ProofingMenu | null;
     onClose: () => void;
     defaultCopyMode: ClipboardCopyMode;
     defaultPasteMode: ClipboardPasteMode;
@@ -1579,7 +1586,7 @@ function createClipboardMenu(
     const item = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button") : null;
     if (item && menu.contains(item)) item.focus({ preventScroll: true });
   });
-  const add = (label: string, action: string, callback: () => void): void => {
+  const add = (label: string, action: string, callback: () => void): HTMLElement => {
     const button = doc.createElement("button");
     button.type = "button";
     button.className = "mlrt-clipboard-menu-item";
@@ -1594,6 +1601,7 @@ function createClipboardMenu(
     });
     button.addEventListener("keydown", (event) => navigateMenu(event, menu));
     menu.append(button);
+    return button;
   };
   const separator = (): void => {
     const element = doc.createElement("div");
@@ -1601,6 +1609,7 @@ function createClipboardMenu(
     element.setAttribute("role", "separator");
     menu.append(element);
   };
+  addProofingRows(menu, actions.proofing?.first ?? [], add);
   actions.extraActions.forEach(action => add(action.label, action.action, action.run));
   if (actions.extraActions.length) separator();
   add(actions.cutLabel, "cut", actions.onCut);
@@ -1625,6 +1634,7 @@ function createClipboardMenu(
   }
   separator();
   add("Clipboard Settings…", "settings", actions.onSettings);
+  addProofingRows(menu, actions.proofing?.last ?? [], add);
   const items = Array.from(
     menu.querySelectorAll<HTMLButtonElement>("button"),
   );

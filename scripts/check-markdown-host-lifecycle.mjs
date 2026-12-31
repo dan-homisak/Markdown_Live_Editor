@@ -84,7 +84,7 @@ const vscode = {
       isWritableFileSystem() { return writable; },
       stat() { return new Promise(resolve => queries.push({ resolve })); },
     },
-    getConfiguration(section) { return { get(key, fallback) { return section === "files" && key in filesSettings ? filesSettings[key] : fallback; } }; },
+    getConfiguration(section) { return { get(key, fallback) { return section === "files" && key in filesSettings ? filesSettings[key] : fallback; }, inspect() { return undefined; } }; },
     getWorkspaceFolder() { return { name: "notes", uri: { path: "/notes" } }; },
     onDidChangeTextDocument: workspaceChanges.event,
     onDidCloseTextDocument: closings.event,

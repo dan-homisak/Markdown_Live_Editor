@@ -15,6 +15,7 @@ import {
   createLiveEditorExtensions,
   createLineHighlightAttributes,
   lineHighlightCompartment,
+  proofingCompartment,
   lineWrappingCompartment,
 } from "../editor/liveEditorExtensions";
 import { openFind } from "../editor/find/find";
@@ -44,6 +45,8 @@ import {
 import { isSuggestEvent } from "../editor/suggest/suggestEvents";
 import { followLinkAtCellCaret } from "../editor/table/tableCellLinks";
 import { commandCell, insertDate, insertNoteTitle } from "../editor/suggest/suggestController";
+import { createProofing, goToNextIssue, ProofingConfig } from "../editor/proofing/proofing";
+import { CheckProseMessage, isProseIssuesMessage, NO_PROOFING, normalizeProofingOptions, ProofingActionMessage, ProofingPageOptions, ProseIssue, ProseQuery } from "../shared/proofing";
 import { inlineSuggestionOptions, markdownSuggestionProvider } from "../editor/suggest/suggestionProvider";
 import { markdownListLine } from "../editor/markdown/markdownListEditing";
 import { markdownPreviewField } from "../editor/markdown/markdownLivePreview";
@@ -204,6 +207,7 @@ type HostUndoRestoreTarget =
 interface EditorOptions {
   markdownLinks: Omit<MarkdownLinkOptions, "enabled">;
   inlineSuggestions: InlineSuggestionOptions;
+  proofing: ProofingPageOptions;
   lineWrapping: boolean;
   lineHighlight: boolean;
   occurrenceHighlight: boolean;
@@ -251,6 +255,11 @@ let nextSuggestionRequestId = 1;
 const pendingSuggestions = new Map<number, (items: readonly Suggestion[] | null) => void>();
 /** Longer than the host waits for a listing and for the notes to be read. */
 const SUGGESTION_TIMEOUT_MS = 5000;
+let nextProseRequestId = 1;
+/** Texts whose spelling and grammar the host has yet to answer for, by request ID. */
+const pendingProse = new Map<number, (issues: readonly (readonly ProseIssue[])[] | null) => void>();
+/** The first question starts the engine, and a long text with many new words takes seconds. */
+const PROSE_TIMEOUT_MS = 60_000;
 let hostDocumentApplyToken = 0;
 // Raised to drop the table cell focus requests that are waiting for a render.
 let tableCellFocusGeneration = 0;
@@ -318,6 +327,8 @@ try {
       mac: editorOptions.markdownLinks.isMac,
       announce: message => announceEditorStatus(document, message),
     },
+    // Text that is being compared is not proofread.
+    proofing: comparisonState ? undefined : proofingConfiguration(),
   });
   const initialDocument = readInitialDocument();
   const doc = EditorState.create({ doc: initialDocument }).doc;
@@ -716,6 +727,14 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     pendingSuggestions.get(message.requestId)?.(message.items);
     return;
   }
+  if (isProseIssuesMessage(message)) {
+    pendingProse.get(message.requestId)?.(message.issues);
+    return;
+  }
+  if (message && typeof message === "object" && "type" in message && message.type === "nextProofingIssue") {
+    if (!comparison) goToNextIssue(view);
+    return;
+  }
   if (message && typeof message === "object" && "type" in message && message.type === "wikiLinksChanged") {
     // Answers still on their way describe the files as they were.
     firstCurrentWikiLinkStatusRequestId = nextWikiLinkStatusRequestId;
@@ -1112,6 +1131,29 @@ function requestSuggestions(kind: SuggestionKind, query: string, exclude: readon
   });
 }
 
+function proofingConfiguration(): ProofingConfig {
+  return {
+    options: editorOptions.proofing,
+    check: checkProse,
+    act: action => vscode.postMessage({ ...action, type: "proofingAction", sessionToken: editorOptions.clipboardDocumentToken } satisfies ProofingActionMessage),
+    announce: message => announceEditorStatus(document, message),
+  };
+}
+
+function checkProse(queries: readonly ProseQuery[]): Promise<readonly (readonly ProseIssue[])[] | null> {
+  const requestId = nextProseRequestId++;
+  return new Promise(resolve => {
+    const settle = (issues: readonly (readonly ProseIssue[])[] | null): void => {
+      window.clearTimeout(timer);
+      pendingProse.delete(requestId);
+      resolve(issues);
+    };
+    const timer = window.setTimeout(() => settle(null), PROSE_TIMEOUT_MS);
+    pendingProse.set(requestId, settle);
+    vscode.postMessage({ type: "checkProse", sessionToken: editorOptions.clipboardDocumentToken, requestId, queries } satisfies CheckProseMessage);
+  });
+}
+
 function requestWikiLinkStatus(targets: readonly string[]): void {
   vscode.postMessage({
     type: "resolveWikiLinks", sessionToken: editorOptions.clipboardDocumentToken,
@@ -1381,6 +1423,7 @@ function readEditorOptions(): EditorOptions {
   const defaults: EditorOptions = {
     markdownLinks: { documentUri: null, multiCursorModifier: "alt", isMac: false },
     inlineSuggestions: DEFAULT_INLINE_SUGGESTION_OPTIONS,
+    proofing: NO_PROOFING,
     lineWrapping: true,
     lineHighlight: false,
     occurrenceHighlight: true,
@@ -1428,6 +1471,7 @@ function readEditorOptions(): EditorOptions {
       markdownRendering: optionRecord.markdownRendering,
       markdownLinks: optionRecord.markdownLinks,
       inlineSuggestions: optionRecord.inlineSuggestions,
+      proofing: optionRecord.proofing,
     },
     defaults,
   );
@@ -1458,6 +1502,7 @@ function normalizeEditorOptions(
       isMac: typeof markdownLinks.isMac === "boolean" ? markdownLinks.isMac : fallback.markdownLinks.isMac,
     },
     inlineSuggestions: normalizeInlineSuggestionOptions(record.inlineSuggestions, fallback.inlineSuggestions),
+    proofing: normalizeProofingOptions(record.proofing, fallback.proofing),
     lineWrapping:
       typeof record.lineWrapping === "boolean"
         ? record.lineWrapping
@@ -1563,6 +1608,7 @@ function updateEditorOptions(value: unknown): void {
     nextOptions.markdownLinks.multiCursorModifier !== editorOptions.markdownLinks.multiCursorModifier ||
     nextOptions.markdownLinks.isMac !== editorOptions.markdownLinks.isMac ||
     JSON.stringify(nextOptions.inlineSuggestions) !== JSON.stringify(editorOptions.inlineSuggestions);
+  const proofingChanged = JSON.stringify(nextOptions.proofing) !== JSON.stringify(editorOptions.proofing);
   const lineHighlightChanged = nextOptions.lineHighlight !== editorOptions.lineHighlight;
   const occurrenceHighlightChanged = nextOptions.occurrenceHighlight !== editorOptions.occurrenceHighlight;
   const whitespaceChanged = (nextOptions.renderWhitespace !== "none") !== view.state.facet(selectionWhitespaceFacet);
@@ -1592,6 +1638,7 @@ function updateEditorOptions(value: unknown): void {
       createOccurrenceHighlight(editorOptions.occurrenceHighlight),
     ));
   }
+  if (proofingChanged && !comparison) effects.push(proofingCompartment.reconfigure(createProofing(proofingConfiguration())));
   if (linksChanged) effects.push(markdownLinksCompartment.reconfigure(markdownLinkExtensions()));
   const markdownOptions = effectiveMarkdownRenderingOptions(editorOptions);
   if (
@@ -1641,7 +1688,7 @@ function isInputSettled(): boolean {
 }
 
 function originalEditorOptions(): Parameters<OriginalEditor["setOptions"]>[0] {
-  return { ...editorOptions, markdownRendering: effectiveMarkdownRenderingOptions(editorOptions) };
+  return { ...editorOptions, markdownRendering: effectiveMarkdownRenderingOptions(editorOptions), proofing: undefined };
 }
 
 function originalHasFocus(): boolean {

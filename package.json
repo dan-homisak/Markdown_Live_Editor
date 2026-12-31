@@ -214,6 +214,18 @@
         "title": "Show All Unchanged Regions",
         "category": "Markdown Live Editor",
         "enablement": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.nextProofingIssue",
+        "title": "Go to Next Spelling or Grammar Issue",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'markdownLiveRenderTables.liveEditor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.toggleProofingUnderlines",
+        "title": "Toggle Spelling and Grammar Underlines",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId == 'markdownLiveRenderTables.liveEditor'"
       }
     ],
     "keybindings": [
@@ -231,6 +243,11 @@
         "command": "markdownLiveRenderTables.previousChange",
         "key": "shift+alt+f5",
         "when": "activeCustomEditorId == 'Markdown Diff Editor'"
+      },
+      {
+        "command": "markdownLiveRenderTables.nextProofingIssue",
+        "key": "alt+f7",
+        "when": "activeCustomEditorId == 'markdownLiveRenderTables.liveEditor'"
       }
     ],
     "configuration": [
@@ -540,6 +557,97 @@
             "type": "boolean",
             "default": true,
             "description": "Show comparisons of Markdown files rendered when they open, for example from Source Control. The eye button in the title bar switches between rendered and raw. A comparison another extension waits on, such as an edit to approve, always opens raw."
+          }
+        }
+      },
+      {
+        "title": "Spelling and Grammar",
+        "order": 7,
+        "properties": {
+          "markdownLiveRenderTables.proofing.spelling": {
+            "order": 1,
+            "scope": "resource",
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Mark misspelled words with a red wavy line and offer the right ones. The text is checked on this computer and never leaves it."
+          },
+          "markdownLiveRenderTables.proofing.grammar": {
+            "order": 2,
+            "scope": "resource",
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Mark grammar mistakes, such as `could of` or a repeated word, with a blue wavy line and offer corrections."
+          },
+          "markdownLiveRenderTables.proofing.style": {
+            "order": 3,
+            "scope": "resource",
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Also give advice about style: Oxford commas, long sentences, wordy phrases, capitals in headings and rules that are often wrong."
+          },
+          "markdownLiveRenderTables.proofing.underlines": {
+            "order": 4,
+            "scope": "resource",
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show the wavy lines. Without them nothing is marked, but the corrections are still first in the right-click menu and shown at a selected word."
+          },
+          "markdownLiveRenderTables.proofing.suggestOnHover": {
+            "order": 5,
+            "scope": "resource",
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show the corrections in a small card when the pointer rests on a marked word."
+          },
+          "markdownLiveRenderTables.proofing.suggestOnSelection": {
+            "order": 6,
+            "scope": "resource",
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show the corrections in a small card when a marked word or phrase is selected, for example with a double click. The arrow keys and `Enter` choose one, `Escape` closes the card."
+          },
+          "markdownLiveRenderTables.proofing.dialect": {
+            "order": 7,
+            "scope": "resource",
+            "type": "string",
+            "enum": [
+              "american",
+              "british",
+              "canadian",
+              "australian",
+              "indian"
+            ],
+            "enumItemLabels": [
+              "American English",
+              "British English",
+              "Canadian English",
+              "Australian English",
+              "Indian English"
+            ],
+            "default": "american",
+            "markdownDescription": "The English that words are checked against."
+          },
+          "markdownLiveRenderTables.proofing.customWords": {
+            "order": 8,
+            "scope": "resource",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "default": [],
+            "markdownDescription": "Words that are right although the dictionary does not have them. *Add to Dictionary* in the right-click menu adds to your user settings; a workspace can have words of its own, and both count. A word in lower case is also right with a capital, and a name such as `Brevika` only with it."
+          },
+          "markdownLiveRenderTables.proofing.disabledRules": {
+            "order": 9,
+            "scope": "resource",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "default": [],
+            "markdownDescription": "Grammar rules that are not checked. *Don't Check for This* in the right-click menu adds to this list; take a rule out to have it checked again."
           }
         }
       }

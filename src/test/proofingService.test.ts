@@ -77,7 +77,7 @@ test("dialects", async () => {
 test("custom words", async () => {
   assert.deepEqual((await issuesIn("Use kubectl here.")).length, 1);
   assert.deepEqual(await brief("Use kubectl and Kubectl and kubectl's and kubectl’s here.", { customWords: ["kubectl"] }), []);
-  assert.deepEqual((await issuesIn("Danh and danh.", { customWords: ["Danh"] })).map(issue => issue.from), [9], "a name keeps its capital");
+  assert.deepEqual((await issuesIn("Brevika and brevika.", { customWords: ["Brevika"] })).map(issue => issue.from), [12], "a name keeps its capital");
   assert.deepEqual((await issuesIn("Use kubectl here.")).length, 1, "a word taken out counts again");
 });
 
