@@ -279,3 +279,19 @@ One controller serves the text and table cells (`src/editor/suggest/`). What a c
 **Daily notes.** Open Daily Note reads a day in words and opens the note that `dailyNotes.folder` and `dailyNotes.format` name, creating it under the conditions of section 6 that concern the path.
 
 Not included: titles and dates in the stock editor, templates for a note's text, other languages, and an address that lets another program open a daily note.
+
+## 15. Spelling and grammar
+
+**What is checked.** Prose, wherever a construct holds it: paragraphs, headings, list items, tasks, quotes, callouts with their titles, table cells, footnotes, the visible text of links and wikilinks, image descriptions, text between HTML tags, and property values that are sentences. A block is read as its reader sees it, without its syntax, so emphasis inside a word or a line break inside a quote is no mistake. Code, addresses, note names, tags, a callout's type, HTML tags, comments, words in capitals, words with digits and words written like `fileName` or `a/path` are not checked. Neither are comparisons and documents that take no edits.
+
+**Underlines.** Wavy, in the theme's colors for errors (spelling) and information (grammar). They take no space, so no row changes its height. The word at the caret is not marked while it is typed; it is once the caret leaves it.
+
+**Corrections.** They are the first rows of the right-click menu in text and in table cells, never in a submenu, and the first is chosen when the menu opens. A grammar issue has its reason above them. After them come accepting the word or turning the rule off, ignoring it here or in the document, then the rows the menu has everywhere, and at its end the switches for the underlines and for suggestions on hover. The same corrections stand in a card, on hover and when exactly the marked text is selected; a longer selection opens nothing. In the card opened by a selection Down, Up and Enter choose and Escape closes; every other key does what it always does.
+
+**What a correction writes.** Only the letters that differ, as one edit with one Undo step, through the path of any other edit: a transaction in the text, the table's own claim in a cell. A correction that would have to change concealed syntax is not offered.
+
+**Accepted words and ignored issues.** Accepted words and disabled rules are lists in the settings; the user's and the workspace's both count. An accepted word in lower case is also right with a capital, one with capitals only as it is written. Ignored issues belong to a document and are kept in VS Code's workspace storage, never in the file.
+
+**Nothing leaves the computer.** The engine runs in the extension's own process with its access to the network blocked. The page's security policy is the same as before.
+
+Not provided: corrections without being asked, languages other than English, and checking in the stock editor or in comparisons.

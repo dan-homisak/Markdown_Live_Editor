@@ -7,6 +7,9 @@ assert.deepEqual(rankSpellings("recieve", ["relieve", "receive", "recipe"])[0], 
 assert.deepEqual(rankSpellings("adress", ["dress", "address"])[0], "address", "a letter not doubled");
 assert.deepEqual(rankSpellings("seperate", ["serrate", "separate"])[0], "separate", "one vowel for another");
 assert.deepEqual(rankSpellings("hte", ["hate", "the", "he"])[0], "the", "the first two letters may change places as well");
+assert.deepEqual(rankSpellings("happend", ["happen", "happened"])[0], "happened", "the last letter is rarely the wrong one");
+assert.deepEqual(rankSpellings("workd", ["word", "work", "world", "worked"])[0], "worked", "the e of a past tense left out");
+assert.deepEqual(rankSpellings("wether", ["wither", "weather", "whether"])[0], "whether", "a silent h left out");
 assert.deepEqual(rankSpellings("teh", ["the", "ten", "the"]), ["the", "ten"], "each word once");
 assert.ok(misspellingDistance("dont", "don't") < misspellingDistance("dont", "dent"), "an apostrophe is easily left out");
 assert.equal(misspellingDistance("Word", "word"), 0, "capitals are no difference");

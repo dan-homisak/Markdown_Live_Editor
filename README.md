@@ -19,6 +19,9 @@ can type into, select and paste across. Your file stays plain Markdown the whole
   alignment and shortcuts of VS Code's own diff editor.
 - **Note titles and dates.** After `[[`, your own title templates fill in a new note's name.
   After `@`, `@next friday` becomes a date. Both work in text and in table cells.
+- **Spelling and grammar.** Underlines, with the corrections as the first rows of the right-click
+  menu, on hover and at a double-clicked word, and a dictionary of your own. In text, callouts and
+  table cells. Your text never leaves your computer.
 - **Nothing proprietary.** Every edit is written straight to the `.md` file through VS Code's own
   document and Undo history. Switch back to the standard editor at any time.
 - **Feels like VS Code.** Your font, theme, line numbers and selection colors carry over.
@@ -33,6 +36,7 @@ can type into, select and paste across. Your file stays plain Markdown the whole
 - [Find and replace](#find-and-replace)
 - [Multiple cursors](#multiple-cursors)
 - [Copy and paste](#copy-and-paste)
+- [Spelling and grammar](#spelling-and-grammar)
 - [Comparing versions](#comparing-versions)
 - [Settings](#settings)
 - [Commands](#commands)
@@ -469,6 +473,42 @@ puts it back as a line above the one with the caret.
 
 **Paste Rich** always converts, inside code too.
 
+## Spelling and grammar
+
+Misspelled words have a red wavy line and grammar mistakes a blue one, in your theme's colors. A
+word is not marked while you are still typing it. There are four ways to a correction:
+
+- **Right-click the word.** The corrections are the first rows of the menu, with the best one already
+  chosen: `Enter` writes it, and the arrow keys go to the others.
+- **Rest the pointer on it.** A small card shows what is wrong and the corrections to click.
+- **Double-click it**, or select the marked word or phrase. The same card opens there. `Down`, `Up` and
+  `Enter` choose, `Escape` closes it, and typing replaces the word as usual.
+- **Press `Alt+F7`** to go to the next issue, from the text into tables and on.
+
+A correction is one Undo step and changes only that word.
+
+The same menu has three more rows for an issue:
+
+- **Add to Dictionary** puts the word into `proofing.customWords` in your user settings, where you can
+  edit the list. A workspace can have a list of its own, and both count. A word in lower case is also
+  right with a capital, and a name such as `Brevika` only with it. For grammar the row is **Don't Check
+  for This**, which turns that one rule off.
+- **Ignore Once** leaves this one place alone, and **Ignore All** this word or phrase in the whole
+  document. VS Code remembers both for the document; nothing is written into the file.
+
+At the end of every right-click menu are the switches **Underline Spelling and Grammar** and
+**Suggestions on Hover**. With the underlines off the text looks finished, and the corrections are still
+in the menu and at a selected word.
+
+Prose is checked wherever it stands: paragraphs, headings, lists, tasks, quotes, callouts with their
+titles, open or folded, table cells, footnotes, the text of links and wikilinks, image descriptions,
+text between HTML tags, and sentences in properties. Code, addresses, note names, tags, HTML tags and
+comments are left alone, and so are words in capitals, with digits, or written like `fileName` or
+`a/path`. Comparisons and files that cannot be edited are not checked.
+
+The language is English, in the variety `proofing.dialect` names. The checking is done by
+[Harper](https://writewithharper.com), which is part of the extension.
+
 ## Comparing versions
 
 **Choose what to compare with** by the compare icon in the title bar, which every Markdown file has at
@@ -600,6 +640,20 @@ sections below. In `settings.json` every name starts with `markdownLiveRenderTab
 | `clipboard.defaultCopyMode` | `smart` | `smart`, `rich`, `plain` or `markdown` |
 | `clipboard.defaultPasteMode` | `auto` | `auto`, `rich`, `plain` or `markdown` |
 
+**Spelling and Grammar**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `proofing.spelling` | `true` | Check spelling |
+| `proofing.grammar` | `true` | Check grammar |
+| `proofing.style` | `false` | Also give advice about style: Oxford commas, long sentences, wordy phrases, capitals in headings and rules that are often wrong |
+| `proofing.underlines` | `true` | Show the wavy lines. Without them the corrections are still in the right-click menu and at a selected word |
+| `proofing.suggestOnHover` | `true` | Show the card when the pointer rests on a marked word |
+| `proofing.suggestOnSelection` | `true` | Show the card when a marked word or phrase is selected |
+| `proofing.dialect` | `american` | `american`, `british`, `canadian`, `australian` or `indian` |
+| `proofing.customWords` | `[]` | Words that are right although the dictionary does not have them |
+| `proofing.disabledRules` | `[]` | Grammar rules that are not checked. Take one out to have it checked again |
+
 **Comparisons**
 
 | Setting | Default | What it does |
@@ -631,6 +685,8 @@ Available from the Command Palette under **Markdown Live Editor**.
 | Find | `Ctrl+F` (`Cmd+F` on macOS) |
 | Replace | `Ctrl+H` (`Cmd+Option+F` on macOS) |
 | Undo, Redo | VS Code's own shortcuts |
+| Go to Next Spelling or Grammar Issue | `Alt+F7` |
+| Toggle Spelling and Grammar Underlines | |
 | Compare with... | The compare icon in the title bar |
 | Next Change, Previous Change | `Alt+F5`, `Shift+Alt+F5` in a rendered comparison |
 | Toggle Inline View, Toggle Collapse Unchanged Regions | |
@@ -647,6 +703,8 @@ Available from the Command Palette under **Markdown Live Editor**.
   note's headings or blocks. A new note is empty: templates write titles, not contents.
 - Titles and dates are offered in the live editor, not in VS Code's standard editor, and dates are
   read in English only.
+- Spelling and grammar are checked in English only and in the live editor only, and nothing is corrected
+  without being asked. The engine takes about 400 MB of memory while a live editor is open.
 - A file can be open in one live editor at a time, and in one rendered comparison.
 - `code --wait --diff` can stop waiting when its comparison is shown rendered. If a script uses it on
   Markdown files, turn `diff.openAutomatically` off.
@@ -659,6 +717,8 @@ Available from the Command Palette under **Markdown Live Editor**.
 ## Privacy and safety
 
 - The editor makes no network requests and collects no telemetry.
+- Spelling and grammar are checked on your computer, by an engine inside the extension that cannot reach
+  the network. The words you add are in your settings, and ignored issues in VS Code's workspace storage.
 - To suggest tags and aliases it reads the Markdown files in your workspace folder. What it reads
   stays in memory.
 - For a rendered comparison, VS Code's workspace storage keeps the address and the title of the

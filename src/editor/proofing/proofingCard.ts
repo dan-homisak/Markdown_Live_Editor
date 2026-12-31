@@ -53,7 +53,8 @@ export class ProofingCard {
 
   place(box: CaretBox, width: number, height: number): void {
     const size = this.dom.getBoundingClientRect(), gap = 3;
-    const { lower } = placeLists({ ...box, top: box.top - gap, bottom: box.bottom + gap }, { left: 4, top: 4, right: width - 4, bottom: height - 4 }, null, size, 22);
+    // Each side by name: a rectangle the browser measured gives none of them to a spread.
+    const { lower } = placeLists({ left: box.left, top: box.top - gap, bottom: box.bottom + gap }, { left: 4, top: 4, right: width - 4, bottom: height - 4 }, null, size, 22);
     if (!lower) return;
     this.dom.style.left = `${lower.left}px`;
     this.dom.style.top = `${lower.top}px`;

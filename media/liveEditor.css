@@ -623,7 +623,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   position: absolute;
   z-index: 10000;
   min-width: 218px;
-  max-height: min(430px, 80vh);
+  /* As VS Code's own menus: all rows, as long as the window has the room. */
+  max-height: calc(100vh - 8px);
   overflow: auto;
   box-sizing: border-box;
   padding: 4px;
@@ -1331,6 +1332,15 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
 
 .mlrt-clipboard-menu-item.mlrt-proofing-correction {
   font-weight: 600;
+}
+
+.mlrt-proofing-voice {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .mlrt-proofing-card {

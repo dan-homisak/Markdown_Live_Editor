@@ -12,12 +12,17 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const metrics = bytes => ({ bytes: bytes.length, gzipBytes: gzipSync(bytes).length, sha256: hash(bytes) });
 const common = { absWorkingDir: root, bundle: true, write: false, metafile: true, logLevel: "silent" };
+const small = { minifySyntax: true, minifyWhitespace: true };
 const definitions = {
-  webview: { ...common, entryPoints: ["src/webview/liveEditor.ts"], platform: "browser", format: "iife", target: "es2022", outfile: path.join(root, "media/liveEditor.js") },
+  // As in the build, or the sizes are of something that is never shipped.
+  webview: { ...common, ...small, entryPoints: ["src/webview/liveEditor.ts"], platform: "browser", format: "iife", target: "es2022", outfile: path.join(root, "media/liveEditor.js") },
   extensionHost: { ...common, entryPoints: ["src/extension.ts"], platform: "node", format: "cjs", target: "node20", external: ["vscode"], sourcemap: true, outfile: path.join(root, "dist/extension.js") },
   diffWorker: { ...common, entryPoints: ["src/host/diffWorker.ts"], platform: "node", format: "cjs", target: "node20", outfile: path.join(root, "dist/diffWorker.js") },
+  proofingWorker: { ...common, ...small, entryPoints: ["src/host/proofingWorker.ts"], platform: "node", format: "cjs", target: "node20", outfile: path.join(root, "dist/proofingWorker.js") },
 };
 const packages = new Map();
+/** Packages that a published file brings along inside it, by the comment a bundler left at their code. */
+const embedded = new Set();
 const bundles = {};
 for (const [name, options] of Object.entries(definitions)) {
   const result = await build(options);
@@ -31,6 +36,7 @@ for (const [name, options] of Object.entries(definitions)) {
       const index = normalized.lastIndexOf("node_modules/");
       if (index < 0) continue;
       const remaining = normalized.slice(index + "node_modules/".length).split("/");
+      for (const [, name, version] of (await readFile(path.join(root, normalized), "utf8")).matchAll(/\/node_modules\/\.pnpm\/((?:@[^+/]+\+)?[^@/]+)@([^/_(]+)/g)) embedded.add(`${name.replace("+", "/")} ${version}`);
       const packageName = remaining[0].startsWith("@") ? remaining.slice(0, 2).join("/") : remaining[0];
       const directory = normalized.slice(0, index + "node_modules/".length) + packageName;
       let entry = packages.get(directory);
@@ -49,7 +55,7 @@ const noticesPath = path.join(root, "THIRD_PARTY_NOTICES.md");
 let notices = await readFile(noticesPath, "utf8");
 notices = notices.replace("# Bundled host parser notices", "# Bundled third-party notices")
   .replace("The extension host bundles these MIT-licensed Lezer parser packages.",
-    "This file preserves licenses for third-party packages bundled into the extension host, its diff worker or the webview. The inventory is generated from esbuild inputs and installed package license files by `scripts/record-markdown-bundle-impact.mjs`.");
+    "This file preserves licenses for third-party packages bundled into the extension host, its two workers or the webview. The inventory is generated from esbuild inputs and installed package license files by `scripts/record-markdown-bundle-impact.mjs`.");
 const missingLicenses = [];
 for (const entry of [...packages.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
   const directory = path.join(root, entry.directory);
@@ -67,6 +73,7 @@ for (const entry of [...packages.values()].sort((a, b) => a.name.localeCompare(b
     notices += `Installed license source: \`${entry.directory}/${file}\`\n\n${text.trim()}\n\n`;
   }
 }
+missingLicenses.push(...[...embedded].filter(each => !notices.includes(`### Inside another package: ${each}\n`)));
 if (missingLicenses.length) throw new Error(`Missing installed license files: ${missingLicenses.join(", ")}`);
 await writeFile(noticesPath, `${notices.trimEnd()}\n`);
 
@@ -91,6 +98,7 @@ const result = {
   bundles, baseline, delta,
   newLanguageRoots: inventory.filter(entry => languageRoots.has(entry.name)),
   bundledPackages: inventory,
+  embeddedPackages: [...embedded].sort(),
   notices: { path: "THIRD_PARTY_NOTICES.md", packageCount: inventory.length, missingLicenseFiles: missingLicenses },
 };
 await mkdir(path.join(root, "qa"), { recursive: true });

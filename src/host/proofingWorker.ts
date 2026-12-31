@@ -21,15 +21,18 @@ async function start(): Promise<Proofreader> {
   return new Proofreader(engine);
 }
 
-const ready = start();
-let last: Promise<void> = Promise.resolve();
-parentPort?.on("message", ({ id, rules, queries }: ProofingRequest) => {
-  // In order: the rules of one question hold until all of it is answered.
-  last = last.then(async () => {
-    const proofreader = await ready;
-    await proofreader.configure(rules);
-    const issues = [];
-    for (const query of queries) issues.push(await proofreader.check(query));
-    parentPort?.postMessage({ id, issues } satisfies ProofingAnswer);
+/** Only in a worker thread, or loading this file, as the bundle check does, would start the engine. */
+if (parentPort) {
+  const port = parentPort, ready = start();
+  let last: Promise<void> = Promise.resolve();
+  port.on("message", ({ id, rules, queries }: ProofingRequest) => {
+    // In order: the rules of one question hold until all of it is answered.
+    last = last.then(async () => {
+      const proofreader = await ready;
+      await proofreader.configure(rules);
+      const issues = [];
+      for (const query of queries) issues.push(await proofreader.check(query));
+      port.postMessage({ id, issues } satisfies ProofingAnswer);
+    });
   });
-});
+}

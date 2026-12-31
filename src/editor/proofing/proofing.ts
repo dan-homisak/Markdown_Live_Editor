@@ -73,6 +73,7 @@ class ProofingController {
   /** Chosen on this page, before the host's settings say the same. */
   private readonly ignoredHere = new Set<string>();
   private readonly acceptedHere = new Set<string>();
+  private voice: HTMLElement | null = null;
   private readonly cellBlocks = new Map<string, readonly ProseBlock[]>();
   /** The prose on screen, as of the last look at the document. */
   private blocks: readonly ProseBlock[] = [];
@@ -113,6 +114,7 @@ class ProofingController {
   }
 
   destroy(): void {
+    this.voice?.remove();
     this.destroyed = true;
     const { view, win } = this, document = view.dom.ownerDocument;
     this.close();
@@ -472,7 +474,18 @@ class ProofingController {
     const card = new ProofingCard(this.view.dom.ownerDocument, trigger === "selection", reasonOf(placed), rows, row => row.run());
     card.place(box satisfies CaretBox, this.win.innerWidth, this.win.innerHeight);
     this.card = { card, placed, trigger };
-    if (trigger === "selection") this.config.announce(`${reasonOf(placed)} ${card.spoken()}`);
+    if (trigger === "selection") this.say(`${reasonOf(placed)} ${card.spoken()}`);
+  }
+
+  /** For a screen reader alone, because the keys stay in the text. Everyone else sees the card. */
+  private say(text: string): void {
+    if (!this.voice) {
+      this.voice = this.view.dom.ownerDocument.createElement("div");
+      this.voice.className = "mlrt-proofing-voice";
+      this.voice.setAttribute("role", "status");
+      this.view.dom.ownerDocument.body.append(this.voice);
+    }
+    this.voice.textContent = text;
   }
 
   private close(): void {
@@ -488,7 +501,10 @@ class ProofingController {
     if (!card) return;
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.isComposing;
     if (plain && event.key === "Escape") this.close();
-    else if (card.trigger === "selection" && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) card.card.move(event.key === "ArrowDown" ? 1 : -1);
+    else if (card.trigger === "selection" && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      card.card.move(event.key === "ArrowDown" ? 1 : -1);
+      this.say(card.card.spoken());
+    }
     else if (card.trigger === "selection" && plain && event.key === "Enter") card.card.current()?.run();
     else {
       // Any other key is for the text: a letter replaces the word as it always does.

@@ -5,11 +5,11 @@ Status: open · Updated: 2026-12-31
 ## State now
 
 - Working on: spelling and grammar checking in the live editor, on branch `spelling-and-grammar`.
-- Next step: `scripts/edh-proofing-check.mjs`, a host check of every place, menu, card and switch;
-  then README, spec, ARCHITECTURE, TESTING, DECISIONS, PROGRESS, notices, and the pull request.
+- Next step: compare the underline with the stock squiggle pixel by pixel, measure typing speed, then
+  PROGRESS milestone 28, every gate, the review and the pull request.
 - Waiting on a decision: nothing.
-- Uncommitted: clean. Engine, worker, page, menus, settings and commands are written and compile;
-  nothing has run in a VS Code window yet.
+- Uncommitted: clean. The host check passes, 41 of 41. README, spec, ARCHITECTURE, TESTING, DECISIONS
+  (A57) and the notices are written.
 - Installed: unchanged by this branch.
 
 ## Direction
@@ -72,3 +72,18 @@ Status: open · Updated: 2026-12-31
 - Learned: the possessive of a custom word must be added to the engine as a word of its own.
 - Checks: unit tests 327 of 329. The README does not list the new settings yet, and one stand-in for
   VS Code lacked `inspect`, as did the one in the lifecycle check; both stand-ins are completed.
+
+### 3. The host check, and what it and its pictures found
+
+- Learned: a `DOMRect` has no properties of its own, so spreading one gives nothing. The card stood at the
+  window's left edge because of it, which the types do not show. The check now asserts where the card is.
+- Learned: `announceEditorStatus` is a visible message. What only a screen reader needs has its own element.
+- Decided (agent): the right-click menus may be as high as the window. With the new rows the table's menu no
+  longer fitted into its 430 px, and the switches were out of sight.
+- Decided (agent): corrections prefer a word with the same last letter, and count a missing e of `-ed` and a
+  silent h as small mistakes. First correction right for 122 of 127 common misspellings, 116 before.
+- Learned: the published files of `harper.js` contain copies of `fflate`, `mimic-fn`, `p-lazy` and
+  `p-memoize`, which an inventory by package folder does not see. `scripts/record-markdown-bundle-impact.mjs`
+  now finds such copies and fails without their notice. It also built the webview without the flags of the
+  real build, so its earlier sizes were of a larger file than the one shipped.
+- Checks: `scripts/edh-proofing-check.mjs` 41 of 41 in the default theme.
