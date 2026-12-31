@@ -252,6 +252,10 @@ function firstDifference(a, b) {
 }
 /** The note as it is on disk, with nothing open and the caret in an empty place. */
 async function fresh() {
+  if (JSON.stringify(await readSettings()) !== JSON.stringify(settings)) {
+    await useSettings({});
+    await waitFor(() => liveEval("return !root.body.matches('.vscode-light,.vscode-high-contrast')&&!!win.CSS.highlights.size;"), "the settings as they were");
+  }
   await press("Escape", "Escape");
   for (let step = 0; step < 12 && await documentText() !== note; step++) { await undo(); await sleep(60); }
   if (await documentText() !== note) {
@@ -505,6 +509,29 @@ try {
     await waitFor(async () => (await underlined("spelling")).length === 0 && (await underlined("grammar")).length === 1, "grammar alone");
     await useSettings({});
     await waitFor(async () => (await underlined("spelling")).length > 0, "all of it again");
+  });
+
+  await check("the chosen row stands out in light and in high contrast", async () => {
+    // In high contrast the border says it, elsewhere the background.
+    const marked = selector => liveEval(`const own=win.getComputedStyle(root.querySelector(${JSON.stringify(selector)})),clear=color=>/^(transparent|rgba\\(.*, 0\\))$/.test(color);return !clear(own.backgroundColor)||own.outlineStyle==='solid'&&!clear(own.outlineColor);`);
+    for (const [name, theme, body] of [["light", "Default Light Modern", "vscode-light"], ["contrast", "Default High Contrast", "vscode-high-contrast"]]) {
+      await useSettings({ "workbench.colorTheme": theme });
+      await waitFor(() => liveEval(`return root.body.classList.contains('${body}');`), theme);
+      await pointOf(word("a paragraph"));
+      await waitFor(async () => (await underlined()).includes(word("a paragraph")), "the underline");
+      await menuOn(word("a paragraph"));
+      assert.ok(await marked(".mlrt-clipboard-menu-item:focus"), `the menu's first row in ${theme}`);
+      await screenshot(`theme-${name}-menu`);
+      await press("Escape");
+      await click(await pointOf(word("a table cell"))); await sleep(450);
+      await click(await pointOf(word("a table cell")), { count: 2 });
+      await waitFor(card, "the card");
+      assert.ok(await marked(".mlrt-proofing-row[aria-selected=true]"), `the card's first row in ${theme}`);
+      await screenshot(`theme-${name}-card`);
+      await press("Escape");
+    }
+    await useSettings({});
+    await waitFor(() => liveEval("return !root.body.matches('.vscode-light,.vscode-high-contrast');"), "the first theme");
   });
 
   await check("the line stands where a stock editor draws it", async () => {

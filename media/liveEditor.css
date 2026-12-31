@@ -671,7 +671,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
 
 .mlrt-clipboard-menu-item:hover,
 .mlrt-clipboard-menu-item:focus {
-  outline: none;
+  /* A high-contrast theme has no background for the chosen row, only a border. */
+  outline: 1px solid var(--vscode-menu-selectionBorder, var(--vscode-contrastActiveBorder, transparent));
+  outline-offset: -1px;
   background: var(
     --vscode-menu-selectionBackground,
     var(--vscode-list-hoverBackground, rgba(90, 93, 94, 0.31))
@@ -1376,8 +1378,10 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
 }
 
 .mlrt-proofing-row[aria-selected="true"] {
-  background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #04395e));
-  color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, inherit));
+  outline: 1px solid var(--vscode-menu-selectionBorder, var(--vscode-contrastActiveBorder, transparent));
+  outline-offset: -1px;
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground, rgba(90, 93, 94, 0.31)));
+  color: var(--vscode-menu-selectionForeground, inherit);
 }
 
 @media (forced-colors: active) {

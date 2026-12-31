@@ -92,3 +92,7 @@ Status: open · Updated: 2026-12-31
   can only have a text decoration, so text and cells share it. Its place is that of the stock one, at the foot
   of the row, within 0.3 px, held by the case `the line stands where a stock editor draws it`. What still
   differs is the period and slightly rounder, thinner strokes.
+- Checks: the card and the menu opened in the default, a light and a high-contrast theme. High contrast marks the
+  chosen row by a border, which the right-click menus did not draw before.
+- Checks: typing in a note of 10,000 lines, 186 keys each: a median of 25.3 ms a key to the next frame with
+  checking on and off alike, 28.8 and 29.7 ms at 95 percent, no task over 50 ms.
