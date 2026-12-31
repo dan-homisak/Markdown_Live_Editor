@@ -5,7 +5,7 @@ import { comparisonFingerprint, comparisonPlacement, readStoredComparisons } fro
 const side = (scheme: string, path = "/notes/plan.md") => ({ scheme, path });
 
 test("comparisons of files and of version-control documents take the stock diff's place", () => {
-  for (const original of ["file", "git", "gitlens", "untitled", "vscode-remote"]) {
+  for (const original of ["file", "git", "gitlens", "untitled", "vscode-remote", "vscode-local-history", "markdown-live-saved"]) {
     assert.equal(comparisonPlacement(side(original), side("file")), "replace", original);
   }
   assert.equal(comparisonPlacement(side("gitlens"), side("gitlens")), "replace", "two revisions, neither on disk");

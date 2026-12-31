@@ -247,6 +247,7 @@ async function host(initialText = "[site](https://example.test)", files?: string
       ? { fsPath: path.join(base.fsPath, ...parts) }
       : makeUri(`${base.toString()}/${parts.map(part => encodeURIComponent(part)).join("/")}`) },
     RelativePattern: class { constructor(public base: any, public pattern: string) {} },
+    EventEmitter: class { event = hub().event; fire() {} dispose() {} },
     Position: class { constructor(public line: number, public character: number) {} },
     Range: class { constructor(public start: any, public end: any) {} },
     env: { openExternal: async (target: any) => { external.push(target.toString()); return true; } },
@@ -278,7 +279,8 @@ async function host(initialText = "[site](https://example.test)", files?: string
         } },
       get textDocuments() { return [document]; },
       getConfiguration: () => ({ get: (key: string, fallback: unknown) => key === "markdownRendering.enabled" ? renderingEnabled : fallback }),
-      onDidChangeTextDocument: changes.event, onDidChangeConfiguration: hub().event,
+      onDidChangeTextDocument: changes.event, onDidChangeConfiguration: hub().event, onDidCloseTextDocument: hub().event,
+      registerTextDocumentContentProvider: () => new Disposable(),
       workspaceFolders: files ? [workFolder] : undefined, onDidChangeWorkspaceFolders: hub().event,
       getWorkspaceFolder: (uri: any) => files && uri.toString().startsWith("test:///work/") ? workFolder : undefined,
       findFiles: async (_include: unknown, exclude: string | null) => {

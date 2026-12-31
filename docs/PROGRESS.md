@@ -1640,6 +1640,37 @@ On macOS with VS Code 1.150, on the finished tree with milestone 25 merged in:
 
 Not exercised: Windows and Linux in a real window, a screen reader, and a font with letters of different widths.
 
+## Milestone 27: choosing what to compare with (2026-12-30)
+
+Decision A56. A comparison could only be opened from elsewhere: Source Control, whose button shows only while Git sees a change, or
+another extension. Every Markdown file now has a compare button in its title bar at all times, in the live editor, the text editor, a
+rendered comparison and a stock diff. It opens one list, which the README describes.
+
+- The rows and their order are in `src/shared/comparisonChoices.ts`. The host fills them from VS Code's list of saves, the API of its
+  Git extension and the file on disk (`src/host/compareWith.ts`, `src/host/savedVersions.ts`, `src/host/gitVersions.ts`).
+- A comparison opens in a tab of its own; one that is open changes in place.
+- VS Code has no API for the saves it keeps, so its folder is read, as VS Code reads it itself: it writes the listing in that folder only
+  every five minutes, and the newest saves are not in it until then. The rule for the name of a file's folder agreed with all 115 folders of
+  a real history on VS Code 1.150. When a later version changes the form, the saves are missing from the list, nothing else.
+- Comparisons opened from the Timeline are shown rendered as well.
+- Git leaves out the date of a repository's first commit, so a branch or tag that stands on it shows no age.
+- Without a remote Git names no origin for a branch. The start of the branch is then where it left `main` or `master`.
+
+### Verification
+
+On macOS with VS Code 1.150:
+
+- `npm test`: 316 unit tests pass, and both bundle checks. `npm run test:agent`, `npm run check:docs` and `npm run check:privacy`: no
+  problems.
+- The comparison check passes, 41 of 41 sections. The new one opens the list from the text editor, the live editor, a rendered comparison
+  and a stock diff, and passes in a light and a high-contrast theme as well.
+- The visual, key, toggle, state (12 of 12), structure, save, editing surface, wikilink (18 of 18), title (74 of 74), find (22 of 22),
+  rendering (27 of 27) and release (17 of 17) checks pass on the finished tree, with milestone 26 merged in.
+- Pictures opened: the list and a comparison with a branch in the three themes, the title bar enlarged, and `qa/edh-stock.png` beside
+  `qa/edh-live.png`.
+
+Not exercised: Windows, Linux, a remote window, where the saves are not listed, and a repository with a very long history.
+
 ## Known gaps and findings
 
 - **The check of arrow keys in one exact table does not run** (milestone 25): `--arrow-navigation-only` cannot make the cell with four

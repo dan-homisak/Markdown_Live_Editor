@@ -25,6 +25,8 @@ const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.re
   "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on", "window.dialogStyle": "custom",
   // Most sections measure the stock diff first. The one about automatic opening turns this on.
   "markdownLiveRenderTables.diff.openAutomatically": false,
+  // Each save counts as one, also right after another. The dialog for a file is one that can be typed into.
+  "workbench.localHistory.mergeWindow": 0, "files.simpleDialog.enable": true,
   ...(theme ? { "workbench.colorTheme": theme } : {}) };
 await writeFile(path.join(profile, "User/settings.json"), JSON.stringify(settings));
 await writeFile(path.join(driver, "package.json"), JSON.stringify({ name: "comparison-driver", publisher: "local-test", version: "0.0.1",
@@ -2045,6 +2047,166 @@ try {
     await said("Nowhere cell");
     assert.deepEqual(await names(), start, "no file was created");
     assert.equal((await tabs()).length, 1, "and none was opened");
+  });
+
+  await section("choose: what a file is compared with is picked from a list, and the button for it is always there", async () => {
+    await closeAll();
+    // A file on a branch of its own, without any change that is not committed.
+    const folder = path.join(workspace, "versions"), file = path.join(folder, "plan.md"), text = name => `# Plan\n\nThe ${name} text.\n\n| Step | State |\n| --- | --- |\n| One | ${name} |\n`;
+    const run = (...args) => execFileSync("git", ["-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: folder, stdio: "pipe" }).toString().trim();
+    const commit = async (name, message) => { await writeFile(file, text(name)); run("add", "."); run("commit", "-q", "-m", message); return run("rev-parse", "--short=7", "HEAD"); };
+    await mkdir(folder);
+    run("init", "-q", "-b", "main");
+    await writeFile(path.join(folder, "readme.txt"), "Nothing here.\n"); run("add", "."); run("commit", "-q", "-m", "No plan yet");
+    run("branch", "before-the-plan");
+    const first = await commit("first", "Write the plan");
+    run("tag", "v1");
+    await commit("second", "Rework the plan");
+    run("checkout", "-q", "-b", "topic");
+    const last = await commit("topic", "Try something else");
+    run("checkout", "-q", "main"); await commit("main", "Go on with the plan"); run("checkout", "-q", "topic");
+    await api(`const git = (await vscode.extensions.getExtension("vscode.git").activate()).getAPI(1); await (await git.openRepository(${uri(folder)})).status();`);
+
+    const title = () => evaluate(workbench, `[...document.querySelectorAll(".editor-group-container.active .editor-actions .action-label")].filter(label => label.offsetWidth > 0).map(label => label.getAttribute("aria-label") ?? label.title)`);
+    const hasButton = async place => {
+      const found = await until(async () => { const labels = await title(); return labels.some(label => /^Compare with/.test(label)) && labels; }, `the button in ${place}`);
+      assert.ok(!found.some(label => /^Open Changes/.test(label)), `${place}: Git sees no change, so its own button is not there`);
+    };
+    const settled = () => evaluate(workbench, `(() => { const box = document.querySelector(".quick-input-widget"); return !!box && box.offsetWidth > 0 && !box.querySelector(".monaco-progress-container.active") && box.querySelectorAll(".monaco-list-row").length > 0; })()`);
+    const rows = () => evaluate(workbench, `[...document.querySelectorAll(".quick-input-widget .monaco-list-row")].sort((a, b) => a.offsetTop - b.offsetTop || a.dataset.index - b.dataset.index).map(row => ({
+      label: row.querySelector(".quick-input-list-label .monaco-highlighted-label, .quick-input-list-separator-as-item, .label-name")?.textContent ?? row.textContent, all: row.textContent,
+      section: row.querySelector(".quick-input-list-separator")?.textContent ?? "", focused: row.classList.contains("focused") }))`);
+    const send = text => workbench.send("Input.insertText", { text });
+    const key = async (name, code) => { for (const type of ["rawKeyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code }); };
+    const open = async () => {
+      // By the button itself, with the mouse.
+      const at = await evaluate(workbench, `(() => { const box = [...document.querySelectorAll(".editor-group-container.active .editor-actions .action-label")].find(label => /^Compare with/.test(label.getAttribute("aria-label") ?? "")).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await workbench.send("Input.dispatchMouseEvent", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+      await until(settled, "the list");
+      await sleep(150);
+      return rows();
+    };
+    /** Types into the list and takes the row with this text. */
+    const choose = async (typed, label) => {
+      if (typed) { await send(typed); await sleep(200); }
+      const at = await until(async () => { const found = (await rows()).findIndex(row => row.all.includes(label)); return found >= 0 && { found }; }, `the row ${label}`)
+        .catch(async error => { throw new Error(`${error.message}: ${JSON.stringify((await rows()).map(row => row.all))}`); });
+      for (let step = (await rows()).findIndex(row => row.focused); step < at.found; step++) await key("ArrowDown", 40);
+      assert.ok((await rows()).find(row => row.focused).all.includes(label), `${label} is the row in front`);
+      await key("Enter", 13);
+    };
+    const comparison = async (label, previous) => {
+      await until(async () => (await tabs()).some(tab => tab.active && tab.kind === "Markdown Diff Editor" && tab.label === label), `the tab ${label}`)
+        .catch(async error => { throw new Error(`${error.message}: ${JSON.stringify(await tabs())}`); });
+      const page = await comparisonPage();
+      await until(() => page.run(`return old.state.doc.toString() !== ${JSON.stringify(previous ?? "")};`), "the original");
+      return page;
+    };
+    const originalText = page => page.run("return old.state.doc.toString();");
+    const show = view => api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(file)}, ${JSON.stringify(view)});`);
+
+    await show("default");
+    await hasButton("the text editor");
+    await closeAll();
+    await show("markdownLiveRenderTables.liveEditor");
+    await livePage();
+    await hasButton("the live editor");
+    let list = await open();
+    await screenshot("choose-list");
+    assert.deepEqual(list.map(row => row.section).filter(Boolean), ["this file", "commits of this file", "branches", "tags", "something else"], JSON.stringify(list));
+    const has = (label, more = "") => assert.ok(list.some(row => row.all.includes(label) && row.all.includes(more)), `${label} ${more} in ${JSON.stringify(list.map(row => row.all))}`);
+    has("Last Commit", last); has("Start of This Branch"); has("Write the plan", first); has("main"); has("before-the-plan"); has("v1"); has("Another File...");
+    assert.ok(!list.some(row => /Last Save|Staged/.test(row.all)), "nothing is unsaved or staged");
+
+    // A branch, found by typing. The file keeps its tab.
+    await choose("main", "main");
+    let page = await comparison("plan.md (main) ↔ plan.md");
+    assert.equal(await originalText(page), text("main"));
+    assert.equal((await tabs()).length, 2, "the file keeps its tab");
+    await hasButton("the comparison");
+    await screenshot("choose-branch");
+
+    // Another choice changes the comparison that is open. The last branch stands first.
+    list = await open();
+    assert.equal(list[0].section, "recently used");
+    assert.ok(list[0].all.includes("main"));
+    await choose("", "Start of This Branch");
+    page = await comparison("plan.md (Start from main) ↔ plan.md", text("main")).catch(async error => { throw new Error(`${error.message}; ${await evaluate(workbench, "document.querySelector('.notifications-toasts')?.textContent")}`); });
+    assert.equal(await originalText(page), text("second"));
+    assert.equal((await tabs()).length, 2, "in the same tab");
+    await open(); await choose("HEAD~2", "Commit HEAD~2");
+    page = await comparison(`plan.md (${first}) ↔ plan.md`, text("second"));
+    assert.equal(await originalText(page), text("first"));
+    await open(); await choose("v1", "v1");
+    page = await comparison("plan.md (v1) ↔ plan.md");
+
+    // A version without the file says so and changes nothing.
+    await open(); await choose("before", "before-the-plan");
+    await until(() => evaluate(workbench, `/does not exist in this version/.test(document.querySelector(".notifications-toasts")?.textContent ?? "")`), "the message");
+    assert.equal((await tabs()).find(tab => tab.active).label, "plan.md (v1) ↔ plan.md");
+    await api(`await vscode.commands.executeCommand("notifications.clearAll");`);
+
+    // Text that is not saved, against the file on disk. After a save there is nothing left to show.
+    const edit = async (from, to) => api(`const document = await vscode.workspace.openTextDocument(${uri(file)}), at = document.getText().indexOf(${JSON.stringify(from)}), change = new vscode.WorkspaceEdit();
+      change.replace(document.uri, new vscode.Range(document.positionAt(at), document.positionAt(at + ${from.length})), ${JSON.stringify(to)}); await vscode.workspace.applyEdit(change);`);
+    const save = () => api(`await (await vscode.workspace.openTextDocument(${uri(file)})).save();`);
+    await edit("The topic text", "The edited text");
+    list = await open();
+    await choose("", "Last Save");
+    page = await comparison("plan.md (Last Save) ↔ plan.md", text("first"));
+    assert.equal(await originalText(page), text("topic"));
+    await until(() => page.run("return !!now.dom.querySelector('.mlrt-diff-line');"), "the unsaved change");
+    await toggle();
+    await until(async () => (await tabs()).some(tab => tab.active && tab.kind === "stock"), "the raw comparison");
+    await toggle();
+    page = await comparison("plan.md (Last Save) ↔ plan.md");
+    await save();
+    await until(() => page.run("return !now.dom.querySelector('.mlrt-diff-line') && old.state.doc.toString() === now.state.doc.toString();"), "the text on disk after the save");
+
+    // An earlier save. The one before the last is in the list, and the last is what is on show.
+    await edit("The edited text", "The final text"); await save();
+    list = await open();
+    await screenshot("choose-saves");
+    assert.ok(list.some(row => row.section === "saved versions" && row.all.includes("Today")), JSON.stringify(list.map(row => row.all)));
+    await choose("", "Today");
+    page = await until(async () => /^plan\.md \(Saved Today, .*\) ↔ plan\.md$/u.test((await tabs()).find(tab => tab.active).label) && comparisonPage(), "the saved version");
+    await until(async () => (await originalText(page)).includes("The edited text"), "its text");
+
+    // The Timeline of VS Code opens a stock diff on such a save. It is shown rendered like the others.
+    const address = await api(`return JSON.stringify(vscode.workspace.textDocuments.filter(({ uri }) => uri.scheme === "vscode-local-history").map(({ uri }) => uri.toString()));`);
+    await closeAll();
+    await automatically(true);
+    await api(`await vscode.commands.executeCommand("vscode.diff", vscode.Uri.parse(${JSON.stringify(JSON.parse(address)[0])}, true), ${uri(file)}, "a save", { preview: true });`);
+    await comparison("a save");
+    await closeAll();
+
+    // From the text editor it opens as the setting says.
+    await show("default"); await open(); await choose("", "Last Commit");
+    page = await comparison(`plan.md (Last Commit, ${last}) ↔ plan.md`);
+    assert.equal(await originalText(page), text("topic"));
+    await closeAll(); await automatically(false);
+    await show("default"); await open(); await choose("v1", "v1");
+    await until(async () => (await tabs()).some(tab => tab.active && tab.kind === "stock" && tab.label === "plan.md (v1) ↔ plan.md"), "the stock diff");
+    await hasButton("the stock diff");
+    await open(); await choose("main", "main");
+    await until(async () => { const open = await tabs(); return open.length === 2 && open.some(tab => tab.active && tab.kind === "stock" && tab.label === "plan.md (main) ↔ plan.md"); }, "another stock diff in its place");
+    await closeAll();
+
+    // Any other file.
+    await show("markdownLiveRenderTables.liveEditor"); await open(); await choose("another", "Another File...");
+    await until(() => evaluate(workbench, `/plan\.md with/.test(document.querySelector(".quick-input-widget")?.textContent ?? "") && document.querySelector(".quick-input-widget input").value.includes("versions")`), "the dialog for a file");
+    await evaluate(workbench, "document.querySelector('.quick-input-widget input').select()");
+    await send(files.modified); await sleep(400); await key("Enter", 13);
+    page = await comparison("note.md ↔ plan.md");
+    assert.equal(await originalText(page), modified);
+    // A file in no repository, never saved here, still has this one choice.
+    await closeAll();
+    const loose = path.join(base, "loose.md"); await writeFile(loose, "Alone\n");
+    await api(`await vscode.commands.executeCommand("vscode.openWith", ${uri(loose)}, "markdownLiveRenderTables.liveEditor");`);
+    await livePage();
+    assert.deepEqual((await open()).map(row => row.section), ["something else"]);
+    await key("Escape", 27);
+    await closeAll();
   });
 
   await section("reload: a comparison comes back after the window reloads", async () => {
