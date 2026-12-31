@@ -153,7 +153,8 @@ async function screenshot(name) {
  *
  * With `stretched`, the first picture is that of a canvas the stock editor stretches at a fractional display scale, so a mark ends there in one
  * row of pixels between its color and the one beyond. That row alone does not count, and only where the rows next to it are the
- * same in both pictures and the other one has one of their two colors in it: a mark that ends elsewhere still differs. `blended` counts these pixels.
+ * same in both pictures and the other one has one of their two colors in it. `blended` counts these pixels, and `turned` those of them where it is the color
+ * the blended row is farther from. `ends` counts the pixels at which the stock picture changes from one row to the next (see `assertMarksInPlace`).
  */
 function pictureDifferences(one, other, { left, top, right, bottom }, stretched = false) {
   const { width } = one, color = ({ pixels: { data, channels } }, x, y, channel) => data[(y * width + x) * channels + channel];
@@ -162,11 +163,13 @@ function pictureDifferences(one, other, { left, top, right, bottom }, stretched 
   const isBlendedEnd = (x, y) => y > top && y < bottom - 1 && apart(one, x, y - 1, other, x, y - 1) <= 6 && apart(one, x, y + 1, other, x, y + 1) <= 6
     && [0, 1, 2].every(channel => { const ends = [color(one, x, y - 1, channel), color(one, x, y + 1, channel)], value = color(one, x, y, channel); return value >= Math.min(...ends) - 1 && value <= Math.max(...ends) + 1; })
     && Math.min(apart(other, x, y, other, x, y - 1), apart(other, x, y, other, x, y + 1)) <= 1;
-  const found = { fills: 0, edges: 0, blended: 0, places: [], along: { row: { length: 0 }, column: { length: 0 } } }, columns = new Map();
+  const isTurned = (x, y) => apart(other, x, y, other, x, apart(one, x, y, one, x, y - 1) < apart(one, x, y, one, x, y + 1) ? y - 1 : y + 1) > 1;
+  const found = { fills: 0, edges: 0, blended: 0, turned: 0, ends: 0, places: [], along: { row: { length: 0 }, column: { length: 0 } } }, columns = new Map();
   const extend = (length, x, y, way) => { if (length > found.along[way].length) found.along[way] = { length, x, y }; };
   for (let y = top, row = 0; y < bottom; y++, row = 0) for (let x = left; x < right; x++) {
     const isSame = apart(one, x, y, other, x, y) <= 6;
-    if (isSame || stretched && isBlendedEnd(x, y)) { if (!isSame) found.blended++; row = 0; columns.delete(x); continue; }
+    if (stretched && y > top && apart(one, x, y, one, x, y - 1) > 6) found.ends++;
+    if (isSame || stretched && isBlendedEnd(x, y)) { if (!isSame) { found.blended++; if (isTurned(x, y)) found.turned++; } row = 0; columns.delete(x); continue; }
     columns.set(x, (columns.get(x) ?? 0) + 1);
     extend(++row, x, y, "row");
     extend(columns.get(x), x, y, "column");
@@ -180,6 +183,13 @@ function pictureDifferences(one, other, { left, top, right, bottom }, stretched 
 function assertNoStripes({ along: { row, column } }, ratio, place) {
   assert.ok(row.length < 15 * ratio, `${place}: a stripe across, ${JSON.stringify(row)}`);
   assert.ok(column.length < 60 * ratio, `${place}: a stripe from top to bottom, ${JSON.stringify(column)}`);
+}
+/**
+ * Ends of marks may fall on either side of a blended row, because VS Code can make a page a pixel higher than its own editor, which moves a
+ * mark or two. Were all marks a pixel off, about all of them would fall on the wrong side.
+ */
+function assertMarksInPlace({ turned, ends }, place) {
+  assert.ok(turned <= ends / 3, `${place}: the marks are a pixel off at ${turned} of ${ends} pixels of their ends`);
 }
 /** The painted color at a place in the page on show, counted in CSS pixels from its corner. */
 async function webviewPixels() {
@@ -912,9 +922,10 @@ try {
         assert.equal(ours.width, stock.width);
         const ratio = await evaluate(workbench, "devicePixelRatio");
         for (const area of areas.filter(({ left, right }) => right > left)) {
-          const differences = pictureDifferences(stock, ours, area, area === areas.at(-1) && !Number.isInteger(ratio)), { fills, edges, blended, places, along } = differences, share = edges / ((area.right - area.left) * (area.bottom - area.top));
-          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, blended, share }, JSON.stringify(along));
+          const differences = pictureDifferences(stock, ours, area, area === areas.at(-1) && !Number.isInteger(ratio)), { fills, edges, blended, turned, ends, places, along } = differences, share = edges / ((area.right - area.left) * (area.bottom - area.top));
+          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, blended, turned, ends, share }, JSON.stringify(along));
           assertNoStripes(differences, ratio, layout);
+          assertMarksInPlace(differences, layout);
           // With frames for colors, stock also frames the start of a line whose line break before it changed: an empty frame two pixels wide.
           assert.ok(fills <= (/High Contrast/.test(theme) ? 200 : 0), `${layout}: ${fills} pixels of the shading differ, first at ${JSON.stringify(places)}`);
           assert.ok(share < 0.002, `${layout}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
@@ -962,9 +973,14 @@ try {
       `${long("plain", 2)} ${isNew ? "new" : "old"} ${long("plain", 1)}`, "Between.", ...isNew ? [] : [long("removed"), "And one more that goes."], "Kept.",
       ...Array.from({ length: 70 }, (_, index) => `Filler ${index}.`), `Last ${isNew ? "new" : "old"}.`, ...Array.from({ length: 30 }, (_, index) => `End ${index}.`), ""].join("\n");
     await writeFile(shaded.original, text(false)); await writeFile(shaded.modified, text(true));
-    await closeAll();
-    await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(shaded.original)}, ${uri(shaded.modified)}, "states", { preview: true });`);
-    await stockChanges();
+    // For a while after an inline comparison the stock editor does not wrap the original side, which then has other gaps. Opened anew it does.
+    const wraps = () => evaluate(workbench, `(() => { const rows = [...document.querySelectorAll(".monaco-diff-editor .editor.original .view-line")].filter(line => /removed/u.test(line.textContent)); return rows.length > 1; })()`);
+    for (let attempt = 1; ; attempt++) {
+      await closeAll();
+      await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(shaded.original)}, ${uri(shaded.modified)}, "states", { preview: true });`);
+      await stockChanges();
+      if (await until(wraps, "the original side wraps", 2000).catch(error => { if (attempt === 5) throw error; return false; })) break;
+    }
     const root = await evaluate(workbench, `(() => { const box = document.querySelector(".monaco-diff-editor").getBoundingClientRect(); return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, ratio: devicePixelRatio }; })()`);
     const move = async (x, y) => { await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x - 3, y }); await sleep(80); await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }); };
     const press = type => (x, y) => workbench.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
@@ -994,9 +1010,10 @@ try {
       taken.selection = await screenshot(`${name}-state-selection`);
       return taken;
     };
-    // VS Code can remember another place of the caret for these files.
+    // VS Code can remember other places of the carets for these files.
     const start = async () => {
-      await api(`const editor = vscode.window.visibleTextEditors.find(editor => editor.document.uri.fsPath === ${JSON.stringify(shaded.modified)}); editor.selection = new vscode.Selection(3, 0, 3, 0); editor.revealRange(new vscode.Range(0, 0, 0, 0));`);
+      await api(`const editor = vscode.window.visibleTextEditors.find(editor => editor.document.uri.fsPath === ${JSON.stringify(shaded.modified)}); editor.selection = new vscode.Selection(3, 0, 3, 0); editor.revealRange(new vscode.Range(0, 0, 0, 0));
+        const other = vscode.window.visibleTextEditors.find(editor => editor.document.uri.fsPath === ${JSON.stringify(shaded.original)}); if (other) other.selection = new vscode.Selection(0, 0, 0, 0);`);
       await sleep(500);
     };
     await start();
@@ -1012,9 +1029,10 @@ try {
     const isFramed = /High Contrast/.test(theme);
     // In high contrast the slider of the stock diff is gone while it is held. Here it stays.
     for (const name of Object.keys(stock).filter(name => !isFramed || !/pressed/iu.test(name))) for (const [place, part] of Object.entries({ "both sides": area(root.left + 1, strip - 10), "the end of the scrollbar": area(strip - 3, strip), "the marks": area(strip + 1, root.right - 1) })) {
-      const differences = pictureDifferences(stock[name], ours[name], part, place === "the marks" && !Number.isInteger(root.ratio)), { fills, edges, blended, places, along } = differences, share = edges / ((part.right - part.left) * (part.bottom - part.top));
-      if (process.argv.includes("--colors")) console.log("state", name, place, { fills, edges, blended, share }, JSON.stringify(along));
+      const differences = pictureDifferences(stock[name], ours[name], part, place === "the marks" && !Number.isInteger(root.ratio)), { fills, edges, blended, turned, ends, places, along } = differences, share = edges / ((part.right - part.left) * (part.bottom - part.top));
+      if (process.argv.includes("--colors")) console.log("state", name, place, { fills, edges, blended, turned, ends, share }, JSON.stringify(along));
       assertNoStripes(differences, root.ratio, `${name}, ${place}`);
+      if (place === "the marks") assertMarksInPlace(differences, name);
       assert.ok(fills <= (isFramed ? 200 : 0), `${name}, ${place}: ${fills} pixels differ, first at ${JSON.stringify(places)}`);
       assert.ok(share < 0.002, `${name}, ${place}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
     }
