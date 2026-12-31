@@ -115,8 +115,9 @@ Run from the repository root. Results of the last full run are in PROGRESS.
 | `npm run typecheck` | Strict TypeScript, no output files |
 | `npm run compile` | Type check into `dist/`, then bundle the webview to `media/liveEditor.js`, the host to `dist/extension.js` and its diff worker to `dist/diffWorker.js` |
 | `npm test` | Compile, run every unit test file with a pass/fail summary, then the two bundle checks |
-| `npm run test:host` | Compile, then stock-versus-live geometry, the table regressions and the keys in two real VS Code windows; about a minute |
+| `npm run test:host` | Compile, then stock-versus-live geometry, the table regressions and the keys in two real VS Code sessions, without a window (A57); about a minute |
 | `npm run test:host:rendering`, `npm run test:host:release` | Compile, then the Live Preview host suites; about a minute each |
+| `npm run test:hosts`, `npm run test:hosts:desktop`, `npm run clean:profiles` | Every host gate on both screens of A58; or in the desktop application, in the foreground; delete temporary folders that checks left |
 | `npm run check:docs` | Agent documentation checks, including the commands and paths the documents name |
 | `npm run check:privacy` | No home-directory paths or privately listed names in anything git would commit |
 | `npm run test:agent` | Tests for the hooks, both checkers and the lock that host checks and installs share |
@@ -216,5 +217,4 @@ suggests them. Instruction files are guidance; tests, the two checkers and the h
 
 Report what changed, exact verification results, the installed version, remaining limitations and
 decisions needing attention. Update the owning document when behavior, a decision or a milestone
-changes. Leave a restartable handoff: current state, evidence, blockers and the next concrete
-step. Do not mark a feature complete from compilation or appearance alone.
+changes. Leave a restartable handoff: state, evidence, blockers, next step. Do not mark a feature complete from compilation or appearance alone.

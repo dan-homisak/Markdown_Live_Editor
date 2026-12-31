@@ -431,5 +431,5 @@ grammars bundled in `src/editor/markdown/markdownBlocks.ts` color the code inste
   VS Code and compares the installed files with the build byte for byte. It refuses anything but a
   clean `origin/main` unless it is given `--try`. The version is the one in `package.json` plus the
   commits on this line of history since it was last changed there; the file is not modified.
-- `scripts/shared-lock.mjs` lets one host check, and one install, run at a time on a computer. A
+- `scripts/shared-lock.mjs` lets one host check in the desktop application, and one install, run at a time on a computer. A
   lock is a loopback port, which the system frees when the process ends.

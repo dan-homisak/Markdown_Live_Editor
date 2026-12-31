@@ -1673,8 +1673,8 @@ Not exercised: Windows, Linux, a remote window, where the saves are not listed, 
 
 ## Milestone 28: a host check without a window (2026-12-31)
 
-A trial of P16. The save and typing check has a `--hidden` option that runs it in headless Chrome against the VS Code server
-(`scripts/hidden-host.mjs`). The extension is unchanged.
+A trial of what is now A57. The save and typing check has a `--hidden` option that runs it in headless Chrome against the VS Code server
+(now part of `scripts/host-driver.mjs`). The extension is unchanged.
 
 On macOS with VS Code 1.151:
 
@@ -1689,6 +1689,43 @@ On macOS with VS Code 1.151:
 Not exercised: the other host checks without a window, Windows and Linux, and a computer without a network connection.
 
 Next: a driver that the host checks share, with the hidden launch as one of its two ways to start, then the other checks one by one.
+
+## Milestone 29: host checks share a driver, on two screens (2026-12-31)
+
+All host checks start through `scripts/host-driver.mjs`, hidden by default (A57), at a default size or on one of two
+screens (A58). `scripts/host-checks.mjs` runs the gates side by side. Temporary folders are deleted (`scripts/host-profiles.mjs`).
+
+Three defects in the extension, found by the hidden runs and fixed:
+
+- A caret put into table source while a change of the host was applied stayed there until the selection changed again. The
+  section "no cursor lands in table source" failed on every hidden run before the fix and passes after it.
+- An editor opened under the old name of a renamed theme, such as "Default Dark Modern", or while a theme or extension
+  change arrived, had no code colors until it was reopened. `src/test/initialHighlighting.test.ts` fails without the fix.
+- During a drag from a table into text the browser could hold a selection of its own. The visual check failed on about
+  half of the hidden runs before the fix; no run since has failed there.
+
+Results without a window on macOS with VS Code 1.151:
+
+- `npm test`: 320 unit tests pass; both bundle checks and the type check pass. `npm run test:agent`: 78 pass.
+- Default size, 13 gates in one run, four at a time: 12 pass. The titles check failed one case ("the usual days timed out"); that
+  case then passed in 4 of 4 runs by itself. The cause is not known.
+- Both screens: 11 of the 13 gates pass on each. The titles and the comparison check do not.
+- The system clipboard did not change during hidden runs, which used the clipboard.
+
+Open on the two screens:
+
+- **At 125 % the rendered comparison is not exactly in the place of the stock one.** Text stands about half a device pixel further
+  left, a change's shading begins one device pixel earlier, and the right edge of a changed line is 1 CSS px off, where 0.5 is
+  allowed. About 1 % of the pixels differ, against a limit of 0.2 %. Seen on enlarged pictures of both; not fixed.
+- The check of a table scrolled sideways, and at 4K the one of a tall table, assume a smaller window.
+- At 4K a list's right edge is 0.0002 px outside the window by the numbers, which an exact comparison refuses.
+- "choose" in the comparison check once found an empty list on the first screen.
+- `scripts/edh-selection-parity.mjs`, run by hand only, stops with "Could not locate single-line in the stock editor". Whether
+  it did so before it moved to the driver is not known.
+- Earlier saves in "Compare with" are checked only in the desktop application: a browser keeps them out of reach.
+
+Not exercised: the desktop application after these changes, Windows, and a deliberate defect in each check other than the save
+and typing check.
 
 ## Known gaps and findings
 

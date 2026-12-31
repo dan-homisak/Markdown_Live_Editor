@@ -4,16 +4,16 @@ Status: open · Updated: 2026-12-31
 
 ## State now
 
-- Working on: the trial of P16, finished and recorded in milestone 28
-- Next step: a shared driver for the host checks, starting with the code-highlighting check
-- Waiting on a decision: P16, whether the hidden runs become gates
+- Working on: moving the host checks to the shared driver, recorded in milestone 29
+- Next step: the open failures listed in milestone 29, then a desktop run of all checks
+- Waiting on a decision: none
 - Uncommitted: clean
 - Installed: unchanged
 
 ## Direction
 
 - 2026-12-31: host checks stay off GitHub; A34 is unchanged
-- 2026-12-31 → P16: host checks should not take over the desktop while they run
+- 2026-12-31 → A57: host checks should not take over the desktop while they run
 
 ## Checkpoints
 
@@ -24,3 +24,11 @@ Status: open · Updated: 2026-12-31
 - Learned: ten host checks choose a random port without checking that it is free, although `freePort` exists
 - Checks: recorded in milestone 28
 - Open: whether the other checks pass without a window
+
+### 2. A shared driver, two screens, three defects fixed
+
+- Learned: VS Code in a browser saves by itself, starts light and never has the window's focus; the driver evens this out
+- Learned: `Runtime.evaluate` needs `userGesture` before a page without focus lets a webview take the keyboard
+- Learned: many checks assumed a window of 1200 x 800; text that has to wrap is now measured against the window
+- Checks: recorded in milestone 29
+- Open: whether each moved check catches a deliberate defect as its desktop run does

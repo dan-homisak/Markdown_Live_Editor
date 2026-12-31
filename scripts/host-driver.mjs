@@ -29,7 +29,7 @@ import { acquireLock } from "./shared-lock.mjs";
 const checkout = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 export const hidden = !process.argv.includes("--desktop") && process.env.MLRT_HOST !== "desktop";
 
-/** What a maximized window has on the screens the extension is used on, in CSS pixels. */
+/** What a maximized window has on two screens it must look right on, in CSS pixels. */
 export const SCREENS = {
   /** MacBook Pro 16-inch, 3456 x 2234 at 2, below the menu bar. */
   mac: { width: 1728, height: 1084, scale: 2 },
@@ -215,6 +215,8 @@ exports.activate = async () => { for (const file of ${JSON.stringify(files)}) aw
     driverPage = await connectWorkbench(30000);
     if (!driverPage) throw new Error(`Chrome did not open VS Code.\n${output}`);
     await driverPage.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    // The desktop application may always read the clipboard. A page asks first, and nobody is there to answer.
+    await driverPage.send("Browser.grantPermissions", { origin: origin.slice(0, -1), permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
     for (const end = Date.now() + 30000; !existsSync(ready);) {
       if (exit || Date.now() > end) throw new Error(`The extensions did not start.\n${output}`);
       await new Promise(resolve => setTimeout(resolve, 50));

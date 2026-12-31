@@ -87,7 +87,7 @@ otherwise GitHub waits for a job that never runs, and nothing can be merged.
 
 All host checks compile first when started through `npm run`, open their own VS Code window with
 a temporary profile, and write screenshots and results to `qa/`, which is local and ignored.
-They take the foreground while they run. A lock lets one run at a time on a computer, also when
+With `--desktop` they take the foreground while they run. A lock lets one run at a time on a computer, also when
 they are started from several worktrees; the others wait and say so.
 
 | Script | What it checks | Status |
@@ -115,17 +115,25 @@ they are started from several worktrees; the others wait and say so.
 
 ### Without a window
 
-`node scripts/edh-save-sync-check.mjs --hidden` runs the same assertions with no window on the desktop,
-through `scripts/hidden-host.mjs`: Microsoft's VS Code server with this checkout linked as an installed
-extension, opened in headless Chrome. It takes no lock, so several runs can go on at once. It is a trial
-(P16): the gate is still the run in a desktop window, and no other check has the option.
+Host checks start VS Code through `scripts/host-driver.mjs`, by default without a window (A57): Microsoft's VS
+Code server with this checkout linked as an installed extension, opened in headless Chrome. The workbench, the
+extension host, the webview and the files are real; the shell around them is a browser. No lock is taken, so
+several runs go on at once. `--desktop`, or `MLRT_HOST=desktop`, starts the desktop application instead, one
+check at a time and in the foreground.
 
+- `npm run test:hosts` runs the gates on both screens of A58, `npm run test:hosts:desktop` runs them in the desktop
+  application. `node scripts/host-checks.mjs <name> ...` runs some; it takes `--screen=mac`, `4k` or `all` and `--jobs`.
+- `--screen` gives the window the size and pixel ratio of a maximized one on that screen. Pictures and logs go to
+  `qa/mac/` or `qa/4k/`. It shows layout and thin lines at that ratio, not the fonts or text smoothing of Windows.
+- `qa/last-<name>.png` and `.log` are the last picture and the output of VS Code, kept when a check ends.
 - It needs Chrome, or `MLRT_CHROME_BIN`, and the server, which `code serve-web` downloads after its license
   is accepted. Start that once with `--cli-data-dir .vscode-test/web-server/cli` in the main checkout and
   open its address, or set `MLRT_CODE_SERVER` to a server's folder.
-- A released server ignores `extensionDevelopmentPath`, and starts in Restricted Mode, where the extension is
-  off, unless workspace trust is disabled. The launcher handles both.
+- In a browser VS Code differs in ways the driver evens out: Restricted Mode, saving by itself, the light theme, the
+  window's focus, and `extensionDevelopmentPath`, which a released server ignores.
 - It says nothing about the desktop application's own menus, clipboard and focus.
+- A check deletes its temporary folder when it ends, and the next one deletes what a killed check left.
+  `npm run clean:profiles` also deletes folders from before 2026-12-31. `MLRT_KEEP_PROFILE=1` keeps one.
 
 `scripts/edh-isolation.mjs` holds what every host check shares. It finds the VS Code executable:
 `MLRT_CODE_BIN` if set, then a copy under `.vscode-test/isolated-code`, then the standard install
@@ -298,7 +306,6 @@ focus.
   table: rendered tables are taller than their source. Further down it compares the two sides
   with each other.
 - No linter (Q06).
-- Host checks in a desktop window leave their temporary profile behind. They add up to gigabytes.
 - OS input methods and screen readers are covered only by synthetic checks.
 - The paste cases use rich content written for the check, in the shapes a VS Code editor, a
   bare preformatted block and a Markdown editor's rendering take. What the real applications
@@ -309,7 +316,7 @@ focus.
 - `scripts/edh-diff-check.mjs` and `scripts/edh-markdown-rendering-check.mjs` also run behind a locked
   screen, where their window never gets the focus: they then have Chromium act as if the page had it,
   and say so.
-- A host check's window takes whatever is typed on the keyboard while it has the foreground.
+- With `--desktop`, a host check's window takes whatever is typed on the keyboard while it has the foreground.
   Stray characters reached a check's document once without failing it; a run that fails on
   unexpected text should be repeated before it is believed.
 - The find check sets a document read-only by sending the webview the option the host would

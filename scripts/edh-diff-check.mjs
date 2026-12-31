@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { WebSocket } from "undici";
 import { edhSettings, freePort } from "./edh-isolation.mjs";
-import { createHost, qaFolder } from "./host-driver.mjs";
+import { createHost, hidden, qaFolder } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = qaFolder;
@@ -680,7 +680,8 @@ try {
     await screenshot("rendered-table-rows");
   });
 
-  const long = "a cell with so many words that they take several rows in a pane as narrow as this one is, however wide the window may be on a desktop, because it goes on and on";
+  const long = "a cell with so many words that they take several rows in a pane as narrow as this one is, however wide the window may be on a desktop, because it goes on and on"
+    .concat(" and on again, with as many words".repeat(5 * (Math.ceil(await evaluate(workbench, "innerWidth") / 1440) - 1)));
   const wrapping = version => ["# Title", "", "| Key | Text |", "| --- | --- |", `| wraps | ${version === "old" ? "short" : long} |`, `| link | see [the guide](${version}.md) for more |`, `| bold | a ${version === "old" ? "plain" : "**plain**"} word |`,
     "| break | one<br>two |", "| last | same |", "", "Below the table.", "", "| Same | Table |", "| --- | --- |", `| both | ${long} |`, `| first | [link](https://example.com/${"path/".repeat(24)}) |`, `| second | [link](https://example.com/${"road/".repeat(24)}) |`, "", "The end.", ""].join("\n");
   await section("wrap: rows stay level when cells wrap and while they are edited", async () => {
@@ -759,11 +760,13 @@ try {
   });
 
   await section("tall: next and previous go to rows of a table higher than the window", async () => {
-    const rows = version => ["# Title", "", "| Key | Value |", "| --- | --- |", ...Array.from({ length: 160 }, (_, row) => `| row ${row} | ${row % 50 === 30 && version === "new" ? "edited" : `value ${row}`} |`), "", "End.", ""].join("\n");
+    // Far enough apart that one edited row shows at a time, on a tall window as well.
+    const step = 50 * Math.ceil(await evaluate(workbench, "innerHeight") / 900), [one, two, three] = [30, 30 + step, 30 + 2 * step], gone = 45 + step;
+    const rows = version => ["# Title", "", "| Key | Value |", "| --- | --- |", ...Array.from({ length: 3 * step + 10 }, (_, row) => `| row ${row} | ${row % step === 30 && version === "new" ? "edited" : `value ${row}`} |`), "", "End.", ""].join("\n");
     await closeAll();
     // Files of their own: a file opened before comes back where it was left.
     const tall = { original: path.join(workspace, "tall-before.md"), modified: path.join(workspace, "tall.md") };
-    await writeFile(tall.original, rows("old")); await writeFile(tall.modified, rows("new").replace("| row 95 | value 95 |\n", ""));
+    await writeFile(tall.original, rows("old")); await writeFile(tall.modified, rows("new").replace(`| row ${gone} | value ${gone} |\n`, ""));
     await api(`await vscode.commands.executeCommand("vscode.diff", ${uri(tall.original)}, ${uri(tall.modified)}, "tall", { preview: true });`);
     await stockChanges();
     await toggle();
@@ -775,7 +778,7 @@ try {
       await sleep(250);
       visited.push(await place());
     }
-    assert.deepEqual(visited, [["row 30"], ["row 80"], ["gap"], ["row 130"], ["gap"], ["row 130"], ["row 30"]]);
+    assert.deepEqual(visited, [[`row ${one}`], [`row ${two}`], ["gap"], [`row ${three}`], ["gap"], [`row ${three}`], [`row ${one}`]]);
     assertLevel(await tablesOnPage(page));
     const marks = await page.run(`const ruler = doc.querySelector(".mlrt-diff-overview").getBoundingClientRect(); return {
       marks: [...doc.querySelectorAll(".mlrt-diff-marks-modified > div")].map(mark => (mark.getBoundingClientRect().top - ruler.top) / ruler.height),
@@ -2154,6 +2157,10 @@ try {
     await save();
     await until(() => page.run("return !now.dom.querySelector('.mlrt-diff-line') && old.state.doc.toString() === now.state.doc.toString();"), "the text on disk after the save");
 
+    if (hidden) {
+      console.log("     not run without a window: earlier saves, which VS Code keeps out of reach in a browser");
+      await closeAll(); await automatically(true);
+    } else {
     // An earlier save. The one before the last is in the list, and the last is what is on show.
     await edit("The edited text", "The final text"); await save();
     list = await open();
@@ -2170,6 +2177,7 @@ try {
     await api(`await vscode.commands.executeCommand("vscode.diff", vscode.Uri.parse(${JSON.stringify(JSON.parse(address)[0])}, true), ${uri(file)}, "a save", { preview: true });`);
     await comparison("a save");
     await closeAll();
+    }
 
     // From the text editor it opens as the setting says.
     await show("default"); await open(); await choose("", "Last Commit");

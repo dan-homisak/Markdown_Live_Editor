@@ -43,7 +43,7 @@ check, so it replaces nothing in this table.
 
 The standalone harness is not evidence. Use the real editor.
 
-1. `npm run test:host`. It compiles first, opens a VS Code window and takes the foreground for
+1. `npm run test:host`. It compiles first, runs VS Code without a window (with `--desktop` in one, in the foreground) for
    under a minute. Run one host check at a time, and leave the window alone while it runs: some
    checks fail when it loses focus.
 2. The exit code is the verdict. Also search the output for `ok: false` and for a `failures`

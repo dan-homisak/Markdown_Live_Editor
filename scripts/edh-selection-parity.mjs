@@ -8,24 +8,17 @@
 // same region, and toggles back. Screenshots land in qa/selection-parity/.
 //
 // Usage: node scripts/edh-selection-parity.mjs [--case=<name>] [--zoom=3]
-import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const codeBin = resolveEdhExecutable(repoRoot);
-if (!codeBin) throw new Error("VS Code executable not found; set MLRT_CODE_BIN.");
 const onlyCase = process.argv.find((argument) => argument.startsWith("--case="))?.split("=")[1];
 const zoom = Number(process.argv.find((argument) => argument.startsWith("--zoom="))?.split("=")[1] ?? 2);
 const theme = process.argv.find((argument) => argument.startsWith("--theme="))?.split("=").slice(1).join("=");
-const port = 9300 + Math.floor(Math.random() * 90);
-const userDataDir = mkdtempSync(path.join(os.tmpdir(), "mlrt-edh-parity-"));
-const outDir = path.join(repoRoot, "qa", "selection-parity");
+const host = await createHost("parity"), userDataDir = host.profile, { port } = host;
+const outDir = path.join(qaFolder, "selection-parity");
 await mkdir(outDir, { recursive: true });
 await mkdir(path.join(userDataDir, "User"), { recursive: true });
 await writeFile(path.join(userDataDir, "User", "settings.json"), JSON.stringify({
@@ -83,24 +76,8 @@ const cases = [
   ["through-table", 24, 3, 31, 3],
 ].filter(([name]) => !onlyCase || name === onlyCase);
 
-const child = spawn(codeBin, [
-  ...edhLaunchFlags,
-  `--extensionDevelopmentPath=${repoRoot}`,
-  `--user-data-dir=${userDataDir}`,
-  `--remote-debugging-port=${port}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome",
-  fixturePath,
-], { stdio: "ignore", env: electronEnv() });
+await host.launch([fixturePath]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function electronEnv() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith("npm_") || key === "NODE_OPTIONS" || key === "ELECTRON_RUN_AS_NODE") delete env[key];
-  }
-  env.ELECTRON_NO_ATTACH_CONSOLE = "1";
-  return env;
-}
 
 function connect(url) {
   const ws = new WebSocket(url);
@@ -133,7 +110,7 @@ try {
   for (let attempt = 0; attempt < 60 && !workbench; attempt++) {
     await sleep(1000);
     const targets = await fetch(`http://127.0.0.1:${port}/json`).then((response) => response.json()).catch(() => []);
-    workbench = targets.find((target) => target.type === "page" && /workbench\.html/.test(target.url));
+    workbench = targets.find((target) => host.isWorkbench(target));
   }
   if (!workbench) throw new Error("Workbench target not found");
   const wb = connect(workbench.webSocketDebuggerUrl);
@@ -228,7 +205,7 @@ try {
     // The custom editor's webview may be visible before it receives focus.
     // Compare ACTIVE selections on both surfaces, not stock-active/live-idle.
     const targets = await fetch(`http://127.0.0.1:${port}/json`).then(response => response.json());
-    for (const target of targets.filter(target => target.type !== 'service_worker' && /vscode-webview/.test(target.url))) {
+    for (const target of targets.filter(host.isWebview)) {
       const client = connect(target.webSocketDebuggerUrl); await client.ready;
       const focused = await evaluate(client, `JSON.stringify((() => {
         const roots = [document, ...Array.from(document.querySelectorAll('iframe')).map(f => { try { return f.contentDocument; } catch { return null; } }).filter(Boolean)];
@@ -244,6 +221,5 @@ try {
     await toggle(true);
   }
 } finally {
-  child.kill("SIGTERM");
-  await sleep(500);
+  await host.stop();
 }

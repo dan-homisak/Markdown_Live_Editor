@@ -86,7 +86,7 @@ What the worktrees of one computer still share:
 
 | Shared | How it is kept apart |
 | --- | --- |
-| The desktop, which host checks take over | Each host check waits for a lock (`scripts/shared-lock.mjs`), so checks from several worktrees run one after another. Waiting is normal; do not stop another agent's check |
+| The desktop, which host checks take over with `--desktop` | Each such check waits for a lock (`scripts/shared-lock.mjs`), so checks from several worktrees run one after another. Waiting is normal; do not stop another agent's check |
 | The extension installed in VS Code | Finished work only (A36). Installing takes a lock too, and an older `main` is refused |
 | The stash | Do not use it; commit on the branch instead |
 | The list of private names | Read from the main checkout, because git ignores it |

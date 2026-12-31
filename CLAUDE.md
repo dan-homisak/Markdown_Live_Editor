@@ -23,8 +23,8 @@ copy of the architecture, the command list, the decisions or the invariants here
 - Screenshots are evidence only when you opened them. Read the PNG files the host checks save in
   `qa/` with the Read tool before describing what the editor looks like. They show local paths,
   so they are never committed and their paths are never copied into a document.
-- The host checks open a VS Code window on the desktop and take the foreground for up to two
-  minutes. Run them when the change needs them, one at a time.
+- The host checks run without a window by default (A57). With `--desktop` they take the foreground,
+  one at a time: use it before a merge, and for what a browser cannot show.
 - Keep durable project facts in the versioned documents. Personal auto-memory is not a substitute
   for accepted decisions, PROGRESS or verification evidence.
 - Keep permission protections enabled. Never enable a bypass mode to work around a failed action.
