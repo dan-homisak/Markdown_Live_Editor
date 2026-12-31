@@ -120,3 +120,5 @@ Status: closed · Updated: 2026-12-31
 - Learned: the rendering check pressed the shortcut after a fixed time and twice found no editor on a very busy computer. `main` and
   this branch open equally fast. It waits for the button and the editor now.
 - Open: the license texts of the libraries inside `harper.wasm`, before the extension is published (PROGRESS, known gaps).
+- Done afterwards, on branch `engine-licenses`: the license texts of the 66 libraries are in the notices, from the registry's archives,
+  and the bundle record fails when one is missing.

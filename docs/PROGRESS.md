@@ -1683,6 +1683,8 @@ selected word. The README and section 15 of the spec describe it, ARCHITECTURE h
 - The engine alone was not good enough. Its order of corrections put the right word first for fewer common misspellings, some of its
   rules are nearly always wrong on Markdown, and one took misspellings away from the spelling rule. `src/host/proofreader.ts` and
   `src/host/proofingRanking.ts` correct this: the right word is first for 122 of 127 common misspellings.
+- The license texts of the 66 Rust libraries in the engine's file were taken from the archives the Rust registry publishes, each checked
+  against its checksum. `scripts/record-markdown-bundle-impact.mjs` fails when the file names a library without a text.
 - On 61,397 characters of this repository's own documents the grammar rules that are on found three things.
 - The right-click menus may now be as high as the window, because the table's menu no longer fitted, and mark the chosen row by a
   border in high contrast.
@@ -1719,9 +1721,8 @@ Not exercised: Windows, Linux, a remote window, a screen reader, and a real inpu
 - **The underline is not the stock squiggle to the pixel** (milestone 28). It has the stock one's place, height and color, but a
   period of 5.4 px instead of 6, and rounder, thinner strokes. The stock one is a picture, which the page's policy does not allow, and
   a table cell can only have a text decoration.
-- **The license texts of the libraries compiled into the engine are not in the package** (milestone 28). `THIRD_PARTY_NOTICES.md` names
-  the libraries that `harper.wasm` itself names, with their licenses and where their texts are. `harper.js` does not bring the
-  texts. They have to be added before the extension is published.
+- **The list of libraries compiled into the engine may not be complete** (milestone 28). `THIRD_PARTY_NOTICES.md` has the license
+  texts of the 66 that `harper.wasm` names. `harper.js` brings no list, and a library that leaves no name in the file is not found.
 - **The first correction is sometimes not the right word** (milestone 28): `basicly` offers `basic`, and `workd` never offers
   `worked`, because the engine does not. A misspelling that is a word itself, such as `planed`, is not found.
 
