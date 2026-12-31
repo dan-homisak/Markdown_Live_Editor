@@ -1,6 +1,6 @@
 # Progress and handoff
 
-Updated: 2026-12-30.
+Updated: 2026-12-31.
 
 ## Actual repository state
 
@@ -1670,6 +1670,25 @@ On macOS with VS Code 1.150:
   `qa/edh-live.png`.
 
 Not exercised: Windows, Linux, a remote window, where the saves are not listed, and a repository with a very long history.
+
+## Milestone 28: a host check without a window (2026-12-31)
+
+A trial of P16. The save and typing check has a `--hidden` option that runs it in headless Chrome against the VS Code server
+(`scripts/hidden-host.mjs`). The extension is unchanged.
+
+On macOS with VS Code 1.151:
+
+- Hidden: 15 runs of 15 pass, with LF and CRLF, up to three at once, about 12 s each. In the desktop window: 3 of 3, 8 to 10 s each.
+- Two defects were put back in copies of the tree, one at a time: a snapshot sent for a save, and no restore after an acknowledgement.
+  Both ways of running fail on the same assertion for each.
+- The front application, sampled each second during a hidden session, never changed.
+- The first two lines of a plain document start within 0.3 px of the stock editor's in the same hidden window, and a table is
+  rendered. The picture was opened. This was measured once by hand; no check asserts it.
+- `npm test`: 316 pass, and both bundle checks.
+
+Not exercised: the other host checks without a window, Windows and Linux, and a computer without a network connection.
+
+Next: a driver that the host checks share, with the hidden launch as one of its two ways to start, then the other checks one by one.
 
 ## Known gaps and findings
 

@@ -1,6 +1,6 @@
 # Test plan
 
-Updated: 2026-12-30. What is tested, by which suite, when each suite runs, and whether it passes
+Updated: 2026-12-31. What is tested, by which suite, when each suite runs, and whether it passes
 today. [AGENTS.md](../AGENTS.md) names the commands; this document says which ones a change
 needs. Results of the last full run are in [PROGRESS](PROGRESS.md).
 
@@ -112,6 +112,20 @@ they are started from several worktrees; the others wait and say so.
 | `scripts/check-markdown-host-lifecycle.mjs` | Provider callbacks under reordered permission queries, no document snapshot for a change event without content changes, an edit and an Undo refused for a document that is read-only by its file system, by `files.readonlyInclude` or because an extension only provides its text, and the session of a comparison: a stale edit refused, an original that VS Code released or that is missing, nothing remembered, closed ones forgotten, no listener left; without a VS Code process | Passes, in `npm test` |
 | `scripts/record-markdown-bundle-impact.mjs` | Inventories what esbuild bundled, preserves license notices, records sizes locally | Tool |
 | `scripts/benchmark-markdown-rendering.mjs`, `scripts/benchmark-markdown-release.mjs` | CPU cost of classification, without an editor | Not run since 0.1.174 |
+
+### Without a window
+
+`node scripts/edh-save-sync-check.mjs --hidden` runs the same assertions with no window on the desktop,
+through `scripts/hidden-host.mjs`: Microsoft's VS Code server with this checkout linked as an installed
+extension, opened in headless Chrome. It takes no lock, so several runs can go on at once. It is a trial
+(P16): the gate is still the run in a desktop window, and no other check has the option.
+
+- It needs Chrome, or `MLRT_CHROME_BIN`, and the server, which `code serve-web` downloads after its license
+  is accepted. Start that once with `--cli-data-dir .vscode-test/web-server/cli` in the main checkout and
+  open its address, or set `MLRT_CODE_SERVER` to a server's folder.
+- A released server ignores `extensionDevelopmentPath`, and starts in Restricted Mode, where the extension is
+  off, unless workspace trust is disabled. The launcher handles both.
+- It says nothing about the desktop application's own menus, clipboard and focus.
 
 `scripts/edh-isolation.mjs` holds what every host check shares. It finds the VS Code executable:
 `MLRT_CODE_BIN` if set, then a copy under `.vscode-test/isolated-code`, then the standard install
@@ -284,6 +298,7 @@ focus.
   table: rendered tables are taller than their source. Further down it compares the two sides
   with each other.
 - No linter (Q06).
+- Host checks in a desktop window leave their temporary profile behind. They add up to gigabytes.
 - OS input methods and screen readers are covered only by synthetic checks.
 - The paste cases use rich content written for the check, in the shapes a VS Code editor, a
   bare preformatted block and a Markdown editor's rendering take. What the real applications

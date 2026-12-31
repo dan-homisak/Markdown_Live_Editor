@@ -118,6 +118,7 @@ accepted decision.
 | P13 | Contribute a language default that sets `files.trimTrailingWhitespace` to `false` for Markdown, so that an auto-save no longer removes the space under the caret | Not carried out, and no longer recommended: VS Code 1.150 fixed the cause. On an auto-save it now leaves a document alone while a custom editor shows it. Checked 2026-12-29: six auto-saves of six kept the space, with trimming on. The default would still stop trimming on a save by key, in the stock editor as well, which is a cost without a gain there. It would help only on older versions: 1.146 trimmed, the versions between were not tried |
 | P14 | Paste rich text as plain text when the caret is inside a fenced code block or inline code | Done 2026-12-29 under A38 |
 | P15 | Two settings on GitHub that follow from A49: delete a branch by itself once its pull request is merged, so that the unmerged branches are exactly the work in progress; and refuse force pushes on every branch, so that one computer cannot overwrite what another pushed | Done 2026-12-30 under A50 |
+| P16 | Run most host checks without a window, in headless Chrome against the VS Code server, and keep a short run in the desktop application before a merge for looks, clipboard and focus. A check moves only after its hidden run fails on the same deliberate defect as its desktop run | Trial done 2026-12-31 with the save and typing check (milestone 28 in [PROGRESS](PROGRESS.md)). Moving the gates is not decided |
 
 ## Open questions
 

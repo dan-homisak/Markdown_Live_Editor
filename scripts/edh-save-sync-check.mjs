@@ -5,39 +5,49 @@
 // the settings below turn off everything that would.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { launchHidden } from "./hidden-host.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-save-sync-"));
 const qa = path.join(repo, "qa");
-const port = 9700 + Math.floor(Math.random() * 100);
+// --hidden runs in headless Chrome against the VS Code server. Only the other way needs the desktop,
+// and importing edh-isolation waits for it.
+const hidden = process.argv.includes("--hidden");
+const { edhLaunchFlags, edhSettings, freePort, resolveEdhExecutable } = hidden ? { edhSettings: {} } : await import("./edh-isolation.mjs");
 const crlf = process.argv.includes("--crlf");
 const edits = 300;
 await mkdir(path.join(profile, "User"), { recursive: true });
 await mkdir(qa, { recursive: true });
-await writeFile(path.join(profile, "User/settings.json"), JSON.stringify({ ...edhSettings,
+const settings = { ...edhSettings,
   "workbench.startupEditor": "none", "window.restoreWindows": "none",
   "security.workspace.trust.enabled": false, "editor.wordWrap": "on",
   // Only the saves this check sends happen, and none of them changes the text.
   "files.autoSave": "off", "files.trimTrailingWhitespace": false,
   "files.insertFinalNewline": false, "files.trimFinalNewlines": false, "editor.formatOnSave": false,
-}));
+};
+await writeFile(path.join(profile, "User/settings.json"), JSON.stringify(settings));
 const file = path.join(profile, "SaveSync.md");
 const source = "# Saving while typing\n\n| Name | Note |\n| --- | --- |\n| a | b |\n\nA paragraph of ordinary text.\n\n";
 await writeFile(file, crlf ? source.replace(/\n/g, "\r\n") : source);
 const normalize = text => text.replace(/\r\n?/g, "\n");
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-const child = spawn(resolveEdhExecutable(repo), [...edhLaunchFlags,
-  `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${path.join(profile, "extensions")}`, `--remote-debugging-port=${port}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", file,
-], { env, stdio: "ignore", windowsHide: true });
+async function launchDesktop() {
+  const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
+  delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
+  const port = await freePort();
+  const child = spawn(resolveEdhExecutable(repo), [...edhLaunchFlags,
+    `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
+    `--extensions-dir=${path.join(profile, "extensions")}`, `--remote-debugging-port=${port}`,
+    "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", file,
+  ], { env, stdio: "ignore", windowsHide: true });
+  return { port, isWorkbench: target => /workbench\.html/.test(target.url), stop: async () => { child.kill(); } };
+}
+const host = hidden ? await launchHidden({ repo, profile, file, settings }) : await launchDesktop();
+const { port } = host;
 const sockets = new Set();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function targets() { return (await fetch(`http://127.0.0.1:${port}/json`)).json(); }
@@ -102,7 +112,7 @@ const liveExpression = body => `(async () => {
 const results = {};
 let wb;
 try {
-  const target = await until(async () => (await targets().catch(() => [])).find(t => /workbench\.html/.test(t.url)), "workbench");
+  const target = await until(async () => (await targets().catch(() => [])).find(host.isWorkbench), "workbench");
   wb = await connect(target);
   await until(() => evaluate(wb, "!!document.querySelector('.monaco-editor .view-lines .view-line')"), "source editor");
   await sleep(2200);
@@ -322,5 +332,6 @@ try {
 } finally {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   for (const ws of sockets) ws.close();
-  child.kill();
+  await host.stop();
+  if (hidden) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
