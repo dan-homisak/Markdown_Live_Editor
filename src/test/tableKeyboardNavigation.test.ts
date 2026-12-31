@@ -19,8 +19,9 @@ const packageJson = JSON.parse(
   fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
 ) as {
   contributes?: {
-    configuration?: {
-      properties?: Record<
+    configuration?: Array<{
+      title: string;
+      properties: Record<
         string,
         {
           type?: unknown;
@@ -30,12 +31,12 @@ const packageJson = JSON.parse(
           markdownDescription?: unknown;
         }
       >;
-    };
+    }>;
   };
 };
 
 const setting =
-  packageJson.contributes?.configuration?.properties?.[
+  packageJson.contributes?.configuration?.find((section) => section.title === "Tables")?.properties[
     "markdownLiveRenderTables.tableNavigation.modifierKey"
   ];
 assert.ok(setting, "expected the table-navigation modifier setting");

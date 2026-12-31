@@ -19,7 +19,7 @@ export const dateSuggestions: SuggestSource = {
 
 function dateRow(item: DateSuggestion, typed: string, settings: DateSettings): SuggestRow {
   const { kind, label, detail, matches, value } = item;
-  return { type: kind, label, detail, matches,
+  return { type: kind, label, detail, writes: "detail", matches,
     choose(place, keepWords) {
       // The picker writes over the trigger itself, once a date is picked.
       if (kind === "pick" || !value) return "pick";

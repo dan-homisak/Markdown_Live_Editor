@@ -227,227 +227,317 @@
         "when": "activeCustomEditorId == 'Markdown Diff Editor'"
       }
     ],
-    "configuration": {
-      "title": "Markdown Live Editor",
-      "properties": {
-        "markdownLiveRenderTables.lineHighlight.enabled": {
-          "type": "boolean",
-          "default": false,
-          "description": "Highlight the active line outside rendered tables in the Markdown Live Editor. Table highlighting and editing are unchanged."
-        },
-        "markdownLiveRenderTables.occurrenceHighlight.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "Highlight other occurrences of the word at the caret, or of the selected text, throughout the document (including rendered table cells), like VS Code. Uses the theme's colors for each: the word highlight for the word at the caret, the selection highlight for selected text."
-        },
-        "markdownLiveRenderTables.diff.openAutomatically": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show comparisons of Markdown files rendered when they open, for example from Source Control. The eye button in the title bar switches between rendered and raw. A comparison another extension waits on, such as an edit to approve, always opens raw."
-        },
-        "markdownLiveRenderTables.debug": {
-          "type": "boolean",
-          "default": false,
-          "description": "Write live editor cursor, focus, and source edit diagnostics to the Markdown Live Editor output channel."
-        },
-        "markdownLiveRenderTables.tableNavigation.modifierKey": {
-          "type": "string",
-          "scope": "window",
-          "default": "F2",
-          "markdownDescription": "Key or combination to hold while pressing an arrow key to move to an adjacent rendered table cell. Examples: `F2`, `Control`, `Alt+Shift`, `Ctrl+Space`, `KeyQ`, `Numpad0`. Accepts keyboard key/code names; the chosen key is reserved while editing cells."
-        },
-        "markdownLiveRenderTables.tableLayout.typingResizeDelay": {
-          "type": "number",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 5000,
-          "markdownDescription": "Milliseconds that typing in a table cell must pause before the table's column widths are recalculated. While the delay runs the columns keep their widths and text that outgrows its cell wraps inside it. `0` resizes the columns on every keystroke. Moving to another cell always resizes at once."
-        },
-        "markdownLiveRenderTables.clipboard.defaultCopyMode": {
-          "type": "string",
-          "enum": [
-            "smart",
-            "rich",
-            "plain",
-            "markdown"
-          ],
-          "default": "smart",
-          "description": "Default representation used by Copy in the Markdown Live Editor. Smart keeps lists inside spreadsheet cells; Rich preserves semantic lists for word processors."
-        },
-        "markdownLiveRenderTables.clipboard.defaultPasteMode": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "rich",
-            "plain",
-            "markdown"
-          ],
-          "default": "auto",
-          "description": "Default interpretation used by Paste in the Markdown Live Editor. Automatic prefers lossless internal data, then HTML, Markdown, and plain text."
-        },
-        "markdownLiveRenderTables.markdownRendering.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "Use Obsidian-style Live Preview: hide inactive Markdown syntax, reveal it at the caret, render properties/callouts/code, and enable task, list, and link controls. Disable to restore ordinary non-table source editing; rendered tables remain available."
-        },
-        "markdownLiveRenderTables.markdownRendering.showHeadingMarkers": {
-          "type": "boolean",
-          "default": true,
-          "description": "Always show heading # markers in the Markdown Live Editor. Disable to hide them in inactive headings and reveal them while editing. Heading colors and text size are preserved."
-        },
-        "markdownLiveRenderTables.tableShortcuts.insertRowBelow": {
-          "type": "string",
-          "default": "Ctrl+Enter",
-          "markdownDescription": "Shortcut to insert a row below while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
-        },
-        "markdownLiveRenderTables.tableShortcuts.insertRowAbove": {
-          "type": "string",
-          "default": "Ctrl+Shift+Enter",
-          "markdownDescription": "Shortcut to insert a row above while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
-        },
-        "markdownLiveRenderTables.tableShortcuts.insertColumnRight": {
-          "type": "string",
-          "default": "Alt+Enter",
-          "markdownDescription": "Shortcut to insert a column right while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
-        },
-        "markdownLiveRenderTables.tableShortcuts.insertColumnLeft": {
-          "type": "string",
-          "default": "Alt+Shift+Enter",
-          "markdownDescription": "Shortcut to insert a column left while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
-        },
-        "markdownLiveRenderTables.noteTitles.templates": {
-          "type": "object",
-          "scope": "resource",
-          "additionalProperties": {
-            "type": "string"
+    "configuration": [
+      {
+        "title": "Editor",
+        "order": 1,
+        "properties": {
+          "markdownLiveRenderTables.markdownRendering.enabled": {
+            "order": 1,
+            "type": "boolean",
+            "default": true,
+            "description": "Use Obsidian-style Live Preview: hide inactive Markdown syntax, reveal it at the caret, render properties/callouts/code, and enable task, list, and link controls. Disable to restore ordinary non-table source editing; rendered tables remain available."
           },
-          "default": {
-            "Timestamp": "{{date:YYYYMMDDHHmm}}",
-            "Date": "{{date:YYYY-MM-DD}}"
+          "markdownLiveRenderTables.markdownRendering.showHeadingMarkers": {
+            "order": 2,
+            "type": "boolean",
+            "default": true,
+            "description": "Always show heading # markers in the Markdown Live Editor. Disable to hide them in inactive headings and reveal them while editing. Heading colors and text size are preserved."
           },
-          "markdownDescription": "Titles for new notes, by name. They are listed above the caret after `[[`, the first one nearest to it, and by **New Note from Title Template**. A title can hold `{{date}}`, `{{date:YYYY-MM-DD}}`, `{{date(next monday):MMM D}}`, `{{time}}`, `{{title}}` (the current note), `{{folder}}`, `{{workspace}}`, `{{heading}}` (the nearest one above), `{{property:NAME}}`, `{{selection}}`, `{{number}}` or `{{number:000}}` (the next unused one) and `{{random:4}}`. An empty title hides a template."
-        },
-        "markdownLiveRenderTables.noteTitles.shortcuts": {
-          "type": "object",
-          "scope": "resource",
-          "additionalProperties": {
-            "type": "string"
+          "markdownLiveRenderTables.lineHighlight.enabled": {
+            "order": 3,
+            "type": "boolean",
+            "default": false,
+            "description": "Highlight the active line outside rendered tables in the Markdown Live Editor. Table highlighting and editing are unchanged."
           },
-          "default": {},
-          "markdownDescription": "Shortcuts for the title templates, by the template's name: modifiers and a key, for example `Ctrl+Alt+T`. The title is inserted at the caret, in the link being typed or in a new one. In a table cell a table shortcut with the same keys comes first."
-        },
-        "markdownLiveRenderTables.newNotes.folder": {
-          "type": "string",
-          "scope": "resource",
-          "default": "",
-          "markdownDescription": "The folder for a note that following a wikilink creates, when the link names none, and for **New Note from Title Template** outside the Explorer. Empty is beside the note you are in; `/` is the root of the workspace folder."
-        },
-        "markdownLiveRenderTables.dates.enabled": {
-          "type": "boolean",
-          "scope": "resource",
-          "default": true,
-          "markdownDescription": "Offer dates while typing after `#markdownLiveRenderTables.dates.trigger#`, in the text and in table cells: `@tomorrow`, `@next friday`, `@in 5 days`, `@time:+15 minutes`. Text that is not a date is left alone."
-        },
-        "markdownLiveRenderTables.dates.trigger": {
-          "type": "string",
-          "scope": "resource",
-          "default": "@",
-          "markdownDescription": "What opens the list of dates. Empty turns it off.",
-          "maxLength": 10
-        },
-        "markdownLiveRenderTables.dates.format": {
-          "type": "string",
-          "scope": "resource",
-          "default": "YYYY-MM-DD",
-          "markdownDescription": "How a date is written, and the name of a day's note in its link. Uses the tokens of Obsidian's date settings: `YYYY`, `MM`, `MMMM`, `DD`, `Do`, `dddd`. Text in `[brackets]` is kept."
-        },
-        "markdownLiveRenderTables.dates.timeFormat": {
-          "type": "string",
-          "scope": "resource",
-          "default": "HH:mm",
-          "markdownDescription": "How a time is written, for example `HH:mm` or `h:mm A`."
-        },
-        "markdownLiveRenderTables.dates.separator": {
-          "type": "string",
-          "scope": "resource",
-          "default": " ",
-          "markdownDescription": "What stands between a date and its time."
-        },
-        "markdownLiveRenderTables.dates.appendTime": {
-          "type": "boolean",
-          "scope": "resource",
-          "default": true,
-          "markdownDescription": "Write the time as well when the words name one, as `now` and `today at 5pm` do."
-        },
-        "markdownLiveRenderTables.dates.weekStart": {
-          "type": "string",
-          "scope": "resource",
-          "default": "sunday",
-          "markdownDescription": "The first day of the week, for `this week`, `next week` and the date picker.",
-          "enum": [
-            "sunday",
-            "monday",
-            "tuesday",
-            "wednesday",
-            "thursday",
-            "friday",
-            "saturday"
-          ]
-        },
-        "markdownLiveRenderTables.dates.link": {
-          "type": "boolean",
-          "scope": "resource",
-          "default": true,
-          "markdownDescription": "Write dates as wikilinks: `[[2026-12-30]]`."
-        },
-        "markdownLiveRenderTables.dates.linkFolder": {
-          "type": "string",
-          "scope": "resource",
-          "default": "",
-          "markdownDescription": "The folder a date's link names, for example `journal`: `[[journal/2026-12-30]]`. Empty names none."
-        },
-        "markdownLiveRenderTables.dates.linkAlias": {
-          "type": "string",
-          "scope": "resource",
-          "default": "",
-          "markdownDescription": "The format of the text a date's link shows, for example `MMM D`: `[[2026-12-30|Dec 30]]`. Empty shows the link's own name."
-        },
-        "markdownLiveRenderTables.dates.suggestions": {
-          "type": "array",
-          "scope": "resource",
-          "default": [
-            "Now",
-            "Today",
-            "Yesterday",
-            "Tomorrow",
-            "In 1 hour",
-            "1 hour ago"
-          ],
-          "markdownDescription": "The dates listed before anything is typed after the trigger.",
-          "items": {
-            "type": "string"
+          "markdownLiveRenderTables.occurrenceHighlight.enabled": {
+            "order": 4,
+            "type": "boolean",
+            "default": true,
+            "description": "Highlight other occurrences of the word at the caret, or of the selected text, throughout the document (including rendered table cells), like VS Code. Uses the theme's colors for each: the word highlight for the word at the caret, the selection highlight for selected text."
+          },
+          "markdownLiveRenderTables.debug": {
+            "order": 5,
+            "type": "boolean",
+            "default": false,
+            "description": "Write live editor cursor, focus, and source edit diagnostics to the Markdown Live Editor output channel."
           }
-        },
-        "markdownLiveRenderTables.dates.showDatePicker": {
-          "type": "boolean",
-          "scope": "resource",
-          "default": true,
-          "markdownDescription": "Offer **Pick a date…** at the end of the list."
-        },
-        "markdownLiveRenderTables.dailyNotes.folder": {
-          "type": "string",
-          "scope": "resource",
-          "default": "",
-          "markdownDescription": "The folder of daily notes, for **Open Daily Note**. Empty is the root of the workspace folder."
-        },
-        "markdownLiveRenderTables.dailyNotes.format": {
-          "type": "string",
-          "scope": "resource",
-          "default": "YYYY-MM-DD",
-          "markdownDescription": "The name of a daily note, in the tokens of `#markdownLiveRenderTables.dates.format#`. A `/` names a folder: `YYYY/MM/YYYY-MM-DD`."
+        }
+      },
+      {
+        "title": "Dates",
+        "order": 2,
+        "properties": {
+          "markdownLiveRenderTables.dates.enabled": {
+            "order": 1,
+            "type": "boolean",
+            "scope": "resource",
+            "default": true,
+            "markdownDescription": "List dates while you type one in words after the trigger, in text and in table cells: `@tomorrow`, `@next friday`, `@in 5 days`, `@time:+15 minutes`. Text that is not a date is left alone."
+          },
+          "markdownLiveRenderTables.dates.trigger": {
+            "order": 2,
+            "type": "string",
+            "scope": "resource",
+            "default": "@",
+            "maxLength": 10,
+            "markdownDescription": "The character that opens the list of dates. Empty turns the list off."
+          },
+          "markdownLiveRenderTables.dates.format": {
+            "order": 3,
+            "type": "string",
+            "scope": "resource",
+            "default": "YYYY-MM-DD",
+            "markdownDescription": "How a date is written:\n\n- `YYYY-MM-DD` writes `2026-12-30`\n- `MMMM D, YYYY` writes `December 30, 2026`\n- `ddd D MMM` writes `Wed 30 Dec`\n\nText in `[brackets]` is kept as it is. When `#markdownLiveRenderTables.dates.link#` is on, this is also the name of the day's note."
+          },
+          "markdownLiveRenderTables.dates.appendTime": {
+            "order": 4,
+            "type": "boolean",
+            "scope": "resource",
+            "default": true,
+            "markdownDescription": "Write the time after the date when the words name one: `@now` writes `2026-12-30 15:49`. When off, it writes only `2026-12-30`."
+          },
+          "markdownLiveRenderTables.dates.timeFormat": {
+            "order": 5,
+            "type": "string",
+            "scope": "resource",
+            "default": "HH:mm",
+            "markdownDescription": "How a time is written: `HH:mm` writes `15:49`, `h:mm A` writes `3:49 PM`."
+          },
+          "markdownLiveRenderTables.dates.separator": {
+            "order": 6,
+            "type": "string",
+            "scope": "resource",
+            "default": " ",
+            "markdownDescription": "What stands between a date and its time."
+          },
+          "markdownLiveRenderTables.dates.link": {
+            "order": 7,
+            "type": "boolean",
+            "scope": "resource",
+            "default": false,
+            "markdownDescription": "Write dates as links to notes: `@today` writes `[[2026-12-30]]`. When off, dates are plain text: `2026-12-30`."
+          },
+          "markdownLiveRenderTables.dates.timeNote": {
+            "order": 8,
+            "type": "string",
+            "scope": "resource",
+            "default": "own",
+            "enum": [
+              "own",
+              "day"
+            ],
+            "enumItemLabels": [
+              "A note of its own",
+              "The note of the day"
+            ],
+            "markdownEnumDescriptions": [
+              "Each time is a different note: `[[2026-12-30 15-49|2026-12-30 15:49]]`.",
+              "The time is only the text shown: `[[2026-12-30|2026-12-30 15:49]]`."
+            ],
+            "markdownDescription": "Only for dates written as links (`#markdownLiveRenderTables.dates.link#`). The note that a date with a time links to. With **A note of its own**, `@now` writes `[[2026-12-30 15-49|2026-12-30 15:49]]`, so each time is a different note. With **The note of the day**, it writes `[[2026-12-30|2026-12-30 15:49]]`, which opens the same note as `@today`."
+          },
+          "markdownLiveRenderTables.dates.timeNoteFormat": {
+            "order": 9,
+            "type": "string",
+            "scope": "resource",
+            "default": "YYYY-MM-DD HH-mm",
+            "markdownDescription": "Only for dates written as links, when `#markdownLiveRenderTables.dates.timeNote#` is **A note of its own**. The name of that note. A file name cannot hold a `:`, so one becomes `-`."
+          },
+          "markdownLiveRenderTables.dates.linkFolder": {
+            "order": 10,
+            "type": "string",
+            "scope": "resource",
+            "default": "",
+            "markdownDescription": "Only for dates written as links (`#markdownLiveRenderTables.dates.link#`). The folder the link names: `journal` writes `[[journal/2026-12-30]]`. Empty names none."
+          },
+          "markdownLiveRenderTables.dates.linkAlias": {
+            "order": 11,
+            "type": "string",
+            "scope": "resource",
+            "default": "",
+            "markdownDescription": "Only for dates written as links (`#markdownLiveRenderTables.dates.link#`). The text a link to a day shows, as a date format: `MMM D` writes `[[2026-12-30|Dec 30]]`. Empty shows the name of the note."
+          },
+          "markdownLiveRenderTables.dates.weekStart": {
+            "order": 12,
+            "type": "string",
+            "scope": "resource",
+            "default": "sunday",
+            "enum": [
+              "sunday",
+              "monday",
+              "tuesday",
+              "wednesday",
+              "thursday",
+              "friday",
+              "saturday"
+            ],
+            "markdownDescription": "The first day of the week, for `this week`, `next week` and the date picker."
+          },
+          "markdownLiveRenderTables.dates.suggestions": {
+            "order": 13,
+            "type": "array",
+            "scope": "resource",
+            "default": [
+              "Now",
+              "Today",
+              "Yesterday",
+              "Tomorrow",
+              "In 1 hour",
+              "1 hour ago"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "markdownDescription": "The dates listed when nothing is typed after the trigger yet. Any date in words can be added, for example `Next week` or `In 3 days`."
+          },
+          "markdownLiveRenderTables.dates.showDatePicker": {
+            "order": 14,
+            "type": "boolean",
+            "scope": "resource",
+            "default": true,
+            "markdownDescription": "Offer **Pick a date…**, a small calendar, at the end of the list."
+          }
+        }
+      },
+      {
+        "title": "New Notes",
+        "order": 3,
+        "properties": {
+          "markdownLiveRenderTables.noteTitles.templates": {
+            "order": 1,
+            "type": "object",
+            "scope": "resource",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {
+              "Timestamp": "{{date:YYYYMMDDHHmm}}",
+              "Date": "{{date:YYYY-MM-DD}}"
+            },
+            "markdownDescription": "Titles for new notes. The item is the name you see in the list, the value is the title it writes. The list opens above the caret after `[[`, with the first template nearest to the caret, and in **New Note from Title Template**.\n\nA title can hold:\n\n- `{{date}}`, or `{{date:YYYY-MM-DD}}` in a format of its own\n- `{{date(next monday):MMM D}}`: another day, in words\n- `{{time}}`, or `{{time:HHmm}}`\n- `{{title}}`, `{{folder}}`, `{{workspace}}`: the current note, its folder, the workspace folder\n- `{{heading}}`: the nearest heading above the caret\n- `{{property:status}}`: a property of the current note\n- `{{selection}}`: the selected text\n- `{{number}}`, or `{{number:000}}`: the next number not in use\n- `{{random:4}}`: random letters and digits\n\nTo hide a template that is there from the start, give it an empty value."
+          },
+          "markdownLiveRenderTables.noteTitles.shortcuts": {
+            "order": 2,
+            "type": "object",
+            "scope": "resource",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "markdownDescription": "Keyboard shortcuts for title templates. The item is the name of a template in `#markdownLiveRenderTables.noteTitles.templates#`, the value is the key, for example `Ctrl+Alt+T`. It writes the title at the caret, in the link being typed or in a new one. In a table cell a table shortcut with the same key comes first."
+          },
+          "markdownLiveRenderTables.newNotes.folder": {
+            "order": 3,
+            "type": "string",
+            "scope": "resource",
+            "default": "",
+            "markdownDescription": "Where a new note goes when its link names no folder, and for **New Note from Title Template** outside the Explorer. Empty is beside the note you are in; `/` is the root of the workspace folder."
+          },
+          "markdownLiveRenderTables.dailyNotes.folder": {
+            "order": 4,
+            "type": "string",
+            "scope": "resource",
+            "default": "",
+            "markdownDescription": "The folder of the notes that **Open Daily Note** opens. Empty is the root of the workspace folder. For dates written as links to name the same notes, set `#markdownLiveRenderTables.dates.linkFolder#` to the same folder."
+          },
+          "markdownLiveRenderTables.dailyNotes.format": {
+            "order": 5,
+            "type": "string",
+            "scope": "resource",
+            "default": "YYYY-MM-DD",
+            "markdownDescription": "The name of a daily note, as a date format. A `/` names a folder: `YYYY/MM/YYYY-MM-DD`."
+          }
+        }
+      },
+      {
+        "title": "Tables",
+        "order": 4,
+        "properties": {
+          "markdownLiveRenderTables.tableLayout.typingResizeDelay": {
+            "order": 1,
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 5000,
+            "markdownDescription": "Milliseconds that typing in a table cell must pause before the table's column widths are recalculated. While the delay runs the columns keep their widths and text that outgrows its cell wraps inside it. `0` resizes the columns on every keystroke. Moving to another cell always resizes at once."
+          },
+          "markdownLiveRenderTables.tableNavigation.modifierKey": {
+            "order": 2,
+            "type": "string",
+            "scope": "window",
+            "default": "F2",
+            "markdownDescription": "Key or combination to hold while pressing an arrow key to move to an adjacent rendered table cell. Examples: `F2`, `Control`, `Alt+Shift`, `Ctrl+Space`, `KeyQ`, `Numpad0`. Accepts keyboard key/code names; the chosen key is reserved while editing cells."
+          },
+          "markdownLiveRenderTables.tableShortcuts.insertRowBelow": {
+            "order": 3,
+            "type": "string",
+            "default": "Ctrl+Enter",
+            "markdownDescription": "Shortcut to insert a row below while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
+          },
+          "markdownLiveRenderTables.tableShortcuts.insertRowAbove": {
+            "order": 4,
+            "type": "string",
+            "default": "Ctrl+Shift+Enter",
+            "markdownDescription": "Shortcut to insert a row above while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
+          },
+          "markdownLiveRenderTables.tableShortcuts.insertColumnRight": {
+            "order": 5,
+            "type": "string",
+            "default": "Alt+Enter",
+            "markdownDescription": "Shortcut to insert a column right while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
+          },
+          "markdownLiveRenderTables.tableShortcuts.insertColumnLeft": {
+            "order": 6,
+            "type": "string",
+            "default": "Alt+Shift+Enter",
+            "markdownDescription": "Shortcut to insert a column left while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
+          }
+        }
+      },
+      {
+        "title": "Copy and Paste",
+        "order": 5,
+        "properties": {
+          "markdownLiveRenderTables.clipboard.defaultCopyMode": {
+            "order": 1,
+            "type": "string",
+            "enum": [
+              "smart",
+              "rich",
+              "plain",
+              "markdown"
+            ],
+            "default": "smart",
+            "description": "Default representation used by Copy in the Markdown Live Editor. Smart keeps lists inside spreadsheet cells; Rich preserves semantic lists for word processors."
+          },
+          "markdownLiveRenderTables.clipboard.defaultPasteMode": {
+            "order": 2,
+            "type": "string",
+            "enum": [
+              "auto",
+              "rich",
+              "plain",
+              "markdown"
+            ],
+            "default": "auto",
+            "description": "Default interpretation used by Paste in the Markdown Live Editor. Automatic prefers lossless internal data, then HTML, Markdown, and plain text."
+          }
+        }
+      },
+      {
+        "title": "Comparisons",
+        "order": 6,
+        "properties": {
+          "markdownLiveRenderTables.diff.openAutomatically": {
+            "order": 1,
+            "type": "boolean",
+            "default": true,
+            "description": "Show comparisons of Markdown files rendered when they open, for example from Source Control. The eye button in the title bar switches between rendered and raw. A comparison another extension waits on, such as an edit to approve, always opens raw."
+          }
         }
       }
-    },
+    ],
     "customEditors": [
       {
         "viewType": "markdownLiveRenderTables.liveEditor",

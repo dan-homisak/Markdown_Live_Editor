@@ -14,7 +14,7 @@ Updated: 2026-12-30.
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
   rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
   the kept preview of milestone 21, the corrections of milestone 22, and titles, dates, links in
-  cells and new notes of milestone 24.
+  cells and new notes of milestone 24, corrected in milestone 26.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1602,6 +1602,43 @@ On macOS with VS Code 1.150:
   change as well.
 
 Not exercised: Windows and Linux, where the keys worked before through the browser.
+
+## Milestone 26: plain dates, notes for times, narrower lists, settings in sections (2026-12-30)
+
+Decision A55. The spec has the contract in section 14, the README the use.
+
+- A date after the trigger is plain text unless `dates.link` is on. That default was on in milestone 24.
+- With links on, `@now` linked to the note of its day, so a time could not have a note of its own. It now
+  links to one, named after the new `dates.timeNoteFormat`; the new `dates.timeNote` can set it back.
+- The lists after `@` and `[[` were 430 pixels wide with their details at the far edge. They are as wide as their
+  rows, at most 40 characters for notes and 46 for dates and titles, in two columns with a gap of three
+  characters. What a row writes is in the color of links.
+- The settings stand in six sections, in the order they are used, and their descriptions show what a value
+  writes. No setting was renamed. The two new ones are the only additions.
+- A defect found by the checks, older than this milestone: when a change from outside brought back a text that an
+  Undo was known for, the text took the keyboard from an open date picker or find box, and moved the caret. Neither happens now.
+- Spaces that vanish at the ends of lines on save were traced to VS Code's Format on Save with Prettier, which
+  runs for custom editors too. The editor itself removes none. The README says how to keep them.
+
+### Verification
+
+On macOS with VS Code 1.150, on the finished tree with milestone 25 merged in:
+
+- `npm test`: 305 unit tests pass, and both bundle checks. A new test compares the settings in the manifest with the
+  defaults in the code and with the table in the README.
+- `scripts/edh-titles-dates-check.mjs`: 74 of 74 cases. An earlier run as a whole failed one, which led to the defect above;
+  the case written for it failed before the correction.
+- `scripts/edh-wikilink-check.mjs`: 18 of 18. The comparison, visual, structure-control, toggle, save-and-typing, editing-surface,
+  editor-state, find, rendering (27 of 27), whole-surface release (17 of 17) and properties (5 of 5) checks pass.
+- `npm run test:agent`, `npm run check:docs` and `npm run check:privacy`: no problems.
+- Measured at a font of 14 pixels: the lists are 294 to 353 pixels wide, with a gap of 25. The blue text has a contrast of at least
+  5.1 with its row in the dark, light and both high-contrast themes, on the chosen row and on the others.
+- Screenshots opened: the three lists in the text and in a cell, with short and long names and with a long date format; the
+  light and high-contrast themes; the settings page; `qa/edh-stock.png` beside `qa/edh-live.png`.
+- A review of the difference found that a long date was cut off in the narrower list, that the caret still moved under an open
+  picker, and that a picker format with a time named another note than `@now`. All three are corrected, each with a test.
+
+Not exercised: Windows and Linux in a real window, a screen reader, and a font with letters of different widths.
 
 ## Known gaps and findings
 
