@@ -1,12 +1,11 @@
 # Session 2026-12-30: plain dates, notes for times, narrower lists, clearer settings
 
-Status: open · Updated: 2026-12-30
+Status: closed · Updated: 2026-12-30
 
 ## State now
 
-- Working on: the follow-up to milestone 24, on the branch `dates-links-and-popups`.
-- Next step: run the titles check as a whole and the comparison and find checks on the final code, fill in the verification of
-  milestone 26 in PROGRESS, close this journal, merge the pull request, `./Build_and_Install`.
+- Working on: nothing. The work is recorded as milestone 26 in PROGRESS.
+- Next step: merge the pull request and run `./Build_and_Install`; the next steps of the project are in PROGRESS.
 - Waiting on a decision: nothing
 - Uncommitted: nothing
 - Installed: 0.1.269
@@ -52,3 +51,11 @@ Status: open · Updated: 2026-12-30
   matched a remembered Undo state, also while the date picker or the find box had it. The path for cells had the guard
   already. A new case of the titles check failed before the correction.
 - Learned: cases must set the picker's switch for links themselves, because the picker remembers it.
+
+### 4. Review, merge of milestone 25, final checks
+
+- Decided (agent): dates and titles take up to 46 characters, notes 40, so that a long date is shown in full.
+- Decided (agent): a time chosen in the picker links to the note that any other link to this time names.
+- Learned: a window check gives up after 30 minutes when another run keeps the desktop. Its log then ends with the lock's error,
+  which is no result of the check. Four checks ended that way and passed when run again.
+- Passed: every check named in milestone 26, on the tree with milestone 25 merged in.

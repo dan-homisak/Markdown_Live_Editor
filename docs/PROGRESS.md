@@ -1611,7 +1611,8 @@ Decision A55. The spec has the contract in section 14, the README the use.
 - With links on, `@now` linked to the note of its day, so a time could not have a note of its own. It now
   links to one, named after the new `dates.timeNoteFormat`; the new `dates.timeNote` can set it back.
 - The lists after `@` and `[[` were 430 pixels wide with their details at the far edge. They are as wide as their
-  rows, at most 40 characters for notes and 46 for dates and titles, in two columns with a gap of three characters. What a row writes is in the color of links.
+  rows, at most 40 characters for notes and 46 for dates and titles, in two columns with a gap of three
+  characters. What a row writes is in the color of links.
 - The settings stand in six sections, in the order they are used, and their descriptions show what a value
   writes. No setting was renamed. The two new ones are the only additions.
 - A defect found by the checks, older than this milestone: when a change from outside brought back a text that an
@@ -1621,7 +1622,23 @@ Decision A55. The spec has the contract in section 14, the README the use.
 
 ### Verification
 
-@@CHECKS@@
+On macOS with VS Code 1.150, on the finished tree with milestone 25 merged in:
+
+- `npm test`: 305 unit tests pass, and both bundle checks. A new test compares the settings in the manifest with the
+  defaults in the code and with the table in the README.
+- `scripts/edh-titles-dates-check.mjs`: 74 of 74 cases. An earlier run as a whole failed one, which led to the defect above;
+  the case written for it failed before the correction.
+- `scripts/edh-wikilink-check.mjs`: 18 of 18. The comparison, visual, structure-control, toggle, save-and-typing, editing-surface,
+  editor-state, find, rendering (27 of 27), whole-surface release (17 of 17) and properties (5 of 5) checks pass.
+- `npm run test:agent`, `npm run check:docs` and `npm run check:privacy`: no problems.
+- Measured at a font of 14 pixels: the lists are 294 to 353 pixels wide, with a gap of 25. The blue text has a contrast of at least
+  5.1 with its row in the dark, light and both high-contrast themes, on the chosen row and on the others.
+- Screenshots opened: the three lists in the text and in a cell, with short and long names and with a long date format; the
+  light and high-contrast themes; the settings page; `qa/edh-stock.png` beside `qa/edh-live.png`.
+- A review of the difference found that a long date was cut off in the narrower list, that the caret still moved under an open
+  picker, and that a picker format with a time named another note than `@now`. All three are corrected, each with a test.
+
+Not exercised: Windows and Linux in a real window, a screen reader, and a font with letters of different widths.
 
 ## Known gaps and findings
 
