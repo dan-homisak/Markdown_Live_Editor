@@ -113,7 +113,7 @@ Run from the repository root. Results of the last full run are in PROGRESS.
 | `npm run sync`, `npm run sync:check` | Fetch, bring the checkout up to date where that is safe, report work elsewhere; exit 1 while work here is not on the remote |
 | `npm ci` | Install the pinned dependencies from the lockfile |
 | `npm run typecheck` | Strict TypeScript, no output files |
-| `npm run compile` | Type check into `dist/`, then bundle the webview to `media/liveEditor.js`, the host to `dist/extension.js` and its diff worker to `dist/diffWorker.js` |
+| `npm run compile` | Type check into `dist/`, then bundle the webview to `media/liveEditor.js`, the host to `dist/extension.js` and its workers to `dist/diffWorker.js` and `dist/proofingWorker.js` |
 | `npm test` | Compile, run every unit test file with a pass/fail summary, then the two bundle checks |
 | `npm run test:host` | Compile, then stock-versus-live geometry, the table regressions and the keys in two real VS Code windows; about a minute |
 | `npm run test:host:rendering`, `npm run test:host:release` | Compile, then the Live Preview host suites; about a minute each |

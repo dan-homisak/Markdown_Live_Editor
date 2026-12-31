@@ -69,6 +69,8 @@ import {
 } from "./table/tableRangeSelection";
 import { syncTableSelectionOverlay } from "./table/tableSelectionOverlay";
 import { editorOwnsTarget, editorScope } from "./editorScope";
+import { proofingMenuAt } from "./proofing/proofing";
+import { addProofingRows, ProofingMenu, ProofingMenuRow } from "./proofing/proofingMenu";
 import {
   OFFICE_RICH_CELL_ALLOWED_ATTR,
   OFFICE_RICH_CELL_ALLOWED_TAGS,
@@ -510,16 +512,22 @@ export function installDocumentClipboard(
     if (!root.contains(event.target as Node)) return;
     const preservesSelection = shouldPreserveContextSelection(event);
     const insideTable = event.target instanceof Element && event.target.closest(".mlrt-table-widget");
+    const proofing = insideTable ? null : proofingMenuAt(view, event.clientX, event.clientY);
+    if (!preservesSelection && proofing?.first.length && !view.state.selection.main.empty) {
+      // The corrections are for the word under the pointer, and so is the rest of the menu.
+      const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      if (position !== null) view.dispatch({ selection: EditorSelection.cursor(position), userEvent: "select.pointer" });
+    }
     if (!preservesSelection && (insideTable || !view.state.selection.main.empty)) return;
     const extraActions = preservesSelection ? [] : [...contextActions?.(event) ?? []];
     if (!preservesSelection && !findCell(event.target) && !view.state.readOnly) {
       const position = editorDragPosition(view, event.clientX, event.clientY) ?? view.state.selection.main.head;
       extraActions.push({ label: "Insert table (2 × 2)", run: () => insertDefaultTable(view, position) });
     }
-    if (!atomicDocumentSelection(view) && extraActions.length === 0) return;
+    if (!atomicDocumentSelection(view) && extraActions.length === 0 && !proofing?.first.length) return;
     event.preventDefault();
     event.stopPropagation();
-    showDocumentMenu(doc, view, event.clientX, event.clientY, extraActions);
+    showDocumentMenu(doc, view, event.clientX, event.clientY, extraActions, proofing);
   };
 
   const shouldPreserveContextSelection = (event: MouseEvent): boolean => {
@@ -2698,6 +2706,7 @@ function showDocumentMenu(
   clientX: number,
   clientY: number,
   extraActions: readonly DocumentContextAction[] = [],
+  proofing: ProofingMenu | null = null,
 ): void {
   documentMenuClosers.get(doc)?.();
   const menu = doc.createElement("div");
@@ -2721,7 +2730,7 @@ function showDocumentMenu(
       close();
     }
   };
-  const add = (label: string, callback: () => void): void => {
+  const add = (label: string, callback: () => void): HTMLElement => {
     const item = doc.createElement("button");
     item.type = "button";
     item.className = "mlrt-clipboard-menu-item";
@@ -2772,7 +2781,14 @@ function showDocumentMenu(
       target?.focus();
     });
     menu.append(item);
+    return item;
   };
+  const addProofing = (rows: readonly ProofingMenuRow[] = []): void => addProofingRows(menu, rows, (label, action, run) => {
+    const item = add(label, run);
+    item.dataset.action = action;
+    return item;
+  });
+  addProofing(proofing?.first);
   extraActions.forEach(action => add(action.label, action.run));
   if (!view.state.selection.main.empty) {
   add("Cut / Move within document", () => {
@@ -2799,6 +2815,7 @@ function showDocumentMenu(
       new CustomEvent("mlrt:open-clipboard-settings", { bubbles: true }),
     ),
   );
+  addProofing(proofing?.last);
   const items = Array.from(
     menu.querySelectorAll<HTMLButtonElement>("button"),
   );
@@ -2829,7 +2846,8 @@ function showDocumentMenu(
       event.preventDefault(); event.stopPropagation(); close(true);
     }
   });
-  menu.focus({ preventScroll: true });
+  // On a word with an issue the best correction is chosen from the start: Enter takes it.
+  (proofing?.chooses ? items[0] : menu).focus({ preventScroll: true });
   documentMenuClosers.set(doc, close);
   doc.addEventListener("pointerdown", closeOnOutsidePointer, true);
 }

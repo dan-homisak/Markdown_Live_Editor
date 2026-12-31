@@ -1,6 +1,6 @@
 # Progress and handoff
 
-Updated: 2026-12-30.
+Updated: 2026-12-31.
 
 ## Actual repository state
 
@@ -14,14 +14,14 @@ Updated: 2026-12-30.
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
   rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
   the kept preview of milestone 21, the corrections of milestone 22, and titles, dates, links in
-  cells and new notes of milestone 24, corrected in milestone 26.
+  cells and new notes of milestone 24, corrected in milestone 26, and spelling and grammar in milestone 28.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
   frozen fixtures in `test/fixtures/`, hand-testing documents in `samples/`, all project
   documents under `docs/`, agent tooling in `.claude/`. `qa/` and `dist/` are local output.
 - Gates that pass: unit tests; the visual, structure-control, toggle, save-and-typing,
-  editing-surface, editor-state, find, wikilink, titles and dates, comparison, rendering and whole-surface release
+  editing-surface, editor-state, find, wikilink, titles and dates, spelling and grammar, comparison, rendering and whole-surface release
   host checks; the documentation and privacy checks; the agent tooling tests; and the install. They
   pass on macOS as well since 2026-12-29. Two host runs are not gates: the preview-only run, which reports a
   console warning, and the code-highlighting check, which times out on some runs. See
@@ -1671,7 +1671,59 @@ On macOS with VS Code 1.150:
 
 Not exercised: Windows, Linux, a remote window, where the saves are not listed, and a repository with a very long history.
 
+## Milestone 28: spelling and grammar (2026-12-31)
+
+Decision A57. Misspellings and grammar mistakes are underlined wherever the document holds prose, callouts, table cells and
+properties among them. The corrections are the first rows of the right-click menu, and stand in a card on hover and at a
+selected word. The README and section 15 of the spec describe it, ARCHITECTURE how it is built.
+
+- The engine is `harper.js` 3.2.0 (Apache-2.0), which brings copies of `fflate` 0.8.3, `mimic-fn` 4.0.0, `p-lazy` 5.0.0 and
+  `p-memoize` 7.1.1 (MIT). It runs offline in a worker thread, from `dist/proofingWorker.js` (200 KB) and `dist/harper.wasm`
+  (20.3 MB, 8.4 MB compressed). The webview grew by 57 KB before it is made smaller, the host by 10 KB.
+- The engine alone was not good enough. Its order of corrections put the right word first for fewer common misspellings, some of its
+  rules are nearly always wrong on Markdown, and one took misspellings away from the spelling rule. `src/host/proofreader.ts` and
+  `src/host/proofingRanking.ts` correct this: the right word is first for 122 of 127 common misspellings.
+- On 61,397 characters of this repository's own documents the grammar rules that are on found three things.
+- The right-click menus may now be as high as the window, because the table's menu no longer fitted, and mark the chosen row by a
+  border in high contrast.
+- The record of bundle sizes builds the webview with the flags of the real build now, and fails when a bundled file contains a copy
+  of a package whose notice is missing.
+
+### Verification
+
+On macOS with VS Code 1.151.1, on the finished tree:
+
+- `npm test`: 330 unit tests pass, and both bundle checks. `npm run test:agent` (75), `npm run check:docs` and `npm run check:privacy`:
+  no problems.
+- The spelling and grammar check passes, 48 of 48 cases: a misspelling of its own in each of 21 constructs, underlined and corrected with
+  right-click and Enter as one Undo step; keys, mouse, hover, double-click, the next issue, ignoring, the dictionary and the switches.
+- A review against the invariants found one blocker and eight defects, all fixed. The blocker: a table inside an HTML block was read as
+  prose, and Alt+F7 selected its hidden source. Seven are covered by a
+  host case or a unit test that failed before the fix. The other two are not: the install check now compares the two new files, and an
+  answer that arrives during composition waits, which was checked by reading only.
+- The underline stands where the stock squiggle does, within 0.3 px in text, in a callout's title and in a table cell.
+- Typing in a note of 10,000 lines, 186 keys each: a median of 25.3 ms a key to the next frame with checking on and off alike; 28.8 and
+  29.7 ms at 95 percent.
+- Pictures opened: the menus, the card and the underlines in the default, a light and a high-contrast theme, and the underline enlarged
+  beside the stock squiggle.
+- The visual, key, structure, toggle, save, editing surface, state, find, wikilink (18 of 18), title (74 of 74), comparison, rendering
+  (27 of 27) and release (17 of 17) checks pass.
+- The rendering check failed twice before its first step, with other programs using all of the processor: the editor had not opened. It
+  passed in the runs after. The cause is not proven. Opened 17 times each in turn, `main` and this branch took 13 to 458 ms and never
+  failed. The check now waits for the extension's button and for the editor, not a fixed time.
+
+Not exercised: Windows, Linux, a remote window, a screen reader, and a real input method.
+
 ## Known gaps and findings
+
+- **The underline is not the stock squiggle to the pixel** (milestone 28). It has the stock one's place, height and color, but a
+  period of 5.4 px instead of 6, and rounder, thinner strokes. The stock one is a picture, which the page's policy does not allow, and
+  a table cell can only have a text decoration.
+- **The license texts of the libraries compiled into the engine are not in the package** (milestone 28). `THIRD_PARTY_NOTICES.md` names
+  the libraries that `harper.wasm` itself names, with their licenses and where their texts are. `harper.js` does not bring the
+  texts. They have to be added before the extension is published.
+- **The first correction is sometimes not the right word** (milestone 28): `basicly` offers `basic`, and `workd` never offers
+  `worked`, because the engine does not. A misspelling that is a word itself, such as `planed`, is not found.
 
 - **The check of arrow keys in one exact table does not run** (milestone 25): `--arrow-navigation-only` cannot make the cell with four
   rows it needs, so the steps after that are not covered. It is run by hand only, and when it broke is not known.

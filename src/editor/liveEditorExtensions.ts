@@ -33,6 +33,7 @@ import { createTableCellFocusClassSync } from "./tableCellFocus";
 import { createTableDecorations } from "./tableDecorations";
 import { createTableHeightEstimateMetrics } from "./table/tableHeightEstimate";
 import { createOccurrenceHighlight, occurrenceHighlightCompartment } from "./occurrenceHighlight";
+import { createProofing, ProofingConfig } from "./proofing/proofing";
 import { createFindExtension, FindConfig } from "./find/find";
 import { createMultiCursorExtension, MultiCursorConfig } from "./multiCursor";
 import {
@@ -55,10 +56,13 @@ export interface LiveEditorOptions {
   /** Find and replace; left out, the editor has none. */
   find?: FindConfig;
   multiCursor?: MultiCursorConfig;
+  /** Spelling and grammar; left out, the editor has none. */
+  proofing?: ProofingConfig;
 }
 
 export const lineWrappingCompartment = new Compartment();
 export const lineHighlightCompartment = new Compartment();
+export const proofingCompartment = new Compartment();
 
 export function createLineHighlightAttributes(enabled: boolean): Extension {
   return EditorView.editorAttributes.of({
@@ -118,5 +122,6 @@ export function createLiveEditorExtensions(
     ),
     createTableDecorations(tableHeightEstimateMetrics),
     options.find ? createFindExtension(options.find) : [],
+    proofingCompartment.of(options.proofing ? createProofing(options.proofing) : []),
   ];
 }

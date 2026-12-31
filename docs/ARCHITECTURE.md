@@ -50,6 +50,7 @@ src/extension.ts  ->  dist/extension.js        src/webview/liveEditor.ts  ->  me
 | `src/editor/liveEditorExtensions.ts` | Assembles the CodeMirror extension set; the best single file for seeing what is installed and in which order |
 | `src/editor/table/` | Rendered table widgets: cell editing, range and multi-selection, clipboard, structure controls, layout, source writes |
 | `src/editor/suggest/` | Suggestions at the caret, in the text and in table cells: the controller, the two lists, the sources for links and dates, and the date picker |
+| `src/editor/proofing/` | Spelling and grammar in the page: what is asked and when, the underlines, going to the next issue (`src/editor/proofing/proofing.ts`), the card (`src/editor/proofing/proofingCard.ts`) and the rows of the two right-click menus (`src/editor/proofing/proofingMenu.ts`) |
 | `src/editor/markdown/` | Live Preview: syntax classification, concealment and reveal, blocks, lists, links, properties, code highlighting in the webview; which blocks an edit changed (`src/editor/markdown/markdownRenderTree.ts`), headings, footnotes and list numbers (`src/editor/markdown/markdownDocumentIndex.ts`), suggestions (`src/editor/markdown/markdownSuggestions.ts`), dimmed wikilinks (`src/editor/markdown/markdownWikiLinkStatus.ts`), and what counts as inside code (`src/editor/markdown/markdownCodeContext.ts`) |
 | `src/editor/` (top level) | Document clipboard and selection painting, geometry sync, theme, table boundary navigation, occurrence highlight, what cell highlights share (`src/editor/cellHighlight.ts`), the height of a row around its letters (`src/editor/rowMetrics.ts`), which of two editors on a page an event belongs to (`src/editor/editorScope.ts`), lines left out of view (`src/editor/hiddenLines.ts`), and refusing edits in a read-only document (`src/editor/readOnlyDocument.ts`) |
 | `src/editor/find/` | Find and replace: the query state, the controller that searches, highlights, navigates and replaces, and the widget |
@@ -313,6 +314,36 @@ is one, reads a note again after its watcher reports a save, and is dropped with
 users. For a tag request the note being edited counts by its current text instead, without its
 properties. A chosen entry is written by one ordinary transaction, so it reaches the host as an edit
 claim like any typing.
+
+## Spelling and grammar
+
+The engine is `harper.js`, WebAssembly that takes about 400 MB once it runs. It runs in a worker thread
+of the extension host, from a bundle of its own (`src/host/proofingWorker.ts`), started when a live
+editor first asks and ended with the last one (`src/host/proofingService.ts`, after the pattern of
+`src/host/diffService.ts`). The worker passes the engine's file, `dist/harper.wasm`, to it as bytes and
+refuses every other request, so it cannot reach the network. It is ended when it says nothing for 45
+seconds, and after three failures in a row it is not started again. A text that fails is asked about
+once more, alone, and then left, so it does not keep the others from being checked.
+
+- **Which text.** `src/shared/proseBlocks.ts` walks the syntax tree the editor already has and returns
+  the prose of the visible lines, block by block, each with a map from its letters to the source. Code
+  and other parts that are not prose become one stand-in, so that a sentence keeps its shape. A table
+  cell is read from its displayed value by the cell parser. The time for it is bounded and has tests.
+- **Questions.** The page posts `checkProse` with texts, never positions, and gets `proseIssues`. Both
+  sides keep answers by text, so scrolling back and Undo ask nothing. A question does not wait behind
+  edits and changes nothing. `rulesKey` names the settings an answer was given under; when they change,
+  the page drops its answers.
+- **Which issues.** `src/host/proofreader.ts` sorts the engine's rules into spelling, grammar and style,
+  leaves out rules that are mostly wrong on Markdown, adds accepted words and ranks the corrections
+  (`src/host/proofingRanking.ts`).
+- **Underlines.** Marks in the text. In a cell and in a callout's title at rest, which are not the
+  editor's text, they are CSS highlights, as occurrences are. Neither changes the layout.
+- **Writing.** `proseCorrection` turns a correction into the smallest edit of the source, or into none
+  when it would cross concealed syntax. The text writes a CodeMirror transaction, a cell goes through
+  `editTableCell`.
+- **Settings.** `proofingAction` asks the host to add a word, turn a rule off, ignore an issue or flip a
+  switch. `src/host/proofingSettings.ts` writes one after another and reads the lists of the user and of
+  the workspace together.
 
 ## Comparisons
 

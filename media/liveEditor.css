@@ -623,7 +623,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   position: absolute;
   z-index: 10000;
   min-width: 218px;
-  max-height: min(430px, 80vh);
+  /* As VS Code's own menus: all rows, as long as the window has the room. */
+  max-height: calc(100vh - 8px);
   overflow: auto;
   box-sizing: border-box;
   padding: 4px;
@@ -670,7 +671,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
 
 .mlrt-clipboard-menu-item:hover,
 .mlrt-clipboard-menu-item:focus {
-  outline: none;
+  /* A high-contrast theme has no background for the chosen row, only a border. */
+  outline: 1px solid var(--vscode-menu-selectionBorder, var(--vscode-contrastActiveBorder, transparent));
+  outline-offset: -1px;
   background: var(
     --vscode-menu-selectionBackground,
     var(--vscode-list-hoverBackground, rgba(90, 93, 94, 0.31))
@@ -1290,5 +1293,99 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   }
   .mlrt-table-find-ring-current {
     outline: 2px solid Highlight;
+  }
+}
+
+/* Spelling and grammar (src/editor/proofing). A wavy line in the theme's colors for an error and for
+   information, at the foot of the row, where VS Code draws a problem's (rowMetrics.ts has the sizes). It takes no
+   space, so no row moves. In a cell and in a callout's title at rest the text is not the editor's to mark, and a
+   highlight can only have a text decoration. The text has the same, so that the lines look alike. */
+.mlrt-proofing,
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-spelling"]::highlight(mlrt-proofing-spelling),
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-spelling"] *::highlight(mlrt-proofing-spelling),
+.mlrt-preview-callout-title::highlight(mlrt-proofing-spelling) {
+  text-decoration: underline wavy var(--vscode-editorError-foreground, #f14c4c) 1px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: max(1px, calc(var(--mlrt-row-height, 21px) - var(--mlrt-row-baseline, 14px) - 3.5px));
+}
+
+.mlrt-proofing-grammar,
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-grammar"]::highlight(mlrt-proofing-grammar),
+.mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-grammar"] *::highlight(mlrt-proofing-grammar),
+.mlrt-preview-callout-title::highlight(mlrt-proofing-grammar) {
+  text-decoration: underline wavy var(--vscode-editorInfo-foreground, #3794ff) 1px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: max(1px, calc(var(--mlrt-row-height, 21px) - var(--mlrt-row-baseline, 14px) - 3.5px));
+}
+
+.mlrt-proofing-reason {
+  max-width: 300px;
+  padding: 3px 9px 4px;
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.mlrt-clipboard-menu-item.mlrt-proofing-correction {
+  font-weight: 600;
+}
+
+.mlrt-proofing-voice {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.mlrt-proofing-card {
+  position: fixed;
+  z-index: 10000;
+  min-width: 150px;
+  max-width: 320px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-editorWidget-border, #454545));
+  border-radius: 5px;
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, #252526));
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-editorWidget-foreground, #cccccc));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  font: var(--vscode-font-size, 13px) var(--vscode-font-family, sans-serif);
+  user-select: none;
+}
+
+.mlrt-proofing-row {
+  display: block;
+  width: 100%;
+  min-height: 22px;
+  margin: 0;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mlrt-proofing-row-secondary {
+  font-weight: normal;
+}
+
+.mlrt-proofing-row[aria-selected="true"] {
+  outline: 1px solid var(--vscode-menu-selectionBorder, var(--vscode-contrastActiveBorder, transparent));
+  outline-offset: -1px;
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground, rgba(90, 93, 94, 0.31)));
+  color: var(--vscode-menu-selectionForeground, inherit);
+}
+
+@media (forced-colors: active) {
+  .mlrt-proofing-row[aria-selected="true"] {
+    outline: 1px solid Highlight;
   }
 }

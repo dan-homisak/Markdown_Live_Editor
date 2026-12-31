@@ -150,7 +150,7 @@ async function verifyInstalledPayload(version) {
   // The installed files must be byte for byte what this build produced. Comparing bytes needs
   // no upkeep; a list of marker strings used here before broke whenever a symbol was renamed.
   const media = (await readdir(path.join(projectDir, "media"))).map((name) => `media/${name}`);
-  for (const relativePath of [...media, "dist/extension.js", "dist/diffWorker.js", "dist/onig.wasm"]) {
+  for (const relativePath of [...media, "dist/extension.js", "dist/diffWorker.js", "dist/proofingWorker.js", "dist/harper.wasm", "dist/onig.wasm"]) {
     const built = await readFile(path.join(projectDir, relativePath));
     let installed;
     try {
