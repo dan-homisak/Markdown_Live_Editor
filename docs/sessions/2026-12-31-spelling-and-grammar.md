@@ -5,11 +5,11 @@ Status: open · Updated: 2026-12-31
 ## State now
 
 - Working on: spelling and grammar checking in the live editor, on branch `spelling-and-grammar`.
-- Next step: look at the card and the menus in a light and a high-contrast theme, measure typing speed with
-  and without checking, then PROGRESS milestone 28, `npm ci`, every gate, the review and the pull request.
+- Next step: finish the host checks (find, wikilinks, titles, spelling and grammar, rendering, release, then
+  comparisons), act on the review against the invariants, replace "still to be recorded" in PROGRESS milestone 28
+  with the results, then the pull request, the merge after green checks, and `./Build_and_Install`.
 - Waiting on a decision: nothing.
-- Uncommitted: clean. The host check passes, 41 of 41. README, spec, ARCHITECTURE, TESTING, DECISIONS
-  (A57) and the notices are written.
+- Uncommitted: clean. All documents are written, milestone 28 among them.
 - Installed: unchanged by this branch.
 
 ## Direction
@@ -96,3 +96,9 @@ Status: open · Updated: 2026-12-31
   chosen row by a border, which the right-click menus did not draw before.
 - Checks: typing in a note of 10,000 lines, 186 keys each: a median of 25.3 ms a key to the next frame with
   checking on and off alike, 28.8 and 29.7 ms at 95 percent, no task over 50 ms.
+
+### 4. Gates
+
+- Checks: after a clean `npm ci`, 329 unit tests, both bundle checks, 75 agent tooling tests, documents and
+  privacy pass. Host checks passed so far: visual, keys, structure, toggle, save, editing surface, editor state.
+- Open: the review against the invariants had not reported yet at this point.
