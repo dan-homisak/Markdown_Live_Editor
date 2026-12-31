@@ -102,3 +102,11 @@ Status: open · Updated: 2026-12-31
 - Checks: after a clean `npm ci`, 329 unit tests, both bundle checks, 75 agent tooling tests, documents and
   privacy pass. Host checks passed so far: visual, keys, structure, toggle, save, editing surface, editor state.
 - Open: the review against the invariants had not reported yet at this point.
+- Learned: the review against the invariants found one blocker and eight defects, to be fixed before the pull request, a failing
+  test first where the logic is pure: (1) `src/shared/proseBlocks.ts` reads a table inside an HTML block or the properties as
+  prose, and Alt+F7 then selects hidden table source; (2) `scripts/build-and-install.mjs` does not verify `dist/proofingWorker.js`
+  and `dist/harper.wasm`; (3) a word in a cell is marked while it is typed; (4) a change that comes while the page is hidden is
+  not checked later; (5) Alt+F7 from a cell without prose starts at the top; (6) Alt+F7 stops at a table in a folded list item;
+  (7) three engine failures in all, not in a row, end checking; (8) a late answer is shown during composition; (9) correcting
+  `[text][]` breaks its reference. Notes taken up: choose the first menu row only when it is a correction, a short `rulesKey`,
+  `titleRanges` once per paint.
