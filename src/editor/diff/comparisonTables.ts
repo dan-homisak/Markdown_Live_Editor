@@ -10,6 +10,7 @@ import { presentTableCell, tableCellPreviewEnabled } from "../table/tableCellPre
 import { setAdditionalSizingRows, synchronizeTableLayoutNow } from "../table/tableLayout";
 import { getRenderedTableModel, TABLE_GAP_CLASS, TABLE_HIDDEN_ROW_CLASS, TABLE_WIDGET_SELECTOR, tableBodyRows } from "../table/tableWidgetState";
 import { blockAt, changeWithin, ComparisonValue, RowRoom } from "./comparisonField";
+import { cellRowFills, RowRect } from "./cellRowFills";
 import { createRegionBar, fillRegionBar, REGION_BAR_CLASS } from "./regionBar";
 import { changedCell, displayRanges, OldRow, WovenTable } from "./wovenTables";
 
@@ -34,6 +35,8 @@ export class ComparisonTables {
   private readonly hidden = new WeakMap<HTMLElement, { key: string; hides: boolean }>();
   /** The old rows in each table by what they show. Typing asks for all of them again, and nearly all stay the same. */
   private readonly old = new WeakMap<HTMLElement, Map<string, { element: HTMLElement; cells: HTMLElement[] }>>();
+  /** Cells whose rows are painted one by one, with what is painted there. */
+  private filled = new Map<HTMLElement, string>();
   private readonly observer: MutationObserver | null;
 
   /** `redrawn` hears of tables in which a cell changed what it shows. */
@@ -173,24 +176,62 @@ export class ComparisonTables {
   /** Paints what lies over the cells. Places depend on the layout, so this runs again whenever that changes. */
   public paint(): void {
     const { view } = this, ranges: Range[] = [], rings = new Map<HTMLElement, CellRing[]>();
-    const framed = cellRingsVisible(view, "--mlrt-diff-border");
+    const framed = cellRingsVisible(view, "--mlrt-diff-border"), fills = new Map<HTMLElement, RowRect[]>();
     for (const wrapper of this.mounted()) {
       placeRowBars(wrapper, view.scaleY);
       for (const { cell, ranges: changes } of this.drawn.get(wrapper)?.marks ?? []) {
         if (cell.dataset.composing === "true" || cell.closest(`.${TABLE_HIDDEN_ROW_CLASS}`)) continue;
+        const own: Range[] = [];
         for (const { from, to } of changes) {
           const range = cellRangeForOffsets(cell, from, to);
           if (from === to) collectPlace(cell, range, rings);
           else if (range && !range.collapsed) {
             ranges.push(range);
+            own.push(range);
             if (framed) collectCellRings(cell, range, rings, cell.classList.contains("mlrt-table-old-cell") ? "mlrt-diff-cell-frame mlrt-diff-old-frame" : "mlrt-diff-cell-frame");
           }
         }
+        const rows = this.rowFills(cell, own);
+        if (rows) fills.set(cell, rows);
       }
     }
+    this.fillRows(fills);
     // Below what find and the word under the caret paint there.
     setCellHighlight(view, HIGHLIGHT, ranges, -3);
     syncCellRings(view, rings, LAYER, "mlrt-diff-cell-frame");
+  }
+
+  /** Null where the highlight paints the cell, which it does unless the text wraps at a display scale that splits a pixel between rows. */
+  private rowFills(cell: HTMLElement, ranges: readonly Range[]): RowRect[] | null {
+    const ratio = cell.ownerDocument.defaultView?.devicePixelRatio ?? 1, height = this.rowHeight();
+    if (ranges.length === 0 || Number.isInteger(height * ratio)) return null;
+    return cellRowFills(ranges.flatMap(range => Array.from(range.getClientRects())), { height, ...rowAround(cell) }, ratio);
+  }
+
+  private rowHeight(): number { return parseFloat(this.view.dom.style.getPropertyValue("--mlrt-row-height")) || 0; }
+
+  /** As backgrounds of the cell, below its text and its selection, and without a change to what it contains. */
+  private fillRows(fills: ReadonlyMap<HTMLElement, readonly RowRect[]>): void {
+    const ratio = this.view.dom.ownerDocument.defaultView?.devicePixelRatio ?? 1, snap = (value: number): number => Math.round(value * ratio + 0.001) / ratio;
+    const placed = Array.from(fills, ([cell, rows]) => {
+      const box = cell.getBoundingClientRect(), left = snap(box.left), top = snap(box.top);
+      return { cell, image: rows.map(() => "linear-gradient(var(--mlrt-diff-rows-color) 0 100%)").join(), position: rows.map(row => `${row.left - left}px ${row.top - top}px`).join(), size: rows.map(row => `${row.right - row.left}px ${row.bottom - row.top}px`).join() };
+    });
+    for (const cell of this.filled.keys()) if (!fills.has(cell)) {
+      delete cell.dataset.mlrtDiffRows;
+      for (const name of ["image", "position", "size"]) cell.style.removeProperty(`--mlrt-diff-rows-${name}`);
+    }
+    const last = this.filled;
+    this.filled = new Map(placed.map(({ cell, image, position, size }) => {
+      const key = `${position} ${size}`;
+      if (last.get(cell) !== key) {
+        cell.dataset.mlrtDiffRows = "";
+        cell.style.setProperty("--mlrt-diff-rows-image", image);
+        cell.style.setProperty("--mlrt-diff-rows-position", position);
+        cell.style.setProperty("--mlrt-diff-rows-size", size);
+      }
+      return [cell, key];
+    }));
   }
 
   /** Where a change in a table is drawn: its rows, or the gap for rows that only the other side has. */

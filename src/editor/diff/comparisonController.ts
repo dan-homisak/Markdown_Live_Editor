@@ -847,6 +847,7 @@ export class ComparisonController {
         spans[name].push({ top, bottom: top + height });
       }
     }
+    overview.style.setProperty("--mlrt-pixel-ratio", String(ratio));
     for (const name of ["original", "modified"] as const) {
       this.marks[name].replaceChildren(...overviewMarks(spans[name], total, height, ratio).map(mark => {
         const element = overview.ownerDocument.createElement("div");

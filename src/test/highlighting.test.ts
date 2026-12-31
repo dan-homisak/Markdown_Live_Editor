@@ -7,6 +7,7 @@ import {
 } from "../editor/occurrenceHighlight";
 import { createMarkdownRenderingExtensions } from "../editor/markdown/markdownRendering";
 import { selectedLineSegments } from "../editor/documentSelectionDecorations";
+import { cellRowFills } from "../editor/diff/cellRowFills";
 import { CornerStyle, devicePixelSnap, selectionPieces, snapToDevicePixel, styleSelectionRows } from "../editor/selectionGeometry";
 
 const wordChar = (character: string): boolean => /[\p{L}\p{N}_]/u.test(character);
@@ -170,3 +171,21 @@ for (const [edge, ratio, painted] of [[54, 1.25, 68], [66, 1.25, 83], [1546.7968
   assert.equal(Math.abs(snap * 64 % 1), 0, "whole layout units");
 }
 assert.equal(devicePixelSnap(54, 1), 0);
+
+// Rows of marked text in a cell share their edges on whole device pixels, where a row is no whole number of them.
+{
+  const size = { height: 18, above: 1.8, below: 1.8 }, text = (row: number, left: number, right: number) => ({ left, right, top: 21.2 + row * 18, bottom: 35.6 + row * 18 });
+  const rects = [text(0, 40.3, 200), text(1, 10, 200), text(2, 10, 200), text(3, 10, 90)], fills = cellRowFills(rects, size, 1.25);
+  assert.ok(fills);
+  assert.equal(fills.length, 4);
+  fills.forEach((fill, row) => {
+    for (const edge of [fill.left, fill.right, fill.top, fill.bottom]) assert.ok(Math.abs(edge * 1.25 - Math.round(edge * 1.25)) < 1e-6, `${edge} is on a device pixel`);
+    if (row > 0) assert.equal(fill.top, fills[row - 1].bottom, "no gap and no overlap");
+  });
+  // An element with marked text gives a rectangle of its own, and one of its letters. Smaller letters stand in the same row.
+  const doubled = cellRowFills([...rects, text(1, 50, 80), { left: 60, right: 70, top: 41, bottom: 52 }], size, 1.25);
+  assert.deepEqual(doubled, fills, "nothing is painted twice");
+  assert.equal(cellRowFills([text(0, 10, 50), text(0, 70, 90), text(1, 10, 20)], size, 1.25)?.length, 3, "unmarked text between marked text stays bare");
+  assert.equal(cellRowFills(rects, size, 2), null, "whole rows need no help");
+  assert.equal(cellRowFills([text(0, 10, 50)], size, 1.25), null, "neither does one row");
+}

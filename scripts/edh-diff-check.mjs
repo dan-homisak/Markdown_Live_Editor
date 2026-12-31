@@ -150,15 +150,23 @@ async function screenshot(name) {
  * around, so a filled area has another color, size or gaps. `edges` is the rest: the smoothing of letters and lines, and edges that lie
  * a device pixel apart. `along` has the longest straight lines of differing pixels: a stripe is too thin to be a fill, and longer than any
  * stroke of a letter.
+ *
+ * With `stretched`, the first picture is that of a canvas the stock editor stretches at a fractional display scale, so a mark ends there in one
+ * row of pixels between its color and the one beyond. That row alone does not count, and only where the rows next to it are the
+ * same in both pictures and the other one has one of their two colors in it: a mark that ends elsewhere still differs. `blended` counts these pixels.
  */
-function pictureDifferences(one, other, { left, top, right, bottom }) {
+function pictureDifferences(one, other, { left, top, right, bottom }, stretched = false) {
   const { width } = one, color = ({ pixels: { data, channels } }, x, y, channel) => data[(y * width + x) * channels + channel];
   const apart = (a, ax, ay, b, bx, by) => Math.max(...[0, 1, 2].map(channel => Math.abs(color(a, ax, ay, channel) - color(b, bx, by, channel))));
   const flat = (picture, x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (apart(picture, x, y, picture, x + dx, y + dy) > 1) return false; return true; };
-  const found = { fills: 0, edges: 0, places: [], along: { row: { length: 0 }, column: { length: 0 } } }, columns = new Map();
+  const isBlendedEnd = (x, y) => y > top && y < bottom - 1 && apart(one, x, y - 1, other, x, y - 1) <= 6 && apart(one, x, y + 1, other, x, y + 1) <= 6
+    && [0, 1, 2].every(channel => { const ends = [color(one, x, y - 1, channel), color(one, x, y + 1, channel)], value = color(one, x, y, channel); return value >= Math.min(...ends) - 1 && value <= Math.max(...ends) + 1; })
+    && Math.min(apart(other, x, y, other, x, y - 1), apart(other, x, y, other, x, y + 1)) <= 1;
+  const found = { fills: 0, edges: 0, blended: 0, places: [], along: { row: { length: 0 }, column: { length: 0 } } }, columns = new Map();
   const extend = (length, x, y, way) => { if (length > found.along[way].length) found.along[way] = { length, x, y }; };
   for (let y = top, row = 0; y < bottom; y++, row = 0) for (let x = left; x < right; x++) {
-    if (apart(one, x, y, other, x, y) <= 6) { row = 0; columns.delete(x); continue; }
+    const isSame = apart(one, x, y, other, x, y) <= 6;
+    if (isSame || stretched && isBlendedEnd(x, y)) { if (!isSame) found.blended++; row = 0; columns.delete(x); continue; }
     columns.set(x, (columns.get(x) ?? 0) + 1);
     extend(++row, x, y, "row");
     extend(columns.get(x), x, y, "column");
@@ -902,16 +910,17 @@ try {
         await sleep(2000);
         const ours = await screenshot(`rendered-pixels-${layout}`);
         assert.equal(ours.width, stock.width);
+        const ratio = await evaluate(workbench, "devicePixelRatio");
         for (const area of areas.filter(({ left, right }) => right > left)) {
-          const differences = pictureDifferences(stock, ours, area), { fills, edges, places, along } = differences, share = edges / ((area.right - area.left) * (area.bottom - area.top));
-          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, share }, JSON.stringify(along));
-          assertNoStripes(differences, await evaluate(workbench, "devicePixelRatio"), layout);
+          const differences = pictureDifferences(stock, ours, area, area === areas.at(-1) && !Number.isInteger(ratio)), { fills, edges, blended, places, along } = differences, share = edges / ((area.right - area.left) * (area.bottom - area.top));
+          if (process.argv.includes("--colors")) console.log(layout, area, { fills, edges, blended, share }, JSON.stringify(along));
+          assertNoStripes(differences, ratio, layout);
           // With frames for colors, stock also frames the start of a line whose line break before it changed: an empty frame two pixels wide.
           assert.ok(fills <= (/High Contrast/.test(theme) ? 200 : 0), `${layout}: ${fills} pixels of the shading differ, first at ${JSON.stringify(places)}`);
           assert.ok(share < 0.002, `${layout}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);
         }
         // The thin line at the left of the scrollbar is one device pixel wide, too narrow to count as a fill above. High contrast has frames there.
-        const { left: marksLeft, top: marksTop, bottom: marksBottom } = areas.at(-1), thinLine = marksLeft - Math.round((layout === "side" ? 14 : 29) * await evaluate(workbench, "devicePixelRatio")), wrong = [];
+        const { left: marksLeft, top: marksTop, bottom: marksBottom } = areas.at(-1), thinLine = marksLeft - Math.round((layout === "side" ? 14 : 29) * ratio), wrong = [];
         const colorAt = ({ width, pixels: { data, channels } }, y) => [0, 1, 2].map(channel => data[(y * width + thinLine) * channels + channel]);
         for (let y = marksTop; y < marksBottom; y++) if (Math.max(...colorAt(stock, y).map((value, channel) => Math.abs(value - colorAt(ours, y)[channel]))) > 6) wrong.push([y, colorAt(stock, y), colorAt(ours, y)]);
         if (!/High Contrast/.test(theme)) assert.deepEqual(wrong.slice(0, 4), [], `${layout}: the thin line has other colors in ${wrong.length} places`);
@@ -940,6 +949,7 @@ try {
       for (let x = Math.max(...rows.map(row => row.left)) + 1; x < Math.min(...rows.map(row => row.right)) - 1; x += 1 / ratio) { const key = pixel(x, y).join(); seen.set(key, (seen.get(key) ?? 0) + 1); }
       inside.push([...seen].sort((a, b) => b[1] - a[1])[0][0]);
     }
+    if (process.argv.includes("--colors")) console.log("cells", rows.map(row => [row.top * ratio, row.bottom * ratio]), inside.join(" "));
     const fill = inside.map(color => color.split(",").map(Number)), farthest = Math.max(...fill.flatMap(color => color.map((value, index) => Math.abs(value - fill[0][index]))));
     assert.ok(farthest <= 3, `rows of changed text in a cell have gaps between them: ${[...new Set(inside)].join("; ")}`);
     await screenshot("rendered-pixels-cells");
@@ -1002,8 +1012,8 @@ try {
     const isFramed = /High Contrast/.test(theme);
     // In high contrast the slider of the stock diff is gone while it is held. Here it stays.
     for (const name of Object.keys(stock).filter(name => !isFramed || !/pressed/iu.test(name))) for (const [place, part] of Object.entries({ "both sides": area(root.left + 1, strip - 10), "the end of the scrollbar": area(strip - 3, strip), "the marks": area(strip + 1, root.right - 1) })) {
-      const differences = pictureDifferences(stock[name], ours[name], part), { fills, edges, places, along } = differences, share = edges / ((part.right - part.left) * (part.bottom - part.top));
-      if (process.argv.includes("--colors")) console.log("state", name, place, { fills, edges, share }, JSON.stringify(along));
+      const differences = pictureDifferences(stock[name], ours[name], part, place === "the marks" && !Number.isInteger(root.ratio)), { fills, edges, blended, places, along } = differences, share = edges / ((part.right - part.left) * (part.bottom - part.top));
+      if (process.argv.includes("--colors")) console.log("state", name, place, { fills, edges, blended, share }, JSON.stringify(along));
       assertNoStripes(differences, root.ratio, `${name}, ${place}`);
       assert.ok(fills <= (isFramed ? 200 : 0), `${name}, ${place}: ${fills} pixels differ, first at ${JSON.stringify(places)}`);
       assert.ok(share < 0.002, `${name}, ${place}: ${edges} pixels of letters and edges differ, ${(share * 100).toFixed(2)} %`);

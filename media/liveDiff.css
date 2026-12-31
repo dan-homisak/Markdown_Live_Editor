@@ -222,6 +222,18 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
   text-underline-offset: calc(-1 * var(--mlrt-row-baseline, 0px));
 }
 
+/* Where a row is no whole number of device pixels, underlines of wrapped text overlap by one of them. There the rows are backgrounds
+ * that end where the next one begins (cellRowFills.ts). */
+[data-mlrt-diff-rows][data-mlrt-highlight~="mlrt-diff-cell-text"]::highlight(mlrt-diff-cell-text) { text-decoration: none; }
+.mlrt-table-widget .mlrt-table [data-mlrt-diff-rows] {
+  --mlrt-diff-rows-color: rgb(from var(--mlrt-diff-text) r g b / calc(alpha * 1.8));
+  background-image: var(--mlrt-diff-rows-image);
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  background-position: var(--mlrt-diff-rows-position);
+  background-size: var(--mlrt-diff-rows-size);
+}
+
 .mlrt-diff-cell-marks {
   position: absolute;
   top: 0;
@@ -437,7 +449,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-diff-pane-orig
 
 .mlrt-diff-marks { position: absolute; top: 0; bottom: 0; width: 15px; }
 .mlrt-diff-marks > div { position: absolute; left: 0; right: 0; }
-.mlrt-diff-marks-original { left: 0; }
+/* On whole device pixels, as the stock editor's canvas: at 125 % it reaches one of them into the other half. */
+.mlrt-diff-marks-original { left: 0; width: round(up, 15px, calc(1px / var(--mlrt-pixel-ratio, 1))); }
 .mlrt-diff-marks-modified { right: 0; }
 .mlrt-diff-marks-original > div { background: var(--vscode-diffEditorOverview-removedForeground, rgb(from var(--vscode-diffEditor-removedTextBackground, rgb(255 0 0 / 20%)) r g b / calc(alpha * 2))); }
 .mlrt-diff-marks-modified > div { background: var(--vscode-diffEditorOverview-insertedForeground, rgb(from var(--vscode-diffEditor-insertedTextBackground, rgb(155 185 85 / 20%)) r g b / calc(alpha * 2))); }
