@@ -3,23 +3,23 @@
 // A driver extension made for the run lets this script call the VS Code API, so the comparisons
 // are ordinary `vscode.diff` tabs, as Source Control and other extensions open them.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, freePort, resolveEdhExecutable, stopWindow } from "./edh-isolation.mjs";
+import { edhSettings, freePort } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = path.join(repo, "qa");
-const base = await mkdtemp(path.join(os.tmpdir(), "mlrt-diff-"));
-const profile = path.join(base, "profile"), workspace = path.join(base, "workspace"), driver = path.join(base, "driver");
+const host = await createHost("diff"), base = host.profile;
+const profile = base, workspace = path.join(base, "workspace"), driver = path.join(base, "driver");
 const option = name => process.argv.find(argument => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
 const theme = option("theme"), only = option("only");
-const debugPort = await freePort(), driverPort = await freePort(), token = randomUUID();
+const debugPort = host.port, driverPort = await freePort(), token = randomUUID();
 for (const directory of [path.join(profile, "User"), workspace, driver, qa]) await mkdir(directory, { recursive: true });
 const settings = { ...edhSettings, "workbench.startupEditor": "none", "window.restoreWindows": "none", "workbench.secondarySideBar.defaultVisibility": "hidden",
   "security.workspace.trust.enabled": false, "files.autoSave": "off", "editor.wordWrap": "on", "window.dialogStyle": "custom",
@@ -62,16 +62,7 @@ await writeFile(tracked, original);
 git("add", "."); git("commit", "-q", "-m", "original");
 await writeFile(tracked, modified);
 
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-const child = spawn(resolveEdhExecutable(repo), [...edhLaunchFlags,
-  `--extensionDevelopmentPath=${repo}`, `--extensionDevelopmentPath=${driver}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${path.join(base, "extensions")}`, `--remote-debugging-port=${debugPort}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", workspace,
-], { env, stdio: "ignore", windowsHide: true });
-
-// A run that is stopped from outside takes its window with it.
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void stopWindow(child, 500).finally(() => process.exit(1)));
+await host.launch([workspace], { extensions: [repo, driver] });
 
 const sockets = new Set(), sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const targets = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
@@ -246,7 +237,7 @@ async function section(name, run) {
 }
 
 try {
-  workbench = await connect(await until(async () => (await targets().catch(() => [])).find(target => /workbench\.html/.test(target.url)), "the workbench", 30000));
+  workbench = await connect(await until(async () => (await targets().catch(() => [])).find(target => host.isWorkbench(target)), "the workbench", 30000));
   await until(() => api("return true;").catch(() => false), "the driver extension", 30000);
   await evaluate(workbench, "document.querySelector('.monaco-dialog-box .monaco-button')?.click()");
   await api(`await vscode.commands.executeCommand("workbench.action.closeSidebar"); await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");`);
@@ -2245,7 +2236,7 @@ try {
     await sleep(1500);
     await until(() => api("return true;").catch(() => false), "the driver extension after the reload", 30000);
     // The reload replaced the page behind the connection as well.
-    workbench = await connect(await until(async () => (await targets()).find(target => /workbench\.html/.test(target.url)), "the workbench"));
+    workbench = await connect(await until(async () => (await targets()).find(target => host.isWorkbench(target)), "the workbench"));
     await until(() => evaluate(workbench, `/could not be read/.test(document.querySelector(".notifications-toasts")?.textContent ?? "")`), "the message");
     const page = await rendered();
     assert.equal(await page.run("return old.state.doc.length;"), 0);
@@ -2253,8 +2244,7 @@ try {
   });
 } finally {
   for (const socket of sockets) socket.close();
-  await stopWindow(child);
-  await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  await host.stop();
 }
 console.log(failures.length ? `${failures.length} failed: ${failures.join("; ")}` : "Rendered comparison checks passed.");
 process.exit(failures.length ? 1 : 0);

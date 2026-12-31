@@ -22,7 +22,7 @@ export async function runSelectionStrokeCheck({ liveClient, wb, evaluateJson, qa
     return JSON.stringify(true);`);
 
   const outer = await evaluateJson(wb, `JSON.stringify((() => {
-    const frame = [...document.querySelectorAll('iframe')].find(frame => frame.src.startsWith('vscode-webview:') && frame.getBoundingClientRect().width > 0);
+    const frame = [...document.querySelectorAll('iframe')].find(frame => frame.matches('iframe.webview') && frame.getBoundingClientRect().width > 0);
     const rect = frame.getBoundingClientRect();
     return { x: rect.left, y: rect.top, width: innerWidth, height: innerHeight };
   })())`);

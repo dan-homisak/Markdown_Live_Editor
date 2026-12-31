@@ -20,18 +20,17 @@
 // --measure adds timings on generated documents of 10,000 and 100,000 lines: how long a
 // search takes, and what an open widget adds to each keystroke typed into the document.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-find-"));
+const host = await createHost("find"), profile = host.profile;
 const qa = path.join(repo, "qa");
-const port = 9700 + Math.floor(Math.random() * 100);
+const { port } = host;
 const theme = process.argv.find(argument => argument.startsWith("--theme="))?.slice("--theme=".length);
 const measure = process.argv.includes("--measure");
 const crlf = process.argv.includes("--crlf");
@@ -72,13 +71,7 @@ const source = [
 ].join("\n");
 const TOTAL = 12;
 await writeFile(file, crlf ? source.replace(/\n/g, "\r\n") : source);
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-const child = spawn(resolveEdhExecutable(repo), [...edhLaunchFlags,
-  `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${path.join(profile, "extensions")}`, `--remote-debugging-port=${port}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", file,
-], { env, stdio: "ignore", windowsHide: true });
+await host.launch([file]);
 const sockets = new Set();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function targets() { return (await fetch(`http://127.0.0.1:${port}/json`)).json(); }
@@ -165,7 +158,7 @@ const CTRL = MAC ? 4 : 2, SHIFT = 8, ALT = 1;
 const OPTION = MAC ? CTRL | ALT : ALT, REPLACE_ALL = MAC ? CTRL : CTRL | ALT;
 let wb;
 try {
-  const target = await until(async () => (await targets().catch(() => [])).find(t => /workbench\.html/.test(t.url)), "workbench");
+  const target = await until(async () => (await targets().catch(() => [])).find(t => host.isWorkbench(t)), "workbench");
   wb = await connect(target);
   await until(() => evaluate(wb, "!!document.querySelector('.monaco-editor .view-lines .view-line')"), "source editor");
   await sleep(2200);
@@ -842,5 +835,5 @@ try {
 } finally {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   for (const ws of sockets) ws.close();
-  child.kill();
+  await host.stop();
 }

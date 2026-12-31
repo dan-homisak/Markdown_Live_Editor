@@ -1,17 +1,16 @@
 // Verify source/live viewport handoff in a real, isolated VS Code window.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-toggle-"));
+const host = await createHost("toggle"), profile = host.profile;
 const qa = path.join(repo, "qa");
-const port = 9800 + Math.floor(Math.random() * 100);
+const { port } = host;
 const baseline = process.argv.includes("--baseline");
 await mkdir(path.join(profile, "User"), { recursive: true });
 await mkdir(qa, { recursive: true });
@@ -28,13 +27,7 @@ const source = longTableStart + ["| Key | Value |", "| --- | --- |",
   "", ...Array.from({ length: 60 }, (_, i) => `After table ${i}.`), "",
 ].join("\n");
 await writeFile(file, process.argv.includes("--crlf") ? source.replace(/\r?\n/g, "\r\n") : source);
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-const child = spawn(resolveEdhExecutable(repo), [...edhLaunchFlags,
-  `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${path.join(profile, "extensions")}`, `--remote-debugging-port=${port}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", file,
-], { env, stdio: "ignore", windowsHide: true });
+await host.launch([file]);
 const sockets = new Set();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function targets() { return (await fetch(`http://127.0.0.1:${port}/json`)).json(); }
@@ -80,7 +73,7 @@ const viewport = `const top = view.scrollDOM.getBoundingClientRect().top;
     scrollTop: view.scrollDOM.scrollTop, top };`;
 let wb;
 try {
-  const target = await until(async () => (await targets().catch(() => [])).find(t => /workbench\.html/.test(t.url)), "workbench");
+  const target = await until(async () => (await targets().catch(() => [])).find(t => host.isWorkbench(t)), "workbench");
   wb = await connect(target);
   await until(() => evaluate(wb, "!!document.querySelector('.monaco-editor .view-lines .view-line')"), "source editor");
   await sleep(2200);
@@ -161,5 +154,5 @@ try {
 } finally {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   for (const ws of sockets) ws.close();
-  child.kill();
+  await host.stop();
 }

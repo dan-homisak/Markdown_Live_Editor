@@ -6,25 +6,20 @@
 // notes that exist, dimming missing ones and listing the folder must create and
 // change nothing. The one section that creates a note takes it away again.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
-import os from "node:os";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = path.join(repo, "qa");
-const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-wikilink-"));
+const host = await createHost("wikilink"), profile = host.profile;
 const vault = path.join(profile, "vault");
 const user = path.join(profile, "User"), extensions = path.join(profile, "extensions");
-const port = await new Promise((resolve, reject) => {
-  const server = createServer(); server.once("error", reject);
-  server.listen(0, "127.0.0.1", () => { const address = server.address(); server.close(() => resolve(address.port)); });
-});
+const { port } = host;
 
 const filler = (label, count) => Array.from({ length: count }, (_, index) => `${label} line ${index + 1}.`).join("\n\n");
 const home = [
@@ -78,13 +73,7 @@ async function snapshot(directory = vault, prefix = "") {
   return result;
 }
 
-const code = resolveEdhExecutable(repo);
-if (!code) throw new Error("VS Code executable not found; set MLRT_CODE_BIN.");
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-for (const key of Object.keys(env)) if (key.startsWith("npm_") || ["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"].includes(key)) delete env[key];
-const child = spawn(code, [...edhLaunchFlags, `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${extensions}`, `--remote-debugging-port=${port}`, "--new-window", "--disable-workspace-trust",
-  "--skip-release-notes", "--skip-welcome", vault, path.join(vault, "Home.md")], { stdio: "ignore", env, windowsHide: true });
+await host.launch([vault, path.join(vault, "Home.md")]);
 
 const sockets = new Set(), checks = [];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -146,7 +135,7 @@ const pickerOpen = () => workbench("(()=>{const widget=document.querySelector('.
 async function liveShowing(prefix, tabName) {
   await waitFor(async () => (await activeTab()).includes(tabName), `active tab ${tabName}`);
   live = await waitFor(async () => {
-    const listed = (await targets()).filter(item => item.type !== "service_worker" && /vscode-webview/.test(item.url) && item.webSocketDebuggerUrl);
+    const listed = (await targets()).filter(item => host.isWebview(item));
     for (const [id, client] of liveClients) {
       if (!listed.some(item => item.id === id)) { client.socket.close(); liveClients.delete(id); }
     }
@@ -240,7 +229,7 @@ async function check(name, action) {
 try {
   console.log(`Wikilink EDH port ${port}; profile ${profile}`);
   const before = await snapshot();
-  const target = await waitFor(async () => (await targets()).find(item => item.type === "page" && /workbench\.html/.test(item.url)), "workbench", 60000);
+  const target = await waitFor(async () => (await targets()).find(item => host.isWorkbench(item)), "workbench", 60000);
   wb = await connect(target.webSocketDebuggerUrl); await wb.send("Page.enable"); await sleep(1800);
   await key("Escape", "Escape", 27);
   await waitFor(() => workbench("!!document.querySelector('.monaco-editor .view-lines .view-line')"), "stock editor", 30000);
@@ -577,5 +566,5 @@ try {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   await sleep(300);
   for (const socket of sockets) socket.close();
-  child.kill();
+  await host.stop();
 }

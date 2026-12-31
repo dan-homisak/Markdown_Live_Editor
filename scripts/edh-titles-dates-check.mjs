@@ -7,20 +7,19 @@
 // with the same keys and the same expected result.
 // `--case=<part of a name>[,<another>]` runs the cases whose name contains one of the parts.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, freePort, resolveEdhExecutable, stopWindow } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = path.join(repo, "qa");
-const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-titles-"));
+const host = await createHost("titles"), profile = host.profile;
 const vault = path.join(profile, "vault");
 const user = path.join(profile, "User"), extensions = path.join(profile, "extensions");
-const port = await freePort();
+const { port } = host;
 
 const draft = ["---", "title: Draft", "status: open", "---", "# Draft", "", "## Part one", "", "Write here:", "",
   "| Name | Note |", "| --- | --- |", "| one | Cell: |", "| two | plain |", "", "After the table.", ""].join("\n");
@@ -72,13 +71,7 @@ async function snapshot(directory = vault, prefix = "") {
   return result;
 }
 
-const code = resolveEdhExecutable(repo);
-if (!code) throw new Error("VS Code executable not found; set MLRT_CODE_BIN.");
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-for (const key of Object.keys(env)) if (key.startsWith("npm_") || ["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"].includes(key)) delete env[key];
-const child = spawn(code, [...edhLaunchFlags, `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${extensions}`, `--remote-debugging-port=${port}`, "--new-window", "--disable-workspace-trust",
-  "--skip-release-notes", "--skip-welcome", vault, path.join(vault, "Draft.md")], { stdio: "ignore", env, windowsHide: true });
+await host.launch([vault, path.join(vault, "Draft.md")]);
 
 const sockets = new Set(), checks = [];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -149,7 +142,7 @@ const activeTab = () => workbench("document.querySelector('.tabs-container .tab.
 async function liveShowing(text, tabName) {
   await waitFor(async () => (await activeTab()).includes(tabName), `active tab ${tabName}`, 20000);
   live = await waitFor(async () => {
-    const listed = (await targets()).filter(item => item.type !== "service_worker" && /vscode-webview/.test(item.url) && item.webSocketDebuggerUrl);
+    const listed = (await targets()).filter(item => host.isWebview(item));
     for (const [id, client] of liveClients) if (!listed.some(item => item.id === id)) { client.socket.close(); liveClients.delete(id); }
     for (const item of listed) {
       let client = liveClients.get(item.id);
@@ -261,7 +254,7 @@ async function both(name, action) {
 }
 
 try {
-  const page = await waitFor(async () => (await targets()).find(item => item.type === "page" && /workbench/.test(item.url)), "the workbench", 40000);
+  const page = await waitFor(async () => (await targets()).find(item => host.isWorkbench(item)), "the workbench", 40000);
   wb = await connect(page.webSocketDebuggerUrl); await wb.send("Page.enable"); await sleep(1500);
   await key("Escape", "Escape", 27);
   await waitFor(() => workbench("!!document.querySelector('.monaco-editor .view-lines .view-line')"), "the stock editor", 30000);
@@ -1132,5 +1125,5 @@ try {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   await sleep(300);
   for (const socket of sockets) socket.close();
-  await stopWindow(child);
+  await host.stop();
 }

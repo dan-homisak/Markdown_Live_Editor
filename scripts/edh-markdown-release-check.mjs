@@ -2,15 +2,12 @@
 // Integrated rendering checks in one isolated VS Code workbench.
 // Run `npm run compile` first. Fixtures and target links live in the temp profile.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
-import { createServer } from "node:net";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 // The stock editor's default for a 14 px font, rounded to whole pixels as it does.
 const stockLineHeight = Math.round(14 * (process.platform === "darwin" ? 1.5 : 1.35));
@@ -31,14 +28,11 @@ const largeListMetrics = listsOnly && process.argv.includes("--large-metrics");
 const measureDiagnostic = process.argv.includes("--measure-diagnostic-only");
 const paintOnly = process.argv.includes("--paint-only") || measureDiagnostic;
 const paintMetrics = paintOnly || process.argv.includes("--paint");
-const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-release-edh-"));
+const host = await createHost("release"), profile = host.profile;
 const user = path.join(profile, "User"), extensions = path.join(profile, "extensions");
 const fixture = path.join(profile, "MarkdownRelease.md");
 // Avoid reconnecting to a stale renderer from earlier isolated QA windows.
-const port = await new Promise((resolve, reject) => {
-  const server = createServer(); server.once("error", reject);
-  server.listen(0, "127.0.0.1", () => { const address = server.address(); server.close(() => resolve(address.port)); });
-});
+const { port } = host;
 const text = [
   "---", "title: Release fixture", "enabled: true", "count: 12", "# metadata comment", "---", "",
   '## **Important** [deployment](./LinkedTarget.md "title") `settings` ##',
@@ -72,17 +66,7 @@ await Promise.all([mkdir(qa, { recursive: true }), mkdir(user, { recursive: true
 await writeFile(fixture, text);
 await writeFile(path.join(profile, "LinkedTarget.md"), "# Safe local target\n");
 await writeFile(path.join(user, "settings.json"), JSON.stringify(settings, null, 2));
-const code = resolveEdhExecutable(repo);
-if (!code) throw new Error("VS Code executable not found; set MLRT_CODE_BIN.");
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-for (const key of Object.keys(env)) if (key.startsWith("npm_") || ["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"].includes(key)) delete env[key];
-const child = spawn(code, [...edhLaunchFlags, `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${extensions}`, `--remote-debugging-port=${port}`, "--new-window", "--disable-workspace-trust",
-  "--skip-release-notes", "--skip-welcome", fixture], { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: !process.argv.includes('--keep-open') });
-let launchOutput = '';
-child.stdout.on('data', data => { launchOutput += data; });
-child.stderr.on('data', data => { launchOutput += data; });
-child.on('error', error => { launchOutput += String(error); });
+await host.launch([fixture]);
 const clients = [], checks = [];
 const report = { profile, port, checks, environment: {}, limitations: [
   "OS IME and an actual screen reader are not exercised by this automated script.",
@@ -138,7 +122,7 @@ async function palette(title) {
 }
 async function reconnectLive() {
   return waitFor(async () => {
-    for (const item of (await targets()).filter(item => item.type !== "service_worker" && /vscode-webview/.test(item.url))) {
+    for (const item of (await targets()).filter(item => host.isWebview(item))) {
       if (!item.webSocketDebuggerUrl) continue;
       const client = await connect(item.webSocketDebuggerUrl);
       if (await evaluate(client, `(()=>{${rootCode}return !!view&&!root.hidden;})()`)) return client;
@@ -154,7 +138,7 @@ async function reopenFixture() {
   if (await evaluate(wb, "Array.from(document.querySelectorAll('.tab.active')).some(tab=>tab.textContent.includes('LinkedTarget.md'))")) {
     await waitFor(async () => {
       let mounted = 0;
-      for (const item of (await targets()).filter(item => item.type !== "service_worker" && /vscode-webview/.test(item.url))) {
+      for (const item of (await targets()).filter(item => host.isWebview(item))) {
         if (!item.webSocketDebuggerUrl) continue;
         const client = await connect(item.webSocketDebuggerUrl);
         try { if (await evaluate(client, `(()=>{${rootCode}return !!view;})()`)) mounted++; } finally { client.socket.close(); }
@@ -170,7 +154,7 @@ async function reopenFixture() {
   }
   await key(wb, "p", "KeyP", 80, process.platform === "darwin" ? 4 : 2);
   await wb.send("Input.insertText", { text: fixture }); await sleep(300); await key(wb, "Enter", "Enter", 13); await sleep(450);
-  if (!await evaluate(wb, "!!document.querySelector('iframe')")) {
+  if (!await evaluate(wb, "!!document.querySelector('iframe.webview')")) {
     await key(wb, "m", "KeyM", 77, process.platform === "darwin" ? 6 : 3); await sleep(700);
   }
   live = await reconnectLive();
@@ -226,7 +210,7 @@ async function writeFixture(source) {
 
 try {
   console.log(`Release EDH port ${port}; profile ${profile}`);
-  const target = await waitFor(async () => (await targets()).find(item => item.type === "page" && /workbench\.html/.test(item.url)), "workbench", 60000);
+  const target = await waitFor(async () => (await targets()).find(item => host.isWorkbench(item)), "workbench", 60000);
   wb = await connect(target.webSocketDebuggerUrl); await wb.send("Page.enable"); await sleep(1800);
   // First-run prompts, if present, are dismissed before measurements.
   await key(wb, "Escape", "Escape", 27);
@@ -234,9 +218,9 @@ try {
   report.environment.stock = await evaluate(wb, "(()=>{const el=document.querySelector('.view-lines'),css=getComputedStyle(el);return {font:css.fontFamily,fontSize:css.fontSize,lineHeight:css.lineHeight,dpr:devicePixelRatio,width:innerWidth,height:innerHeight};})()");
   await screenshot("stock");
   await palette("Markdown Live Editor: Toggle Markdown Live Editor");
-  await waitFor(() => evaluate(wb, "!!document.querySelector('iframe')"), "live editor activation", 20000);
+  await waitFor(() => evaluate(wb, "!!document.querySelector('iframe.webview')"), "live editor activation", 20000);
   live = await waitFor(async () => {
-    for (const item of (await targets()).filter(item => item.type !== "service_worker" && /vscode-webview/.test(item.url))) {
+    for (const item of (await targets()).filter(item => host.isWebview(item))) {
       if (!item.webSocketDebuggerUrl) continue;
       const client = await connect(item.webSocketDebuggerUrl);
       if (await evaluate(client, `(()=>{${rootCode}return !!view;})()`)) return client;
@@ -466,7 +450,7 @@ try {
   report.console = live.events;
 } catch (error) { checks.push({ name: "harness initialization/completion", pass: false, error: String(error) }); console.error(error); }
 finally {
-  report.launchOutput = launchOutput;
+  report.launchOutput = host.output;
   report.passed = checks.length > 0 && checks.every(check => check.pass) && !(report.console?.length);
   const reportName=`edh-markdown-release-results${propertiesOnly ? "-properties" : listsOnly ? largeListMetrics ? "-lists-20px" : "-lists" : scrollOnly ? "-scroll" : fenceNavigationOnly ? "-fence-navigation" : selectionBackgroundOnly ? "-selection-background" : livePreviewOnly ? "-live-preview" : nestedGuideOnly ? "-nested-guides" : codeOnly ? "-code-diagnostic" : measureDiagnostic ? "-measure-diagnostic" : paintOnly ? "-paint" : ""}.json`;
   const savedReportName = reportName.replace(/\.json$/, `${interactionBugsOnly ? '-interaction-bugs' : ''}${themeSuffix}.json`);
@@ -477,7 +461,7 @@ finally {
     await new Promise(resolve => process.stdin.once('data', resolve));
     process.stdin.pause();
   }
-  child.kill();
+  await host.stop();
   console.log(`Saved qa/${savedReportName}; ${checks.filter(check => check.pass).length}/${checks.length} checks passed.`);
   if (!report.passed) process.exitCode = 1;
 }

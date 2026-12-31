@@ -1,11 +1,6 @@
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
-import { acquireLock } from "./shared-lock.mjs";
-
-// Every host check imports this module, so importing it waits for the desktop: checks started from
-// several worktrees run one after another. The lock is held until the process ends.
-await acquireLock("desktop");
 
 // Test windows must never start the application installer or extension updates.
 export const edhLaunchFlags = ["--disable-updates"];

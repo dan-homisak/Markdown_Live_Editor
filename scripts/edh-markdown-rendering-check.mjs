@@ -2,14 +2,12 @@
 // Focused marker interaction checks in an actual isolated Extension Development Host.
 // Run `npm run compile` first. Fixtures are copied into the temporary profile.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 // The stock editor's default for a 14 px font, rounded to whole pixels as it does.
 const stockLineHeight = Math.round(14 * (process.platform === "darwin" ? 1.5 : 1.35));
@@ -23,11 +21,11 @@ const narrow = process.argv.includes("--narrow");
 const theme = process.argv.includes("--light") ? "Default Light Modern" : process.argv.includes("--high-contrast") ? "Default High Contrast" : "Default Dark Modern";
 const variant = lifecycleOnly ? "-lifecycle" : mixedOnly ? "-mixed-diagnostic" : geometryOnly ? `-${largeMetrics ? "20px" : "14px"}-${zoomOne ? "zoom1" : "zoom0"}-${narrow ? "narrow" : "wide"}-${theme.includes("Light") ? "light" : theme.includes("Contrast") ? "hc" : "dark"}` : "";
 const qa = path.join(repo, "qa");
-const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-markdown-edh-"));
+const host = await createHost("rendering"), profile = host.profile;
 const extensions = path.join(profile, "extensions");
 const user = path.join(profile, "User");
 const fixture = path.join(profile, "MarkdownMarkers.md");
-const port = 9800 + Math.floor(Math.random() * 190);
+const { port } = host;
 const text = [
   "Ordinary source before markers.", "",
   "- Bullet alpha and ordinary following text that should retain its exact placement.",
@@ -55,18 +53,7 @@ await mkdir(extensions, { recursive: true });
 await mkdir(user, { recursive: true });
 await writeFile(fixture, text, "utf8");
 await writeFile(path.join(user, "settings.json"), JSON.stringify(initialSettings, null, 2));
-const code = resolveEdhExecutable(repo);
-if (!code) throw new Error("VS Code executable not found; set MLRT_CODE_BIN.");
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-for (const key of Object.keys(env)) if (key.startsWith("npm_") || ["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"].includes(key)) delete env[key];
-const child = spawn(code, [
-  ...edhLaunchFlags,
-  `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${extensions}`, `--remote-debugging-port=${port}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", fixture,
-], { stdio: "ignore", env, windowsHide: true });
-let childExit = null;
-child.on("exit", (code, signal) => { childExit = { code, signal }; });
+await host.launch([fixture]);
 const clients = [];
 const results = [];
 const report = { profile, port, environment: {}, checks: results, limitations: [
@@ -212,8 +199,8 @@ let wb, live;
 try {
   console.log(`Markdown EDH port ${port}; profile ${profile}`);
   const workbench = await waitFor(async () => {
-    if (childExit) throw new Error(`Electron exited ${JSON.stringify(childExit)}`);
-    return (await targets()).find(target => target.type === "page" && /workbench\.html/.test(target.url));
+    if (host.exit) throw new Error(`VS Code exited ${JSON.stringify(host.exit)}`);
+    return (await targets()).find(target => host.isWorkbench(target));
   }, "workbench renderer", 30000);
   wb = await connect(workbench.webSocketDebuggerUrl);
   await wb.send("Page.enable");
@@ -236,9 +223,9 @@ try {
   await screenshot("edh-markdown-stock.png");
   await key(wb, "m", "KeyM", 77, process.platform === "darwin" ? 6 : 3);
   await sleep(1800);
-  assert(await evaluate(wb, "!!document.querySelector('iframe')"), "live workbench must contain webview iframe");
+  assert(await evaluate(wb, "!!document.querySelector('iframe.webview')"), "live workbench must contain webview iframe");
   live = await waitFor(async () => {
-    for (const target of (await targets()).filter(target => target.type !== "service_worker" && /vscode-webview/.test(target.url))) {
+    for (const target of (await targets()).filter(target => host.isWebview(target))) {
       if (!target.webSocketDebuggerUrl) continue;
       const client = await connect(target.webSocketDebuggerUrl);
       if (await evaluate(client, `(() => { ${rootCode} return !!view; })()`)) return client;
@@ -509,13 +496,13 @@ try {
   report.finalSourceMatches = await source() === text;
   report.runtimeErrors=await liveEval("return win.__MLRT_DEBUG_EVENTS__?.filter(event=>/error|fail/i.test(event.event)).map(event=>({event:event.event,details:event.details}));");
   report.console={expectedFaultWarnings:live.events.filter(event=>event.text?.includes("Markdown rendering disabled for this view after a presentation failure.")),unexpected:live.events.filter(event=>!event.text?.includes("Markdown rendering disabled for this view after a presentation failure."))};
-} catch(error) { results.push({name:"harness initialization/completion",pass:false,error:String(error),childExit});console.error(error); }
+} catch(error) { results.push({name:"harness initialization/completion",pass:false,error:String(error),childExit:host.exit});console.error(error); }
 finally {
   await chmod(fixture,0o666).catch(()=>{});
   report.passed=results.every(result=>result.pass)&&(!report.console||report.console.unexpected.length===0);
   await writeFile(path.join(qa,`edh-markdown-rendering-results${variant}.json`),JSON.stringify(report,null,2));
   for(const client of clients)client.socket.close();
-  child.kill();
+  await host.stop();
   console.log(`Saved qa/edh-markdown-rendering-results${variant}.json; ${results.filter(result=>result.pass).length}/${results.length} checks passed.`);
   if(!report.passed)process.exitCode=1;
 }

@@ -24,7 +24,7 @@ export async function runSelectionRenderingCheck({ liveClient, wb, evaluateJson,
     '- [ ] A task to select', 'prefix אבגדה suffix', '\tIndented with a tab',
   ].join('\n');
   const outer = await evaluateJson(wb, `JSON.stringify((() => {
-    const r = [...document.querySelectorAll('iframe')].find(f => f.src.startsWith('vscode-webview:') && f.getBoundingClientRect().width > 0).getBoundingClientRect();
+    const r = [...document.querySelectorAll('iframe')].find(f => f.matches('iframe.webview') && f.getBoundingClientRect().width > 0).getBoundingClientRect();
     return {x:r.x,y:r.y,width:innerWidth,height:innerHeight};
   })())`);
   await evaluate(`win.__MLRT_TEST_SET_HOST_ISOLATION__(true);

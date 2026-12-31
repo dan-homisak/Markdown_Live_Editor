@@ -2,10 +2,7 @@
 // Launch an isolated VS Code Extension Development Host, open TestTable.md,
 // capture stock Monaco geometry, toggle the Markdown Live Editor, then capture
 // live CodeMirror/table geometry in the same workbench window.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
@@ -17,7 +14,8 @@ import { runSelectionRenderingCheck } from "./edh-selection-rendering-check.mjs"
 import { runOccurrenceHighlightCheck } from "./edh-occurrence-highlight-check.mjs";
 import { runTableLineBreakScrollCheck } from "./edh-table-line-break-scroll-check.mjs";
 import { runSelectionStrokeCheck } from "./edh-selection-stroke-check.mjs";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -43,14 +41,8 @@ const gutterStressFixture = await readFile(
   path.join(repoRoot, "test", "fixtures", "gutter-stress.md"),
   "utf8",
 );
-const codeBin = resolveEdhExecutable(repoRoot);
-if (!codeBin) {
-  throw new Error(
-    `Could not find the Visual Studio Code app executable on ${process.platform}.`,
-  );
-}
-const port = 9400 + Math.floor(Math.random() * 400);
-const userDataDir = mkdtempSync(path.join(os.tmpdir(), "mlrt-edh-"));
+const host = await createHost("visual"), userDataDir = host.profile;
+const { port } = host;
 const extensionsDir = path.join(userDataDir, "extensions");
 const qaDir = path.join(repoRoot, "qa");
 const pixelTolerance = 0.5;
@@ -131,59 +123,9 @@ await writeFile(
 );
 console.log(`Using Electron DevTools port ${port}`);
 
-const child = spawn(
-  codeBin,
-  [
-    ...edhLaunchFlags,
-    `--extensionDevelopmentPath=${repoRoot}`,
-    `--user-data-dir=${userDataDir}`,
-    `--extensions-dir=${extensionsDir}`,
-    `--remote-debugging-port=${port}`,
-    ...(requestedDeviceScale === undefined ? [] : [`--force-device-scale-factor=${requestedDeviceScale}`]),
-    "--new-window",
-    ...(process.env.MLRT_EDH_SOFTWARE_RENDERING === "1" ? ["--disable-gpu", "--no-sandbox"] : []),
-    "--disable-workspace-trust",
-    "--skip-release-notes",
-    "--skip-welcome",
-    fixturePath,
-  ],
-  { stdio: "ignore", env: createElectronEnv() },
-);
-let childExit = null;
-let resolveChildExit;
-const childExitPromise = new Promise((resolve) => {
-  resolveChildExit = resolve;
-});
-child.on("exit", (code, signal) => {
-  childExit = { code, signal };
-  resolveChildExit(childExit);
-});
+await host.launch([fixturePath], { scale: requestedDeviceScale });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function createElectronEnv() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (
-      key.startsWith("npm_") ||
-      key === "NODE_OPTIONS" ||
-      key === "ELECTRON_RUN_AS_NODE"
-    ) {
-      delete env[key];
-    }
-  }
-  if (env.PATH) {
-    env.PATH = env.PATH.split(path.delimiter)
-      .filter(
-        (segment) =>
-          !segment.endsWith(`${path.sep}node_modules${path.sep}.bin`) &&
-          !segment.endsWith(`${path.sep}node-gyp-bin`),
-      )
-      .join(path.delimiter);
-  }
-  env.ELECTRON_NO_ATTACH_CONSOLE = "1";
-  return env;
-}
 
 async function listTargets() {
   const res = await fetch(`http://127.0.0.1:${port}/json`);
@@ -229,13 +171,13 @@ try {
     const targets = await listTargets().catch(() => []);
     lastTargets = targets;
     workbench = targets.find(
-      (t) => t.type === "page" && /workbench\.html/.test(t.url),
+      (t) => host.isWorkbench(t),
     );
     if (workbench) break;
   }
   if (!workbench) {
     throw new Error(
-      `Workbench target not found. childExit=${JSON.stringify(childExit)} targets=${JSON.stringify(
+      `Workbench target not found. host.exit=${JSON.stringify(host.exit)} targets=${JSON.stringify(
         lastTargets.map((target) => ({
           type: target.type,
           url: target.url,
@@ -2519,10 +2461,7 @@ try {
 } finally {
   for (const ws of debuggingSockets) ws.close();
   await sleep(500);
-  if (childExit === null) {
-    child.kill("SIGTERM");
-    await Promise.race([childExitPromise, sleep(5000)]);
-  }
+  await host.stop();
 }
 
 async function captureWorkbenchScreenshot(client, outputPath) {

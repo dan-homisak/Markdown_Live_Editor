@@ -13,19 +13,18 @@
 // Every section runs; the failures of all of them are reported together.
 // MLRT_CHECK_EXTENSION names another build to check, an installed one for example.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const extension = process.env.MLRT_CHECK_EXTENSION ?? repo;
-const profile = await mkdtemp(path.join(os.tmpdir(), "mlrt-state-"));
+const host = await createHost("state"), profile = host.profile;
 const qa = path.join(repo, "qa");
-const port = 9700 + Math.floor(Math.random() * 100);
+const { port } = host;
 await mkdir(path.join(profile, "User"), { recursive: true });
 await mkdir(qa, { recursive: true });
 const settingsPath = path.join(profile, "User/settings.json");
@@ -45,14 +44,7 @@ const documents = {
   "Main.md": `Main document\n\nSecond paragraph here.\n\n${table}\n\n${Array.from({ length: 400 }, (_, index) => `Line ${index} of the long part.`).join("\n")}\nEnd of document\n`,
 };
 for (const [name, text] of Object.entries(documents)) await writeFile(path.join(profile, name), text);
-const env = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
-delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-const child = spawn(resolveEdhExecutable(repo), [...edhLaunchFlags,
-  `--extensionDevelopmentPath=${extension}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${path.join(profile, "extensions")}`, `--remote-debugging-port=${port}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome",
-  ...Object.keys(documents).map(name => path.join(profile, name)),
-], { env, stdio: "ignore", windowsHide: true });
+await host.launch(Object.keys(documents).map(name => path.join(profile, name)), { extensions: [extension] });
 const sockets = new Set();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function targets() { return (await fetch(`http://127.0.0.1:${port}/json`)).json(); }
@@ -114,7 +106,7 @@ async function section(name, run) {
 const MAC = process.platform === "darwin", PRIMARY = MAC ? 4 : 2;
 let wb;
 try {
-  const target = await until(async () => (await targets().catch(() => [])).find(t => /workbench\.html/.test(t.url)), "workbench");
+  const target = await until(async () => (await targets().catch(() => [])).find(t => host.isWorkbench(t)), "workbench");
   wb = await connect(target);
   await until(() => evaluate(wb, "!!document.querySelector('.tabs-container .tab')"), "editor tabs");
   await evaluate(wb, `(() => { const dialog = document.querySelector('.monaco-dialog-box .monaco-button'); dialog?.click(); })()`);
@@ -379,5 +371,5 @@ try {
 } finally {
   if (wb) void evaluate(wb, "window.close()").catch(() => {});
   for (const ws of sockets) ws.close();
-  child.kill();
+  await host.stop();
 }

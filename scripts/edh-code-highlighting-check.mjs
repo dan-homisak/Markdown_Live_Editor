@@ -1,20 +1,18 @@
 // Compare actual rendered token styles in stock Monaco and the live webview
 // in one isolated VS Code window, using test/fixtures/code-languages.md.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const qa = path.join(repo, "qa");
-const profile = mkdtempSync(path.join(os.tmpdir(), "mlrt-code-colors-"));
+const host = await createHost("colors"), profile = host.profile;
 const user = path.join(profile, "User");
-const port = 9700 + Math.floor(Math.random() * 200);
+const { port } = host;
 const fixture = path.join(profile, "code-languages.md");
 const source = (await readFile(path.join(repo, "test", "fixtures", "code-languages.md"), "utf8")).replace(/\r\n?/g, "\n");
 const lines = source.split("\n");
@@ -35,14 +33,7 @@ await mkdir(user, { recursive: true });
 await mkdir(path.join(profile, "extensions"), { recursive: true });
 await writeFile(fixture, source);
 await writeFile(path.join(user, "settings.json"), JSON.stringify(settings));
-const code = resolveEdhExecutable(repo);
-assert(code, "VS Code executable is required");
-const env = { ...process.env };
-delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-const child = spawn(code, [...edhLaunchFlags, `--extensionDevelopmentPath=${repo}`, `--user-data-dir=${profile}`,
-  `--extensions-dir=${path.join(profile, "extensions")}`, `--remote-debugging-port=${port}`,
-  "--new-window", "--disable-workspace-trust", "--skip-release-notes", "--skip-welcome", fixture],
-{ stdio: "ignore", env, windowsHide: true });
+await host.launch([fixture]);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const clients = [];
 const report = { checks: [], profile, port };
@@ -124,7 +115,7 @@ async function liveBlock(block) {
 let wb, live;
 try {
   console.log(`Code highlighting EDH port ${port}`);
-  const target = await waitFor(async () => (await targets()).find(target => target.type === "page" && /workbench\.html/.test(target.url)), "workbench", 30000);
+  const target = await waitFor(async () => (await targets()).find(target => host.isWorkbench(target)), "workbench", 30000);
   wb = await connect(target.webSocketDebuggerUrl);
   await wb.send("Page.enable");
   await sleep(2000);
@@ -150,9 +141,9 @@ try {
     }
     snapshots.set(theme, stock);
     await palette("Markdown Live Editor: Toggle Markdown Live Editor");
-    await waitFor(() => evaluate(wb, "!!document.querySelector('iframe')"), "live webview");
+    await waitFor(() => evaluate(wb, "!!document.querySelector('iframe.webview')"), "live webview");
     live = await waitFor(async () => {
-      for (const target of (await targets()).filter(target => target.webSocketDebuggerUrl && target.type !== "service_worker" && /vscode-webview/.test(target.url))) {
+      for (const target of (await targets()).filter(target => host.isWebview(target))) {
         const client = await connect(target.webSocketDebuggerUrl);
         if (await evaluate(client, `(()=>{${rootCode}return !!view;})()`)) return client;
         client.socket.close();
@@ -207,5 +198,5 @@ try {
   await writeFile(path.join(qa, "edh-code-highlighting.json"), JSON.stringify(report, null, 2));
   if (wb) await evaluate(wb, "window.close()").catch(() => {});
   for (const client of clients) client.socket.close();
-  child.kill();
+  await host.stop();
 }

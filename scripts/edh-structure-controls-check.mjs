@@ -14,23 +14,19 @@
 // - Input.setIgnoreInputEvents(true) shields the run from the PHYSICAL mouse
 //   (the spawned window opens under the user's cursor, whose hardware events
 //   would otherwise race the scripted ones). CDP-injected input still works.
-import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
-import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
+import { edhSettings } from "./edh-isolation.mjs";
+import { createHost } from "./host-driver.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const codeBin = resolveEdhExecutable(repoRoot);
-if (!codeBin) throw new Error("VS Code executable not found; set MLRT_CODE_BIN.");
-const port = await findFreePort(9800, 200);
-const userDataDir = mkdtempSync(path.join(os.tmpdir(), "mlrt-edh-controls-"));
+const host = await createHost("controls"), userDataDir = host.profile;
+const { port } = host;
 const qaDir = path.join(repoRoot, "qa");
 await mkdir(qaDir, { recursive: true });
 await mkdir(path.join(userDataDir, "User"), { recursive: true });
@@ -52,85 +48,9 @@ await writeFile(
 );
 console.log(`Using Electron DevTools port ${port}`);
 
-async function findFreePort(start, count) {
-  for (let offset = 0; offset < count; offset++) {
-    const port = start + offset;
-    if (await looksIdle(port)) {
-      return port;
-    }
-  }
-  throw new Error(`No free DevTools port found in ${start}-${start + count - 1}`);
-}
-
-async function looksIdle(port) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 250);
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/json`, {
-      signal: controller.signal,
-    });
-    return !response.ok;
-  } catch {
-    return true;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-const child = spawn(
-  codeBin,
-  [
-    ...edhLaunchFlags,
-    `--extensionDevelopmentPath=${repoRoot}`,
-    `--user-data-dir=${userDataDir}`,
-    `--remote-debugging-port=${port}`,
-    "--new-window",
-    "--disable-workspace-trust",
-    "--skip-release-notes",
-    "--skip-welcome",
-    fixturePath,
-  ],
-  { stdio: ["ignore", "pipe", "pipe"], env: createElectronEnv() },
-);
-let childExit = null;
-let childOutput = "";
-const captureChildOutput = (chunk) => {
-  childOutput += chunk.toString();
-  if (childOutput.length > 12000) {
-    childOutput = childOutput.slice(-12000);
-  }
-};
-child.stdout?.on("data", captureChildOutput);
-child.stderr?.on("data", captureChildOutput);
-child.on("exit", (code, signal) => {
-  childExit = { code, signal };
-});
+await host.launch([fixturePath]);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function createElectronEnv() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (
-      key.startsWith("npm_") ||
-      key === "NODE_OPTIONS" ||
-      key === "ELECTRON_RUN_AS_NODE"
-    ) {
-      delete env[key];
-    }
-  }
-  if (env.PATH) {
-    env.PATH = env.PATH.split(path.delimiter)
-      .filter(
-        (segment) =>
-          !segment.endsWith(`${path.sep}node_modules${path.sep}.bin`) &&
-          !segment.endsWith(`${path.sep}node-gyp-bin`),
-      )
-      .join(path.delimiter);
-  }
-  env.ELECTRON_NO_ATTACH_CONSOLE = "1";
-  return env;
-}
 
 async function listTargets() {
   const res = await fetch(`http://127.0.0.1:${port}/json`);
@@ -231,15 +151,15 @@ try {
     const targets = await listTargets().catch(() => []);
     lastTargets = targets;
     workbench = targets.find(
-      (t) => t.type === "page" && /workbench\.html/.test(t.url),
+      (t) => host.isWorkbench(t),
     );
     if (workbench) break;
   }
   if (!workbench) {
     throw new Error(
-      `Workbench target not found. childExit=${JSON.stringify(childExit)} targets=${JSON.stringify(
+      `Workbench target not found. host.exit=${JSON.stringify(host.exit)} targets=${JSON.stringify(
         lastTargets.map((target) => ({ type: target.type, url: target.url })),
-      )} output=${JSON.stringify(childOutput)}`,
+      )} output=${JSON.stringify(host.output)}`,
     );
   }
 
@@ -944,5 +864,5 @@ try {
   wb.ws.close();
 } finally {
   await sleep(500);
-  child.kill("SIGTERM");
+  await host.stop();
 }
