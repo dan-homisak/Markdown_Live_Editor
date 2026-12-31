@@ -234,9 +234,11 @@ try {
   Object.assign(report.environment,await evaluate(wb, "({dpr:devicePixelRatio,width:innerWidth,height:innerHeight,userAgent:navigator.userAgent})"));
   report.environment.settings=initialSettings;
   await screenshot("edh-markdown-stock.png");
+  // Before the extension's commands are there the shortcut does nothing.
+  await waitFor(() => evaluate(wb, "!!document.querySelector('.editor-actions [aria-label^=\"Toggle Markdown Live Editor\"]')"), "the extension's button in the title bar", 20000);
   await key(wb, "m", "KeyM", 77, process.platform === "darwin" ? 6 : 3);
+  await waitFor(() => evaluate(wb, "!!document.querySelector('iframe')"), "live workbench must contain webview iframe", 20000);
   await sleep(1800);
-  assert(await evaluate(wb, "!!document.querySelector('iframe')"), "live workbench must contain webview iframe");
   live = await waitFor(async () => {
     for (const target of (await targets()).filter(target => target.type !== "service_worker" && /vscode-webview/.test(target.url))) {
       if (!target.webSocketDebuggerUrl) continue;

@@ -1,32 +1,30 @@
 # Session 2026-12-31: spelling and grammar
 
-Status: open · Updated: 2026-12-31
+Status: closed · Updated: 2026-12-31
 
 ## State now
 
-- Working on: spelling and grammar checking in the live editor, on branch `spelling-and-grammar`.
-- Next step: finish the host checks (find, wikilinks, titles, spelling and grammar, rendering, release, then
-  comparisons), act on the review against the invariants, replace "still to be recorded" in PROGRESS milestone 28
-  with the results, then the pull request, the merge after green checks, and `./Build_and_Install`.
+- Working on: nothing. Spelling and grammar are finished on `spelling-and-grammar` (milestone 28, A57).
+- Next step: the pull request, the merge once its checks are green, and `./Build_and_Install` at `origin/main`.
 - Waiting on a decision: nothing.
-- Uncommitted: clean. All documents are written, milestone 28 among them.
-- Installed: unchanged by this branch.
+- Uncommitted: clean.
+- Installed: unchanged until the merge.
 
 ## Direction
 
-- 2026-12-31, pending: `harper.js` 3.2.0 (Apache-2.0, offline, English) is approved as a bundled
+- 2026-12-31 → A57: `harper.js` 3.2.0 (Apache-2.0, offline, English) is approved as a bundled
   runtime dependency for spelling and grammar. It brings `fflate` (MIT).
-- 2026-12-31, pending: corrections are the first rows of the right-click menu itself, never in a
+- 2026-12-31 → A57: corrections are the first rows of the right-click menu itself, never in a
   submenu, with the best one highlighted; dictionary and ignore rows follow, then the existing rows.
-- 2026-12-31, pending: checking covers prose in every Markdown construct: callouts (title and body),
+- 2026-12-31 → A57: checking covers prose in every Markdown construct: callouts (title and body),
   quotes, lists, tasks, table cells, footnotes, link labels, HTML text and sentences in properties.
-- 2026-12-31, pending: underlines and hover corrections each have a switch, also at the end of the
+- 2026-12-31 → A57: underlines and hover corrections each have a switch, also at the end of the
   menu; selecting or double-clicking an underlined word opens the corrections at the word.
-- 2026-12-31, pending: custom words are a user setting, with a workspace list that counts as well.
-- 2026-12-31, pending: settings under `markdownLiveRenderTables.proofing.`: `spelling`, `grammar`,
+- 2026-12-31 → A57: custom words are a user setting, with a workspace list that counts as well.
+- 2026-12-31 → A57: settings under `markdownLiveRenderTables.proofing.`: `spelling`, `grammar`,
   `underlines`, `suggestOnHover`, `suggestOnSelection` on; `style` off; `dialect` American;
   `customWords`, `disabledRules` empty. Alt+F7 goes to the next issue.
-- 2026-12-31, pending: automatic correction while typing and languages other than English are left out.
+- 2026-12-31 → A57: automatic correction while typing and languages other than English are left out.
 
 ## Checkpoints
 
@@ -115,3 +113,10 @@ Status: open · Updated: 2026-12-31
 - Learned: `harper.wasm` names 66 Rust libraries; the npm package carries none of their license texts. The notices list them with
   license and source. Adding the texts is open, and needed before publishing.
 - Next step: the whole host series on the fixed build, results into PROGRESS milestone 28, then pull request, merge, install.
+
+### 5. Closed
+
+- Checks: every gate of `test:all` passes on the finished tree; results are in PROGRESS.
+- Learned: the rendering check pressed the shortcut after a fixed time and twice found no editor on a very busy computer. `main` and
+  this branch open equally fast. It waits for the button and the editor now.
+- Open: the license texts of the libraries inside `harper.wasm`, before the extension is published (PROGRESS, known gaps).

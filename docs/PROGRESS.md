@@ -1691,7 +1691,7 @@ selected word. The README and section 15 of the spec describe it, ARCHITECTURE h
 
 ### Verification
 
-On macOS with VS Code 1.150:
+On macOS with VS Code 1.151.1, on the finished tree:
 
 - `npm test`: 330 unit tests pass, and both bundle checks. `npm run test:agent` (75), `npm run check:docs` and `npm run check:privacy`:
   no problems.
@@ -1706,7 +1706,11 @@ On macOS with VS Code 1.150:
   29.7 ms at 95 percent.
 - Pictures opened: the menus, the card and the underlines in the default, a light and a high-contrast theme, and the underline enlarged
   beside the stock squiggle.
-- The other host checks on the finished tree: still to be recorded.
+- The visual, key, structure, toggle, save, editing surface, state, find, wikilink (18 of 18), title (74 of 74), comparison, rendering
+  (27 of 27) and release (17 of 17) checks pass.
+- The rendering check failed twice before its first step, with other programs using all of the processor: the editor had not opened. It
+  passed in the runs after. The cause is not proven. Opened 17 times each in turn, `main` and this branch took 13 to 458 ms and never
+  failed. The check now waits for the extension's button and for the editor, not a fixed time.
 
 Not exercised: Windows, Linux, a remote window, a screen reader, and a real input method.
 
