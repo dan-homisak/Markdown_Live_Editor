@@ -19,7 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -27,7 +27,7 @@ const repoRoot = path.resolve(
 );
 const host = await createHost("controls"), userDataDir = host.profile;
 const { port } = host;
-const qaDir = path.join(repoRoot, "qa");
+const qaDir = qaFolder;
 await mkdir(qaDir, { recursive: true });
 await mkdir(path.join(userDataDir, "User"), { recursive: true });
 await writeFile(path.join(userDataDir, "User", "settings.json"), JSON.stringify(edhSettings));
@@ -120,7 +120,7 @@ async function evaluateJson(client, expression) {
   const result = await client.send("Runtime.evaluate", {
     expression,
     returnByValue: true,
-    awaitPromise: true,
+    awaitPromise: true, userGesture: true,
   });
   if (result.result?.exceptionDetails) {
     throw new Error(

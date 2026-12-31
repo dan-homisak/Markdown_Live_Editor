@@ -123,7 +123,7 @@ function connect(url) {
 }
 
 async function evaluate(client, expression) {
-  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (result.result?.exceptionDetails) throw new Error(JSON.stringify(result.result.exceptionDetails));
   return JSON.parse(result.result.result.value);
 }

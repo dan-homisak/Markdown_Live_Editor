@@ -14,11 +14,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const host = await createHost("surface"), profile = host.profile;
-const qa = path.join(repo, "qa");
+const qa = qaFolder;
 const { port } = host;
 // A strong fill and a border no stock theme has, so both can be told apart in pixels.
 const FILL = "#ff3030a0", BORDER = "#30ff30";
@@ -73,7 +73,7 @@ async function connect(target) {
   }); } };
 }
 async function evaluate(client, expression) {
-  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (result.result?.exceptionDetails) throw new Error(JSON.stringify(result.result.exceptionDetails));
   return result.result?.result?.value;
 }
@@ -202,7 +202,7 @@ try {
         width: style.outlineWidth, color: style.outlineColor }; })()`;
     const markFocusVisible = async () => {
       await live.send("DOM.getDocument", { depth: 0 });
-      const menu = await live.send("Runtime.evaluate", { expression: liveExpression("return doc.querySelector('.mlrt-clipboard-menu');"), awaitPromise: true });
+      const menu = await live.send("Runtime.evaluate", { expression: liveExpression("return doc.querySelector('.mlrt-clipboard-menu');"), awaitPromise: true, userGesture: true });
       const node = await live.send("DOM.requestNode", { objectId: menu.result?.result?.objectId });
       await live.send("CSS.forcePseudoState", { nodeId: node.result?.nodeId, forcedPseudoClasses: ["focus", "focus-visible"] });
     };

@@ -7,12 +7,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 // The stock editor's default for a 14 px font, rounded to whole pixels as it does.
 const stockLineHeight = Math.round(14 * (process.platform === "darwin" ? 1.5 : 1.35));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const qa = path.join(repo, "qa");
+const qa = qaFolder;
 const codeOnly = process.argv.includes("--code-only");
 const propertiesOnly = process.argv.includes("--properties-only");
 const theme = process.argv.find(arg => arg.startsWith("--theme="))?.slice(8) || "Default Dark Modern";
@@ -103,7 +103,7 @@ async function connect(url) {
   clients.push(client); await client.send("Runtime.enable"); return client;
 }
 async function evaluate(client, expression) {
-  const value = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const value = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (value.exceptionDetails) throw Error(value.exceptionDetails.exception?.description || JSON.stringify(value.exceptionDetails));
   return value.result?.value;
 }

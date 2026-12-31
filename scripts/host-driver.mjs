@@ -10,6 +10,10 @@
 //   await host.launch([file]);                    // then connect through host.port
 //   ... finally: await host.stop();               // ends VS Code and deletes the profile
 //
+// `--screen=mac` or `--screen=4k` gives the window the size and pixel density of a maximized one on that
+// screen, and keeps the pictures in a folder of their own. Only without a window: on the desktop the
+// screen is the one there is. Fonts and text smoothing are those of the system the check runs on.
+//
 // The server comes from `code serve-web`; see "Without a window" in docs/TESTING.md.
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -24,6 +28,20 @@ import { acquireLock } from "./shared-lock.mjs";
 
 const checkout = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 export const hidden = !process.argv.includes("--desktop") && process.env.MLRT_HOST !== "desktop";
+
+/** What a maximized window has on the screens the extension is used on, in CSS pixels. */
+export const SCREENS = {
+  /** MacBook Pro 16-inch, 3456 x 2234 at 2, below the menu bar. */
+  mac: { width: 1728, height: 1084, scale: 2 },
+  /** 3840 x 2160 with Windows scaling at 125 %, above the task bar. */
+  "4k": { width: 3072, height: 1680, scale: 1.25 },
+};
+const screenName = process.argv.find(argument => argument.startsWith("--screen="))?.slice("--screen=".length) ?? process.env.MLRT_SCREEN;
+if (screenName && !Object.hasOwn(SCREENS, screenName)) throw new Error(`Unknown screen: ${screenName}. Known: ${Object.keys(SCREENS).join(", ")}`);
+if (screenName && !hidden) throw new Error("--screen is for runs without a window. A desktop run has the screen it is on.");
+const screen = screenName ? SCREENS[screenName] : null;
+/** Where a check keeps its pictures and results. */
+export const qaFolder = path.join(checkout, "qa", ...(screenName ? [screenName] : []));
 
 function findServer() {
   if (process.env.MLRT_CODE_SERVER) return process.env.MLRT_CODE_SERVER;
@@ -114,7 +132,7 @@ export async function createHost(name) {
   }
   /** What the window showed last and what VS Code printed, in `qa/`: the evidence when a check failed. */
   async function keepEvidence() {
-    const qa = path.join(checkout, "qa");
+    const qa = qaFolder;
     await mkdir(qa, { recursive: true });
     await writeFile(path.join(qa, `last-${name}.log`), output);
     const page = await connectWorkbench(500);
@@ -168,7 +186,8 @@ export async function createHost(name) {
     await mkdir(helper);
     await writeFile(path.join(helper, "package.json"), JSON.stringify({ name: "host-helper", publisher: "local-test", version: "0.0.1",
       engines: { vscode: "^1.90.0" }, main: "./extension.js", activationEvents: ["onStartupFinished"],
-      contributes: { keybindings: existsSync(bindings) ? JSON.parse(readFileSync(bindings, "utf8")) : [] } }));
+      // Two defaults differ in a browser: it saves by itself, and it starts in the light theme.
+      contributes: { configurationDefaults: { "files.autoSave": "off", "workbench.colorTheme": "Dark 2026" }, keybindings: existsSync(bindings) ? JSON.parse(readFileSync(bindings, "utf8")) : [] } }));
     await writeFile(path.join(helper, "extension.js"), `const vscode = require("vscode");
 exports.activate = async () => { for (const file of ${JSON.stringify(files)}) await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), { preview: false });
   // The extensions under test are ready when they have activated, which the workbench does not show.
@@ -186,9 +205,10 @@ exports.activate = async () => { for (const file of ${JSON.stringify(files)}) aw
     }
     const query = { tkn: token, payload: JSON.stringify([["skipWelcome", "true"], ["skipReleaseNotes", "true"]]) };
     if (folders[0]) query.folder = folders[0].replace(/\\/g, "/").replace(/^(?!\/)/, "/"); else query.ew = "true";
+    const size = screen ?? (folders[0] ? { width: 1440, height: 900 } : { width: 1200, height: 800 });
     run(chrome, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(profile, "chrome")}`,
       // The sizes the desktop application opens with. An app window has a title bar of 32 pixels.
-      `--window-size=${folders[0] ? "1440,932" : "1200,832"}`, `--force-device-scale-factor=${scale ?? 2}`,
+      `--window-size=${size.width},${size.height + 32}`, `--force-device-scale-factor=${scale ?? screen?.scale ?? 2}`,
       "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
       "--use-mock-keychain", "--password-store=basic", `--app=${origin}?${new URLSearchParams(query)}`]);
     // No window ever has the focus here. The page acts as if it had, as long as this connection stays open.

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 // The stock editor's default for a 14 px font, rounded to whole pixels as it does.
 const stockLineHeight = Math.round(14 * (process.platform === "darwin" ? 1.5 : 1.35));
@@ -20,7 +20,7 @@ const zoomOne = process.argv.includes("--zoom-one");
 const narrow = process.argv.includes("--narrow");
 const theme = process.argv.includes("--light") ? "Default Light Modern" : process.argv.includes("--high-contrast") ? "Default High Contrast" : "Default Dark Modern";
 const variant = lifecycleOnly ? "-lifecycle" : mixedOnly ? "-mixed-diagnostic" : geometryOnly ? `-${largeMetrics ? "20px" : "14px"}-${zoomOne ? "zoom1" : "zoom0"}-${narrow ? "narrow" : "wide"}-${theme.includes("Light") ? "light" : theme.includes("Contrast") ? "hc" : "dark"}` : "";
-const qa = path.join(repo, "qa");
+const qa = qaFolder;
 const host = await createHost("rendering"), profile = host.profile;
 const extensions = path.join(profile, "extensions");
 const user = path.join(profile, "User");
@@ -97,7 +97,7 @@ async function connect(url) {
   return client;
 }
 async function evaluate(client, expression) {
-  const value = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const value = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description || JSON.stringify(value.exceptionDetails));
   return value.result?.value;
 }

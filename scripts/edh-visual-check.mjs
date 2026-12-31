@@ -15,7 +15,7 @@ import { runOccurrenceHighlightCheck } from "./edh-occurrence-highlight-check.mj
 import { runTableLineBreakScrollCheck } from "./edh-table-line-break-scroll-check.mjs";
 import { runSelectionStrokeCheck } from "./edh-selection-stroke-check.mjs";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -44,7 +44,7 @@ const gutterStressFixture = await readFile(
 const host = await createHost("visual"), userDataDir = host.profile;
 const { port } = host;
 const extensionsDir = path.join(userDataDir, "extensions");
-const qaDir = path.join(repoRoot, "qa");
+const qaDir = qaFolder;
 const pixelTolerance = 0.5;
 // Word-wise caret movement and deletion use Option on macOS and Ctrl on
 // Windows/Linux. (On Windows, Alt+Backspace is the platform Undo shortcut.)
@@ -2515,7 +2515,7 @@ async function evaluateJson(client, expression) {
   const result = await client.send("Runtime.evaluate", {
     expression,
     returnByValue: true,
-    awaitPromise: true,
+    awaitPromise: true, userGesture: true,
   });
   if (result.result?.exceptionDetails) {
     throw new Error(

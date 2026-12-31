@@ -11,10 +11,10 @@ import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { WebSocket } from "undici";
 import { edhSettings, freePort } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-const qa = path.join(repo, "qa");
+const qa = qaFolder;
 const host = await createHost("diff"), base = host.profile;
 const profile = base, workspace = path.join(base, "workspace"), driver = path.join(base, "driver");
 const option = name => process.argv.find(argument => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -84,7 +84,7 @@ async function connect(target) {
   }) };
 }
 async function evaluate(client, expression) {
-  const { result } = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const { result } = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (result?.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? JSON.stringify(result.exceptionDetails));
   return result?.result?.value;
 }

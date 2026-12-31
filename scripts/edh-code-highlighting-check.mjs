@@ -6,10 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-const qa = path.join(repo, "qa");
+const qa = qaFolder;
 const host = await createHost("colors"), profile = host.profile;
 const user = path.join(profile, "User");
 const { port } = host;
@@ -64,7 +64,7 @@ async function connect(url) {
   return client;
 }
 async function evaluate(client, expression) {
-  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
   return result.result?.value;
 }

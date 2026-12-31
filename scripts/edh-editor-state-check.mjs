@@ -18,12 +18,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const extension = process.env.MLRT_CHECK_EXTENSION ?? repo;
 const host = await createHost("state"), profile = host.profile;
-const qa = path.join(repo, "qa");
+const qa = qaFolder;
 const { port } = host;
 await mkdir(path.join(profile, "User"), { recursive: true });
 await mkdir(qa, { recursive: true });
@@ -61,7 +61,7 @@ async function connect(target) {
   }); } };
 }
 async function evaluate(client, expression) {
-  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (result.result?.exceptionDetails) throw new Error(JSON.stringify(result.result.exceptionDetails));
   return result.result?.result?.value;
 }

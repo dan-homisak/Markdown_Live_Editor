@@ -9,11 +9,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
 import { edhSettings } from "./edh-isolation.mjs";
-import { createHost } from "./host-driver.mjs";
+import { createHost, qaFolder } from "./host-driver.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const host = await createHost("save-sync"), { profile, port } = host;
-const qa = path.join(repo, "qa");
+const qa = qaFolder;
 const crlf = process.argv.includes("--crlf");
 const edits = 300;
 await mkdir(path.join(profile, "User"), { recursive: true });
@@ -47,7 +47,7 @@ async function connect(target) {
   }); } };
 }
 async function evaluate(client, expression) {
-  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (result.result?.exceptionDetails) throw new Error(JSON.stringify(result.result.exceptionDetails));
   return result.result?.result?.value;
 }
