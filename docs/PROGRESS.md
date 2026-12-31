@@ -1660,11 +1660,14 @@ rendered comparison and a stock diff. It opens one list, which the README descri
 
 On macOS with VS Code 1.150:
 
-- `npm test`: 310 unit tests pass, and both bundle checks.
-- The section "choose" of the comparison check passes in the default theme, and its pictures were looked at enlarged.
-- The structure, save, editing surface, wikilink and title checks pass.
-- Still to run on this code: the comparison check as a whole and its new section in a light theme, and the visual, key, toggle, state,
-  find, rendering and release checks.
+- `npm test`: 316 unit tests pass, and both bundle checks. `npm run test:agent`, `npm run check:docs` and `npm run check:privacy`: no
+  problems.
+- The comparison check passes, 41 of 41 sections. The new one opens the list from the text editor, the live editor, a rendered comparison
+  and a stock diff, and passes in a light and a high-contrast theme as well.
+- The visual, key, toggle, state (12 of 12), structure, save, editing surface, wikilink (18 of 18), title (74 of 74), find (22 of 22),
+  rendering (27 of 27) and release (17 of 17) checks pass on the finished tree, with milestone 26 merged in.
+- Pictures opened: the list and a comparison with a branch in the three themes, the title bar enlarged, and `qa/edh-stock.png` beside
+  `qa/edh-live.png`.
 
 Not exercised: Windows, Linux, a remote window, where the saves are not listed, and a repository with a very long history.
 

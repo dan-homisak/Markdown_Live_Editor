@@ -147,7 +147,7 @@ VS Code 1.150 on macOS. The last complete run is the one of milestone 21.
 | Wikilinks | Passes, 18 of 18 sections | Twelve written with milestone 8, six with milestone 9 |
 | Find and replace, multiple cursors | Passes, 22 of 22 sections | The first complete run on macOS |
 | Titles, dates, links in cells, new notes | Passes | Written with milestone 24 |
-| Rendered comparisons | Passes, 40 of 40 sections | Default theme; the sections about looks also in a light and a high-contrast theme |
+| Rendered comparisons | Passes, 41 of 41 sections | Default theme; the sections about looks also in a light and a high-contrast theme |
 | Rendering check | Passes, 27 of 27 | |
 | Release check, whole surface | Passes, 17 of 17 | |
 | Structure controls, toggle, save and typing, editing surface | Pass | Every complete run since milestone 10 |

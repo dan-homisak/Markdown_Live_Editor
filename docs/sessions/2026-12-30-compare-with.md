@@ -1,15 +1,14 @@
 # Session 2026-12-30: choosing what to compare with, and Home and End in cells
 
-Status: open · Updated: 2026-12-30
+Status: closed · Updated: 2026-12-31
 
 ## State now
 
-- Working on: the last checks of the branch `compare-with`; the keys are merged and installed.
-- Next step: run the checks that milestone 27 of PROGRESS lists as still to run, write their results there, then merge and
-  install. They need an unlocked screen. Another branch changes `package.json` and `smoke.test.ts` too: merge `main` first.
+- Working on: nothing; the keys (milestone 25) and the choice of what to compare with (milestone 27) are done.
+- Next step: none for this work. The host checks do not notice a locked screen by themselves, see checkpoint 4.
 - Waiting on a decision: nothing.
-- Uncommitted: nothing.
-- Installed: 0.1.270, with the keys and without the choice.
+- Uncommitted: clean.
+- Installed: 0.1.270 has the keys; the choice is installed after its merge.
 
 ## Direction
 
@@ -81,3 +80,8 @@ Status: open · Updated: 2026-12-30
 - Done: the section "choose" passes. The keys were merged and are in the installed 0.1.270.
 - Learned: with the screen locked, windows draw no frames. A host check then waits without end and keeps the desktop lock, and
   every other check gives up after 30 minutes without having tested anything. Such a run says nothing about the code.
+
+### 5. Finished
+
+- Done: all host checks pass on the tree with `main` merged in; the numbers are in milestone 27 of PROGRESS. The decision is A56,
+  because A55 was taken on `main` in the meantime.
