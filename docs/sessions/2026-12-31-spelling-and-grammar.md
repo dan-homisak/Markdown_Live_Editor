@@ -5,8 +5,8 @@ Status: open · Updated: 2026-12-31
 ## State now
 
 - Working on: spelling and grammar checking in the live editor, on branch `spelling-and-grammar`.
-- Next step: compare the underline with the stock squiggle pixel by pixel, measure typing speed, then
-  PROGRESS milestone 28, every gate, the review and the pull request.
+- Next step: look at the card and the menus in a light and a high-contrast theme, measure typing speed with
+  and without checking, then PROGRESS milestone 28, `npm ci`, every gate, the review and the pull request.
 - Waiting on a decision: nothing.
 - Uncommitted: clean. The host check passes, 41 of 41. README, spec, ARCHITECTURE, TESTING, DECISIONS
   (A57) and the notices are written.
@@ -87,3 +87,8 @@ Status: open · Updated: 2026-12-31
   now finds such copies and fails without their notice. It also built the webview without the flags of the
   real build, so its earlier sizes were of a larger file than the one shipped.
 - Checks: `scripts/edh-proofing-check.mjs` 41 of 41 in the default theme.
+- Learned: the browser draws a wavy underline only in fixed steps: a period of 5.4 px up to a width of 1.3 px,
+  then 7.5 px. The stock squiggle is a picture with a period of 6 px, and the page's policy allows none. A cell
+  can only have a text decoration, so text and cells share it. Its place is that of the stock one, at the foot
+  of the row, within 0.3 px, held by the case `the line stands where a stock editor draws it`. What still
+  differs is the period and slightly rounder, thinner strokes.

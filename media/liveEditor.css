@@ -1294,31 +1294,26 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   }
 }
 
-/* Spelling and grammar (src/editor/proofing). The lines are drawn as VS Code draws a problem's:
-   wavy, in the theme's colors for an error and for information. They take no space, so no row moves. */
-.mlrt-proofing-spelling {
-  text-decoration: underline wavy var(--vscode-editorError-foreground, #f14c4c) 1px;
-  text-decoration-skip-ink: none;
-}
-
-.mlrt-proofing-grammar {
-  text-decoration: underline wavy var(--vscode-editorInfo-foreground, #3794ff) 1px;
-  text-decoration-skip-ink: none;
-}
-
-/* In a cell and in a callout's title at rest, where the text is not the editor's to mark. */
+/* Spelling and grammar (src/editor/proofing). A wavy line in the theme's colors for an error and for
+   information, at the foot of the row, where VS Code draws a problem's (rowMetrics.ts has the sizes). It takes no
+   space, so no row moves. In a cell and in a callout's title at rest the text is not the editor's to mark, and a
+   highlight can only have a text decoration. The text has the same, so that the lines look alike. */
+.mlrt-proofing,
 .mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-spelling"]::highlight(mlrt-proofing-spelling),
 .mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-spelling"] *::highlight(mlrt-proofing-spelling),
 .mlrt-preview-callout-title::highlight(mlrt-proofing-spelling) {
   text-decoration: underline wavy var(--vscode-editorError-foreground, #f14c4c) 1px;
   text-decoration-skip-ink: none;
+  text-underline-offset: max(1px, calc(var(--mlrt-row-height, 21px) - var(--mlrt-row-baseline, 14px) - 3.5px));
 }
 
+.mlrt-proofing-grammar,
 .mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-grammar"]::highlight(mlrt-proofing-grammar),
 .mlrt-table-cell[data-mlrt-highlight~="mlrt-proofing-grammar"] *::highlight(mlrt-proofing-grammar),
 .mlrt-preview-callout-title::highlight(mlrt-proofing-grammar) {
   text-decoration: underline wavy var(--vscode-editorInfo-foreground, #3794ff) 1px;
   text-decoration-skip-ink: none;
+  text-underline-offset: max(1px, calc(var(--mlrt-row-height, 21px) - var(--mlrt-row-baseline, 14px) - 3.5px));
 }
 
 .mlrt-proofing-reason {

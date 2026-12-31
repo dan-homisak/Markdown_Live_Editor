@@ -10,6 +10,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { WebSocket } from "undici";
 import { edhLaunchFlags, edhSettings, freePort, resolveEdhExecutable, stopWindow } from "./edh-isolation.mjs";
 
@@ -262,6 +263,29 @@ async function fresh() {
   await noCard();
 }
 
+/** The pixels of a part of the window, as `(x, y) => [red, green, blue]` in device pixels. */
+async function pixels({ left, top, right, bottom }) {
+  const clip = { x: left, y: top, width: right - left, height: bottom - top, scale: 1 };
+  const png = Buffer.from((await wb.send("Page.captureScreenshot", { format: "png", clip })).data, "base64"), parts = [];
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20), size = { 2: 3, 6: 4 }[png[25]];
+  assert.ok(png[24] === 8 && size && png[28] === 0, "a picture this can read");
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) if (png.toString("latin1", at + 4, at + 8) === "IDAT") parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  const raw = inflateSync(Buffer.concat(parts)), row = width * size, out = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < row; x++) {
+    const a = x >= size ? out[y * row + x - size] : 0, b = y ? out[(y - 1) * row + x] : 0, c = x >= size && y ? out[(y - 1) * row + x - size] : 0;
+    const near = [a, b, c].sort((one, other) => Math.abs(a + b - c - one) - Math.abs(a + b - c - other))[0];
+    out[y * row + x] = raw[y * (row + 1) + 1 + x] + [0, a, b, (a + b) >> 1, near][raw[y * (row + 1)]];
+  }
+  return { width, height, at: (x, y) => out.subarray((y * width + x) * size, (y * width + x) * size + 3) };
+}
+/** From where to where a red line runs, in CSS pixels above the foot of its row. It is looked for up to 2 px below that. */
+async function redLine(box) {
+  const { width, height, at } = await pixels({ ...box, bottom: box.bottom + 2 }), scale = height / (box.bottom + 2 - box.top), rows = [];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const [red, green, blue] = at(x, y); if (red > 170 && green < 110 && blue < 110) { rows.push(y); break; } }
+  assert.ok(rows.length, "there is a red line");
+  return { top: (height - rows[0]) / scale - 2, bottom: (height - 1 - rows.at(-1)) / scale - 2 };
+}
+
 const caseFilter = process.argv.find(argument => argument.startsWith("--case="))?.slice(7).split(",");
 async function check(name, action) {
   if (caseFilter && !caseFilter.some(part => name.includes(part))) return;
@@ -483,13 +507,19 @@ try {
     await waitFor(async () => (await underlined("spelling")).length > 0, "all of it again");
   });
 
-  await check("a stock editor's line beside ours", async () => {
+  await check("the line stands where a stock editor draws it", async () => {
     await pointOf(word("a callout's title"));
     await waitFor(async () => (await underlined()).includes(word("a callout's title")), "the underlines");
     await screenshot("underlines-lower");
     await pointOf(word("a paragraph"));
     await sleep(400);
     await screenshot("underlines-upper");
+    const lines = {};
+    for (const place of ["a paragraph", "a callout's title", "a table cell"]) {
+      const box = await boxOf(word(place)), below = await liveEval("return parseFloat(win.getComputedStyle(view.dom).getPropertyValue('--mlrt-row-below'));");
+      const webview = await workbench("(()=>{const box=Array.from(document.querySelectorAll('iframe.webview')).find(frame=>frame.getBoundingClientRect().width>0&&getComputedStyle(frame.parentElement).visibility!=='hidden').getBoundingClientRect();return {x:box.left,y:box.top};})()");
+      lines[place] = await redLine({ left: webview.x + box.left, right: webview.x + box.right, top: webview.y + (box.top + box.bottom) / 2, bottom: webview.y + box.bottom + below });
+    }
     await key("p", "KeyP", 80, process.platform === "darwin" ? 4 : CONTROL);
     await waitFor(() => workbench("document.activeElement?.matches('.quick-input-widget input.input')"), "the file list");
     await wb.send("Input.insertText", { text: "stock.json" });
@@ -497,6 +527,9 @@ try {
     await key("Enter", "Enter", 13);
     await waitFor(() => workbench("!!document.querySelector('.monaco-editor .squiggly-error')"), "a stock squiggle", 15000);
     await screenshot("stock-squiggle");
+    const stock = await redLine(await workbench("(()=>{const box=document.querySelector('.monaco-editor .squiggly-error').getBoundingClientRect();return {left:box.left,right:box.right,top:box.bottom-8,bottom:box.bottom};})()"));
+    for (const [place, line] of Object.entries(lines)) assert.ok(Math.abs(line.top - stock.top) <= 0.5 && Math.abs(line.bottom - stock.bottom) <= 0.5, `${place}: the line is where the stock one is: ${JSON.stringify({ line, stock })}`);
+    return { stock, ...lines };
   });
 
   await writeFile(path.join(qa, "proofing-results.json"), JSON.stringify(checks, null, 2));
