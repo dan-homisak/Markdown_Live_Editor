@@ -1996,6 +1996,22 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
+### Compiled into harper.js 3.2.0
+
+Its engine, `harper.wasm`, is compiled from Rust and names these 66 libraries. Each is published, with its source
+and its license text, at `https://crates.io/crates/<name>/<version>`. The package itself does not carry those texts.
+
+- Apache-2.0 OR MIT: indexmap 2.14.2, uuid 1.28.0
+- Apache-2.0/MIT: console_error_panic_hook 0.1.7
+- MIT: data-encoding 2.11.1, levenshtein_automata 0.2.1, lru 0.18.5, phf_shared 0.14.0, pulldown-cmark 0.13.4, pulldown-cmark-escape 0.11.0, ruzstd 0.9.1, serde-wasm-bindgen 0.6.5, sharded-slab 0.1.7, tracing-core 0.1.36, tracing-subscriber 0.3.23, twox-hash 2.1.5, zip 8.6.0
+- MIT OR Apache-2.0: ammonia 4.2.4, burn-core 0.19.1, burn-ndarray 0.19.1, burn-nn 0.19.1, burn-tensor 0.19.1, chrono 0.4.45, crc32fast 1.5.2, crossbeam-epoch 0.9.21, cubecl-common 0.8.1, fid-rs 0.2.0, hashbrown 0.16.1, hashbrown 0.17.1, html5ever 0.40.1, idna 1.1.0, itoa 1.0.18, js-sys 0.3.106, lazy_static 1.5.1, louds-rs 0.7.0, markup5ever 0.40.0, ndarray 0.16.1, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, rand 0.9.5, rand_chacha 0.9.0, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, serde 1.0.229, serde_core 1.0.229, serde_json 1.0.154, smallvec 1.16.3, string_cache 0.11.0, tendril 0.5.1, tracing-wasm 0.2.1, trie-rs 0.4.2, unicode-script 0.5.8, unicode-width 0.2.2, url 2.5.8
+- MPL-2.0: cssparser 0.38.0, dtoa-short 0.3.5
+- Unicode-3.0: icu_collections 2.3.0, icu_normalizer 2.3.0
+- Unlicense OR MIT: aho-corasick 1.1.5, memchr 2.8.3
+- Unlicense/MIT: fst 0.4.7
+- Zlib: zlib-rs 0.6.8
+- Zlib OR Apache-2.0 OR MIT: bytemuck 1.25.2
+
 ### Inside another package: fflate 0.8.3
 
 Part of the published files of harper.js 3.2.0.

@@ -7,6 +7,8 @@ export type ProofingMenuRow =
 export interface ProofingMenu {
   /** Before everything else: the corrections, when the menu was opened on an issue. */
   readonly first: readonly ProofingMenuRow[];
+  /** Whether the first row is a correction. It is chosen from the start, so Enter takes it. */
+  readonly chooses: boolean;
   /** After everything else: the switches. */
   readonly last: readonly ProofingMenuRow[];
 }

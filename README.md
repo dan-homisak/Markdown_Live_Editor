@@ -479,7 +479,8 @@ Misspelled words have a red wavy line and grammar mistakes a blue one, in your t
 word is not marked while you are still typing it. There are four ways to a correction:
 
 - **Right-click the word.** The corrections are the first rows of the menu, with the best one already
-  chosen: `Enter` writes it, and the arrow keys go to the others.
+  chosen: `Enter` writes it, and the arrow keys go to the others. When there is no correction to
+  offer, nothing is chosen.
 - **Rest the pointer on it.** A small card shows what is wrong and the corrections to click.
 - **Double-click it**, or select the marked word or phrase. The same card opens there. `Down`, `Up` and
   `Enter` choose, `Escape` closes it, and typing replaces the word as usual.

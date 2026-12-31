@@ -110,3 +110,8 @@ Status: open · Updated: 2026-12-31
   (7) three engine failures in all, not in a row, end checking; (8) a late answer is shown during composition; (9) correcting
   `[text][]` breaks its reference. Notes taken up: choose the first menu row only when it is a correction, a short `rulesKey`,
   `titleRanges` once per paint.
+- Done: all nine fixed, and the notes taken up; six new host cases, each seen failing on the build before. The engine is also ended when
+  checking is switched off.
+- Learned: `harper.wasm` names 66 Rust libraries; the npm package carries none of their license texts. The notices list them with
+  license and source. Adding the texts is open, and needed before publishing.
+- Next step: the whole host series on the fixed build, results into PROGRESS milestone 28, then pull request, merge, install.

@@ -1,8 +1,12 @@
 import type { SyntaxNode, Tree } from "@lezer/common";
+import MarkdownIt from "markdown-it";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { markdownAlertForQuote } from "../editor/markdown/markdownBlockSyntax";
 import { decodeMarkdownEntity } from "../editor/markdown/markdownDocumentIndex";
 import type { MarkdownRange, MarkdownSource } from "../editor/markdown/markdownSyntax";
+import { markdownLinkDefinitions } from "./markdownLinkValidation";
+
+const markdownUtils = new MarkdownIt("zero").utils;
 
 /**
  * What a document says, without how Markdown writes it: the text that spelling and grammar are
@@ -173,14 +177,15 @@ class ProseBuilder {
 /** The prose of a document in `windows`. A block that a window touches comes whole. */
 export function documentProse(source: MarkdownSource, tree: Tree, tables: readonly MarkdownRange[], windows: readonly MarkdownRange[]): ProseBlock[] {
   const read = reader(source), found = new Map<string, ProseBlock>();
+  const isDefined = (label: string): boolean => markdownLinkDefinitions(source, tree, tables)?.get(markdownUtils.normalizeReference(label)) !== undefined;
   const add = (block: ProseBlock | null): void => { if (block) found.set(`${block.from}:${block.to}`, block); };
   for (const window of windows) tree.iterate({ from: window.from, to: window.to, enter({ node }) {
     if (node.name === "MarkdownFrontmatter") {
-      propertyProse(read, node).forEach(add);
+      propertyProse(read, node, tables).forEach(add);
       return false;
     }
     if (node.name === "HTMLBlock") {
-      htmlProse(read, node).forEach(add);
+      htmlProse(read, node, tables).forEach(add);
       return false;
     }
     if (!PROSE_NODES.test(node.name)) return undefined;
@@ -191,7 +196,7 @@ export function documentProse(source: MarkdownSource, tree: Tree, tables: readon
       const builder = new ProseBuilder(read);
       from = alert.headerTo ?? alert.to;
       const label = /^[+-]/u.exec(read(alert.to, from))?.[0].length ?? 0;
-      inline(builder, node, alert.to + label, from, add, false);
+      inline(builder, node, alert.to + label, from, add, false, isDefined);
       add(builder.finish(false));
     }
     for (const table of tables) {
@@ -207,7 +212,7 @@ export function documentProse(source: MarkdownSource, tree: Tree, tables: readon
   function prose(node: SyntaxNode, from: number, to: number): void {
     if (/^\s*\$\$/u.test(read(from, Math.min(to, from + 100)))) return;
     const builder = new ProseBuilder(read), whole = !node.name.includes("Heading");
-    inline(builder, node, from, to, add, whole);
+    inline(builder, node, from, to, add, whole, isDefined);
     add(builder.finish(whole));
   }
 }
@@ -216,7 +221,7 @@ export function documentProse(source: MarkdownSource, tree: Tree, tables: readon
 export function cellProse(value: string, tree: Tree): ProseBlock[] {
   const read = reader(value), builder = new ProseBuilder(read), blocks: ProseBlock[] = [];
   // Marks that begin a block mean nothing in a cell, so whatever holds the text is walked through.
-  inline(builder, tree.topNode, 0, value.length, block => { if (block) blocks.push({ ...block, fragment: true }); }, false);
+  inline(builder, tree.topNode, 0, value.length, block => { if (block) blocks.push({ ...block, fragment: true }); }, false, () => true);
   const rest = builder.finish(false);
   return (rest ? [...blocks, rest] : blocks).sort((a, b) => a.from - b.from);
 }
@@ -231,7 +236,7 @@ function tagName(tag: string): { name: string; closes: boolean } {
 }
 
 /** Adds the text of `node` between two positions, without its syntax. */
-function inline(builder: ProseBuilder, node: SyntaxNode, from: number, to: number, add: (block: ProseBlock | null) => void, whole: boolean): void {
+function inline(builder: ProseBuilder, node: SyntaxNode, from: number, to: number, add: (block: ProseBlock | null) => void, whole: boolean, isDefined: (label: string) => boolean): void {
   const { read } = builder;
   /** Inside an element such as `<kbd>`: its name, until it ends. */
   let literal = "";
@@ -273,7 +278,7 @@ function inline(builder: ProseBuilder, node: SyntaxNode, from: number, to: numbe
       // Without a description of its own an image often has the name of its file, or only a width.
       if (/^\S+\.\w+$/u.test(label.trim())) return;
       const size = /\|\s*\d+(?:x\d+)?\s*$/u.exec(label);
-      inline(description, child, marks[0].to, size ? marks[0].to + size.index : close.from, add, false);
+      inline(description, child, marks[0].to, size ? marks[0].to + size.index : close.from, add, false, isDefined);
       add(description.finish(false));
     } else if (name === "WikiLink") {
       const label = child.getChild("WikiLabel");
@@ -282,7 +287,12 @@ function inline(builder: ProseBuilder, node: SyntaxNode, from: number, to: numbe
     } else if (name === "Link") {
       // Only what stands in the brackets: an address, a title and a reference are not read.
       const marks = child.getChildren("LinkMark"), close = marks.find(mark => read(mark.from, mark.to) === "]");
-      if (marks[0] && close) walk(child, marks[0].to, close.from);
+      if (!marks[0] || !close) return;
+      // `[text][]` and `[text]` are looked up by their text, and a correction would lose the address.
+      const label = child.getChild("LinkLabel"), looked = !marks.some(mark => read(mark.from, mark.to) === "(") && (!label || label.to - label.from <= 2);
+      if (looked && isDefined(read(marks[0].to, close.from))) builder.standIn(start, end);
+      else if (looked) text(start, end);
+      else walk(child, marks[0].to, close.from);
     } else if (STOOD_IN.has(name)) {
       builder.standIn(start, end);
     } else if (name === "Escape") {
@@ -298,14 +308,25 @@ function inline(builder: ProseBuilder, node: SyntaxNode, from: number, to: numbe
 }
 
 /** Text between the tags of an HTML block. An element that is a block of its own ends the text before it. */
-function htmlProse(read: (from: number, to: number) => string, node: SyntaxNode): ProseBlock[] {
+function htmlProse(read: (from: number, to: number) => string, node: SyntaxNode, tables: readonly MarkdownRange[]): ProseBlock[] {
   const blocks: ProseBlock[] = [], builder = new ProseBuilder(read), source = read(node.from, node.to);
   const finish = (): void => {
     const block = builder.finish(true);
     if (block) blocks.push(block);
   };
   let at = 0, literal = "";
+  // A table in here is shown as one, and its cells are checked where they are edited.
+  const own = tables.filter(table => table.from < node.to && table.to > node.from).map(table => ({ from: table.from - node.from, to: table.to - node.from }));
   const text = (end: number): void => {
+    for (const table of own) {
+      if (table.from >= end || table.to <= at) continue;
+      piece(table.from);
+      finish();
+      at = table.to;
+    }
+    piece(end);
+  };
+  const piece = (end: number): void => {
     if (literal) return;
     // Quote marks of an enclosing callout are part of each row.
     for (const match of source.slice(at, end).matchAll(/&(?:#\w+|\w+);|(?:^|(?<=\n))[ \t]*(?:>[ \t]?)+|(?:(?!&(?:#\w+|\w+);)[^\n]|\n(?![ \t]*>))+|\n/gu)) {
@@ -317,6 +338,7 @@ function htmlProse(read: (from: number, to: number) => string, node: SyntaxNode)
     }
   };
   for (const match of source.matchAll(/<!--[\s\S]*?(?:-->|$)|<\/?[a-z][^<>]*>/giu)) {
+    if (own.some(table => match.index >= table.from && match.index < table.to)) continue;
     text(match.index);
     at = match.index + match[0].length;
     if (match[0].startsWith("<!--")) continue;
@@ -336,7 +358,7 @@ function htmlProse(read: (from: number, to: number) => string, node: SyntaxNode)
 const NAME_PROPERTIES = /^(?:tags?|alias(?:es)?|cssclass(?:es)?|date|created|updated|publish|permalink)$/iu;
 
 /** Sentences in properties: text of more than one word, where the source writes it as it reads. */
-function propertyProse(read: (from: number, to: number) => string, node: SyntaxNode): ProseBlock[] {
+function propertyProse(read: (from: number, to: number) => string, node: SyntaxNode, tables: readonly MarkdownRange[]): ProseBlock[] {
   const content = node.getChild("MarkdownFrontmatterContent");
   if (!content) return [];
   const body = read(content.from, content.to), yaml = parseDocument(body, { prettyErrors: false, strict: true, uniqueKeys: true });
@@ -345,6 +367,7 @@ function propertyProse(read: (from: number, to: number) => string, node: SyntaxN
   for (const { key, value } of yaml.contents.items) {
     if (!isScalar(key) || NAME_PROPERTIES.test(String(key.value)) || !isScalar(value) || typeof value.value !== "string" || !value.range) continue;
     if (!/\p{L}\s+\S/u.test(value.value) || /\[\[|:\/\//u.test(value.value)) continue;
+    if (tables.some(table => table.from < content.from + value.range![1] && table.to > content.from + value.range![0])) continue;
     const [start, end] = value.range, raw = body.slice(start, end), builder = new ProseBuilder(read);
     const style = value.type;
     let refuses: RegExp;

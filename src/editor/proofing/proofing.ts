@@ -65,11 +65,14 @@ interface Placed {
   readonly cell: { readonly element: HTMLElement; readonly value: string } | null;
 }
 type Trigger = "hover" | "selection";
+interface TypedAt { readonly cell: HTMLElement | null; readonly at: number }
 
 class ProofingController {
   decorations: DecorationSet = Decoration.none;
   private readonly answers = new Map<string, readonly ProseIssue[]>();
   private readonly asked = new Set<string>();
+  /** Texts the engine could not check, each on its own. They are not asked about again. */
+  private readonly failed = new Set<string>();
   /** Chosen on this page, before the host's settings say the same. */
   private readonly ignoredHere = new Set<string>();
   private readonly acceptedHere = new Set<string>();
@@ -85,7 +88,11 @@ class ProofingController {
   private paintQueued = false;
   private destroyed = false;
   /** Where the caret was left by typing. The word there is not finished. */
-  private typed: { readonly cell: HTMLElement | null; readonly at: number } | null = null;
+  private typed: TypedAt | null = null;
+  /** A cell's caret is set again after its text is written, so where it is is read when it is needed. */
+  private typedInCell = false;
+  /** While a button is down the pointer may be selecting, in the text or across a table's cells. */
+  private pressed = false;
   private card: { readonly card: ProofingCard; readonly placed: Placed; readonly trigger: Trigger } | null = null;
   private readonly observer: MutationObserver;
   private readonly win: Window & typeof globalThis;
@@ -107,7 +114,9 @@ class ProofingController {
     view.dom.addEventListener("scroll", this.onScroll, true);
     document.addEventListener("pointerdown", this.onPointerDown, true);
     document.addEventListener("pointerup", this.onPointerUp, true);
+    document.addEventListener("pointercancel", this.onPointerUp, true);
     document.addEventListener("pointermove", this.onPointerMove, { passive: true });
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     document.addEventListener("selectionchange", this.onSelectionChange);
     this.win.addEventListener("blur", this.onBlur);
     this.schedule(0);
@@ -126,7 +135,9 @@ class ProofingController {
     view.dom.removeEventListener("scroll", this.onScroll, true);
     document.removeEventListener("pointerdown", this.onPointerDown, true);
     document.removeEventListener("pointerup", this.onPointerUp, true);
+    document.removeEventListener("pointercancel", this.onPointerUp, true);
     document.removeEventListener("pointermove", this.onPointerMove);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
     document.removeEventListener("selectionchange", this.onSelectionChange);
     win.removeEventListener("blur", this.onBlur);
     for (const kind of KINDS) setCellHighlight(view, highlightName(kind), []);
@@ -140,8 +151,9 @@ class ProofingController {
       this.close();
       this.stale = true;
       this.decorations = this.decorations.map(update.changes);
-      const typed = update.transactions.some(each => each.isUserEvent("input.type") || each.isUserEvent("delete"));
-      this.typed = typed && update.state.selection.main.empty ? { cell: null, at: update.state.selection.main.head } : null;
+      const did = (event: string): boolean => update.transactions.some(each => each.isUserEvent(event)), inCell = findCell(focusedElementIn(this.view)) !== null;
+      this.typedInCell = inCell && (did("input") || did("delete"));
+      this.typed = !inCell && (did("input.type") || did("delete")) && update.state.selection.main.empty ? { cell: null, at: update.state.selection.main.head } : null;
       this.schedule(TYPING_PAUSE_MS);
     } else if (update.viewportChanged) {
       this.stale = true;
@@ -158,6 +170,7 @@ class ProofingController {
       if (before.rulesKey !== options.rulesKey) {
         this.answers.clear();
         this.asked.clear();
+        this.failed.clear();
         this.acceptedHere.clear();
       }
       if (!options.active) {
@@ -177,15 +190,23 @@ class ProofingController {
     this.timer = this.win.setTimeout(() => this.look(), delay);
   }
 
+  /** Input that is not finished: nothing is drawn or moved until it is. */
+  private busy(): boolean { return this.pressed || composingIn(this.view); }
+
   private look(): void {
+    // A page that comes back is looked at then.
     if (this.destroyed || !this.config.options.active || this.view.dom.ownerDocument.hidden) return;
-    if (composingIn(this.view)) return this.schedule(TYPING_PAUSE_MS);
+    if (this.busy()) return this.schedule(TYPING_PAUSE_MS);
+    if (this.typedInCell) {
+      this.typed = this.caretInCell();
+      this.typedInCell = false;
+    }
     this.read();
     this.show();
     const queries = new Map<string, ProseQuery>();
     for (const { text, fragment } of [...this.blocks, ...this.cells().flatMap(cell => this.blocksOf(readCellDisplayValue(cell)))]) {
       const query = { text, fragment }, key = proseKey(query);
-      if (!this.answers.has(key) && !this.asked.has(key)) queries.set(key, query);
+      if (!this.answers.has(key) && !this.asked.has(key) && !this.failed.has(key)) queries.set(key, query);
     }
     if (queries.size > 0) void this.ask([...queries.values()]).then(answered => { if (answered && !this.destroyed) this.show(); });
   }
@@ -200,6 +221,7 @@ class ProofingController {
   /** Asks about texts, in questions of a bounded size. False when the rules changed meanwhile, or nobody can say. */
   private async ask(queries: readonly ProseQuery[]): Promise<boolean> {
     const { options: { rulesKey }, check } = this.config;
+    let answered = false;
     for (const query of queries) this.asked.add(proseKey(query));
     for (let at = 0; at < queries.length;) {
       let end = at, length = 0;
@@ -210,11 +232,18 @@ class ProofingController {
         this.asked.delete(proseKey(query));
         if (issues) this.answers.set(proseKey(query), issues[index] ?? []);
       });
-      if (!issues) return false;
       at = end;
+      if (issues) answered = true;
+      else if (part.length === 1) this.failed.add(proseKey(part[0]));
+      // One text among them may be what the engine cannot take. Asked one by one, the others are answered.
+      else for (const query of part) {
+        answered = await this.ask([query]) || answered;
+        if (this.destroyed || this.config.options.rulesKey !== rulesKey) return false;
+      }
     }
     while (this.answers.size > MAX_ANSWERS) this.answers.delete(this.answers.keys().next().value!);
-    return true;
+    while (this.failed.size > MAX_ANSWERS) this.failed.delete(this.failed.keys().next().value!);
+    return answered;
   }
 
   private blocksOf(value: string): readonly ProseBlock[] {
@@ -269,16 +298,23 @@ class ProofingController {
 
   /** Whether the caret is still in or at the end of the word that is being typed. */
   private unfinished({ from, to, cell }: Placed): boolean {
-    const { typed } = this;
+    const typed = this.typedInCell ? this.caretInCell() : this.typed;
     if (!typed || typed.cell !== (cell?.element ?? null) || typed.at < from || typed.at > to) return false;
     const caret = typed.cell ? getCellSelectionOffsets(typed.cell)?.head : this.view.state.selection.main.head;
     return caret === typed.at;
+  }
+
+  private caretInCell(): TypedAt | null {
+    const cell = findCell(focusedElementIn(this.view)), caret = cell && getCellSelectionOffsets(cell);
+    return caret ? { cell, at: caret.head } : null;
   }
 
   // --- Underlines --------------------------------------------------------------------------
 
   private show(): void {
     if (this.stale) return;
+    // An answer can come at any time.
+    if (this.busy()) return this.schedule(TYPING_PAUSE_MS);
     this.view.dispatch({ effects: proofingPlaced.of(null) });
     this.paint();
   }
@@ -302,9 +338,8 @@ class ProofingController {
     const { options } = this.config, painted: Record<ProofingKind, Range[]> = { spelling: [], grammar: [] };
     if (options.active && options.underlines) {
       for (const cell of this.cells()) for (const placed of this.inCell(cell)) if (!this.unfinished(placed)) painted[placed.issue.kind].push(...this.domRanges(placed));
-      if (!this.stale && this.view.contentDOM.querySelector(TITLE_SELECTOR)) {
-        for (const placed of this.placed(this.blocks, null)) painted[placed.issue.kind].push(...this.titleRanges(placed));
-      }
+      const titles = this.stale ? [] : this.titles();
+      if (titles.length > 0) for (const placed of this.placed(this.blocks, null)) painted[placed.issue.kind].push(...this.titleRanges(placed, titles));
     }
     for (const kind of KINDS) setCellHighlight(this.view, highlightName(kind), painted[kind]);
   }
@@ -313,10 +348,12 @@ class ProofingController {
     return target instanceof Element && Array.from(addedNodes).some(node => node instanceof Element && (node.matches(TITLE_SELECTOR) || node.querySelector(TITLE_SELECTOR)));
   }
 
+  private titles(): HTMLElement[] { return Array.from(this.view.contentDOM.querySelectorAll<HTMLElement>(".mlrt-preview-callout[data-preview-from]")); }
+
   /** The page's ranges for an issue in a callout title that is drawn by its widget. */
-  private titleRanges({ ranges, from }: Placed): Range[] {
+  private titleRanges({ ranges, from }: Placed, titles = this.titles()): Range[] {
     const { doc } = this.view.state, line = doc.lineAt(from);
-    for (const widget of Array.from(this.view.contentDOM.querySelectorAll<HTMLElement>(".mlrt-preview-callout[data-preview-from]"))) {
+    for (const widget of titles) {
       const start = Number(widget.dataset.previewFrom), text = widget.querySelector(TITLE_SELECTOR)?.lastChild;
       if (start < line.from || start > from || !(text instanceof this.win.Text)) continue;
       // The widget writes a space and then the title as it is in the source.
@@ -458,7 +495,7 @@ class ProofingController {
     }
     const toggle = (setting: "underlines" | "suggestOnHover", label: string): ProofingMenuRow =>
       ({ kind: "row", label, action: `proofing-${setting}`, checked: options[setting], run: () => act({ action: "toggle", setting, value: !options[setting] }) });
-    return { first, last: [{ kind: "separator" }, toggle("underlines", "Underline Spelling and Grammar"), toggle("suggestOnHover", "Suggestions on Hover"),
+    return { first, chooses: placed !== null && this.corrections(placed).length > 0, last: [{ kind: "separator" }, toggle("underlines", "Underline Spelling and Grammar"), toggle("suggestOnHover", "Suggestions on Hover"),
       { kind: "row", label: "Spelling and Grammar Settings…", action: "proofing-settings", run: () => act({ action: "openSettings" }) }] };
   }
 
@@ -498,6 +535,8 @@ class ProofingController {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const { card } = this;
     this.win.clearTimeout(this.hoverTimer);
+    // The caret leaves the word, and the word is finished.
+    if (/^(?:Arrow|Home|End|Page)/u.test(event.key)) this.typedInCell = false;
     if (!card) return;
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.isComposing;
     if (plain && event.key === "Escape") this.close();
@@ -505,7 +544,7 @@ class ProofingController {
       card.card.move(event.key === "ArrowDown" ? 1 : -1);
       this.say(card.card.spoken());
     }
-    else if (card.trigger === "selection" && plain && event.key === "Enter") card.card.current()?.run();
+    else if (card.trigger === "selection" && plain && event.key === "Enter" && card.card.current()) card.card.current()?.run();
     else {
       // Any other key is for the text: a letter replaces the word as it always does.
       if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) this.close();
@@ -519,11 +558,14 @@ class ProofingController {
   private readonly onKeyUp = (event: KeyboardEvent): void => { if (event.key === "Shift") this.askForSelection(); };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    this.pressed = true;
+    this.typedInCell = false;
     this.win.clearTimeout(this.hoverTimer);
     if (!isSuggestEvent(event)) this.close();
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    this.pressed = false;
     if (event.button === 0 && event.target instanceof Node && this.view.contentDOM.contains(event.target)) this.askForSelection();
   };
 
@@ -540,6 +582,8 @@ class ProofingController {
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     const { options } = this.config, { clientX: x, clientY: y } = event;
+    // The button can have been let go outside the window.
+    if (event.buttons === 0) this.pressed = false;
     this.win.clearTimeout(this.hoverTimer);
     if (this.card?.trigger === "hover") {
       const near = isSuggestEvent(event) || this.boxes(this.card.placed).some(box => x >= box.left - 4 && x <= box.right + 4 && y >= box.top - 4 && y <= box.bottom + 8);
@@ -578,34 +622,39 @@ class ProofingController {
     this.schedule(SCROLL_PAUSE_MS);
   };
 
-  private readonly onBlur = (): void => { this.win.clearTimeout(this.hoverTimer); this.close(); };
+  private readonly onBlur = (): void => { this.pressed = false; this.win.clearTimeout(this.hoverTimer); this.close(); };
+
+  private readonly onVisibilityChange = (): void => { if (!this.view.dom.ownerDocument.hidden) this.schedule(0); };
 
   // --- The next issue, anywhere in the document --------------------------------------------------
 
   async next(): Promise<void> {
     const { options, announce } = this.config, { state } = this.view, { doc } = state;
     if (!options.active) return announce("Spelling and grammar are not checked here.");
-    if (composingIn(this.view)) return;
+    if (this.busy()) return;
     this.close();
-    interface Spot { readonly from: number; readonly blocks: readonly ProseBlock[]; readonly cell?: { table: number; row: number; column: number; value: string } }
-    const tables = getParsedTables(doc);
+    interface Spot { readonly from: number; readonly blocks: readonly ProseBlock[]; readonly cell?: CellAddress & { value: string } }
+    // A table in a folded list item is not on the page, and none of its cells can be gone to.
+    const tables = getParsedTables(doc), shown = tables.filter(table => !markdownListRangeHidden(state, table));
     const spots: Spot[] = documentProse(doc, markdownRenderTree(state), tables, [{ from: 0, to: doc.length }]).map(block => ({ from: block.from, blocks: [block] }));
-    for (const table of tables) [table.header, ...table.body].forEach((row, index) => row.cells.slice(0, table.columnCount).forEach((cell, column) => {
+    for (const table of shown) [table.header, ...table.body].forEach((row, index) => row.cells.slice(0, table.columnCount).forEach((cell, column) => {
       const value = markdownCellToDisplayText(cell.raw), blocks = this.blocksOf(value);
       if (blocks.length > 0) spots.push({ from: cell.start, blocks, cell: { table: table.from, row: index, column, value } });
     }));
     spots.sort((a, b) => a.from - b.from);
-    const focused = findCell(focusedElementIn(this.view)), offsets = focused && getCellSelectionOffsets(focused);
-    const here = focused ? spots.findIndex(spot => spot.cell && this.cellAt(spot.cell) === focused) : -1;
-    const caret = focused ? Math.max(offsets?.anchor ?? 0, offsets?.head ?? 0) : state.selection.main.to;
+    const focused = findCell(focusedElementIn(this.view)), offsets = focused && getCellSelectionOffsets(focused), at = focused && cellAddress(focused);
+    const here = at ? spots.findIndex(({ cell }) => cell && cell.table === at.table && cell.row === at.row && cell.column === at.column) : -1;
+    // A cell without prose is no spot. What comes next is what stands after it in the source.
+    const own = at && tables.find(table => table.from === at.table), row = own && (at.row === 0 ? own.header : own.body[at.row - 1]);
+    const caret = here >= 0 ? Math.max(offsets?.anchor ?? 0, offsets?.head ?? 0) : at ? row?.cells[at.column]?.start ?? at.table : state.selection.main.to;
     const isAfter = (spot: Spot, index: number, placed: Placed): boolean => index === here ? placed.from >= caret : here < 0 && !spot.cell && placed.from >= caret;
     const start = here >= 0 ? here : Math.max(0, spots.findIndex(spot => (spot.blocks.at(-1)?.to ?? 0) >= caret && !spot.cell || spot.cell && spot.from >= caret));
     // Once around, and the first spot again for what comes before the caret in it.
     for (let step = 0; step <= spots.length; step += 40) {
       const part = Array.from({ length: Math.min(40, spots.length + 1 - step) }, (_, index) => (start + step + index) % Math.max(1, spots.length));
-      const unknown = part.flatMap(index => spots[index]?.blocks ?? []).filter(block => !this.answers.has(proseKey(block)));
+      const unknown = part.flatMap(index => spots[index]?.blocks ?? []).filter(block => !this.answers.has(proseKey(block)) && !this.failed.has(proseKey(block)));
       if (unknown.length > 0 && !await this.ask(unknown)) return announce("Spelling and grammar cannot be checked right now.");
-      if (this.view.state.doc !== doc) return;
+      if (this.destroyed || this.view.state.doc !== doc || this.busy()) return;
       for (let index = 0; index < part.length; index++) {
         const spot = spots[part[index]], first = step + index === 0;
         if (!spot) continue;
@@ -618,12 +667,12 @@ class ProofingController {
 
   private folded({ from, to }: Placed): boolean { return markdownListRangeHidden(this.view.state, { from, to }); }
 
-  private cellAt({ table, row, column }: { table: number; row: number; column: number }): HTMLElement | null {
+  private cellAt({ table, row, column }: CellAddress): HTMLElement | null {
     const kind = row === 0 ? '[data-row-kind="header"]' : `[data-row-kind="body"][data-row-index="${row - 1}"]`;
     return this.view.contentDOM.querySelector<HTMLElement>(`.mlrt-table-widget[data-src-from="${table}"] ${TABLE_CELL_SELECTOR}${kind}[data-column="${column}"]`);
   }
 
-  private go(placed: Placed, cell: { table: number; row: number; column: number; value: string } | undefined): void {
+  private go(placed: Placed, cell: CellAddress | undefined): void {
     if (!cell) {
       this.view.dispatch({ selection: EditorSelection.range(placed.from, placed.to), effects: EditorView.scrollIntoView(placed.from, { y: "center" }), userEvent: "select.proofing" });
       this.view.focus();
@@ -652,6 +701,14 @@ class ProofingController {
       if (placed) this.open(placed, "selection");
     }, 120);
   }
+}
+
+/** A cell by its table's place in the source. The header is row 0. */
+interface CellAddress { readonly table: number; readonly row: number; readonly column: number }
+
+function cellAddress(cell: HTMLElement): CellAddress {
+  const { rowKind, rowIndex, column } = cell.dataset, table = cell.closest<HTMLElement>(".mlrt-table-widget")?.dataset.srcFrom;
+  return { table: Number(table ?? -1), row: rowKind === "header" ? 0 : Number(rowIndex ?? 0) + 1, column: Number(column ?? 0) };
 }
 
 function domRange(start: Node, startOffset: number, end: Node, endOffset: number): Range {

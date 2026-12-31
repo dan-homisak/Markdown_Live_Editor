@@ -1693,10 +1693,14 @@ selected word. The README and section 15 of the spec describe it, ARCHITECTURE h
 
 On macOS with VS Code 1.150:
 
-- `npm test`: 329 unit tests pass, and both bundle checks. `npm run test:agent` (75), `npm run check:docs` and `npm run check:privacy`:
+- `npm test`: 330 unit tests pass, and both bundle checks. `npm run test:agent` (75), `npm run check:docs` and `npm run check:privacy`:
   no problems.
-- The spelling and grammar check has 42 cases: a misspelling of its own in each of 21 constructs, underlined and corrected with
+- The spelling and grammar check passes, 48 of 48 cases: a misspelling of its own in each of 21 constructs, underlined and corrected with
   right-click and Enter as one Undo step; keys, mouse, hover, double-click, the next issue, ignoring, the dictionary and the switches.
+- A review against the invariants found one blocker and eight defects, all fixed. The blocker: a table inside an HTML block was read as
+  prose, and Alt+F7 selected its hidden source. Seven are covered by a
+  host case or a unit test that failed before the fix. The other two are not: the install check now compares the two new files, and an
+  answer that arrives during composition waits, which was checked by reading only.
 - The underline stands where the stock squiggle does, within 0.3 px in text, in a callout's title and in a table cell.
 - Typing in a note of 10,000 lines, 186 keys each: a median of 25.3 ms a key to the next frame with checking on and off alike; 28.8 and
   29.7 ms at 95 percent.
@@ -1711,6 +1715,9 @@ Not exercised: Windows, Linux, a remote window, a screen reader, and a real inpu
 - **The underline is not the stock squiggle to the pixel** (milestone 28). It has the stock one's place, height and color, but a
   period of 5.4 px instead of 6, and rounder, thinner strokes. The stock one is a picture, which the page's policy does not allow, and
   a table cell can only have a text decoration.
+- **The license texts of the libraries compiled into the engine are not in the package** (milestone 28). `THIRD_PARTY_NOTICES.md` names
+  the libraries that `harper.wasm` itself names, with their licenses and where their texts are. `harper.js` does not bring the
+  texts. They have to be added before the extension is published.
 - **The first correction is sometimes not the right word** (milestone 28): `basicly` offers `basic`, and `workd` never offers
   `worked`, because the engine does not. A misspelling that is a word itself, such as `planed`, is not found.
 

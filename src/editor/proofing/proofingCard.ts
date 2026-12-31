@@ -38,7 +38,8 @@ export class ProofingCard {
       this.items.push(item);
       this.dom.append(item);
     });
-    if (keys) this.choose(0);
+    // Enter takes the best correction at once, but nothing that would change the dictionary.
+    if (keys && rows[0] && !rows[0].secondary) this.choose(0);
     document.body.append(this.dom);
   }
 

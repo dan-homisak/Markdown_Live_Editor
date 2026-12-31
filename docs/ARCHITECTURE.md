@@ -321,8 +321,9 @@ The engine is `harper.js`, WebAssembly that takes about 400 MB once it runs. It 
 of the extension host, from a bundle of its own (`src/host/proofingWorker.ts`), started when a live
 editor first asks and ended with the last one (`src/host/proofingService.ts`, after the pattern of
 `src/host/diffService.ts`). The worker passes the engine's file, `dist/harper.wasm`, to it as bytes and
-refuses every other request, so it cannot reach the network. After three failures in a row it is not
-started again.
+refuses every other request, so it cannot reach the network. It is ended when it says nothing for 45
+seconds, and after three failures in a row it is not started again. A text that fails is asked about
+once more, alone, and then left, so it does not keep the others from being checked.
 
 - **Which text.** `src/shared/proseBlocks.ts` walks the syntax tree the editor already has and returns
   the prose of the visible lines, block by block, each with a map from its letters to the source. Code

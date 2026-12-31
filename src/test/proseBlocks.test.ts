@@ -154,6 +154,22 @@ function corrected(source: string, wrong: string, right: string): string | null 
   assert.equal(proseCorrection(`X${source}`, block, 0, 4, "Some"), null, "source that is no longer the checked text is refused");
 }
 
+// --- What belongs to someone else --------------------------------------------------------
+
+{
+  // A table is edited in its cells, wherever it stands. Its source is hidden, and no block may reach into it.
+  const html = "<div>\nBefore it.\n| Nmae | B |\n| --- | --- |\n| recieve | x |\n</div>";
+  assert.deepEqual(textsOf(html), ["Before it."], "a table inside an HTML block");
+  const properties = "---\ntext: |\n  Some words\n\n  | Nmae | B |\n  | --- | --- |\n  | recieve | x |\n---\n";
+  for (const block of blocksOf(properties)) assert.ok(!block.text.includes("recieve"), "a table inside the properties");
+  // The text of such a link is also the name it is looked up by.
+  assert.deepEqual(textsOf("See [Enviroment][] now.\n\n[Enviroment]: https://example.com"), ["See `x` now."]);
+  assert.deepEqual(textsOf("See [Enviroment] now.\n\n[enviroment]: https://example.com"), ["See `x` now."]);
+  assert.deepEqual(textsOf("See [the enviroment][e] now.\n\n[e]: https://example.com"), ["See the enviroment now."]);
+  assert.deepEqual(textsOf("Some [optional] words."), ["Some [optional] words."], "brackets without a definition are brackets");
+  assert.deepEqual(cellOf("See [Enviroment][] now").map(block => block.text), ["See `x` now"], "a cell does not know the definitions");
+}
+
 // --- Sentences and fragments ----------------------------------------------------------
 
 {

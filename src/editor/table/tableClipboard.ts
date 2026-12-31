@@ -493,7 +493,7 @@ export function bindTableClipboard(
       if (event.target === contextMenu) navigateMenu(event, contextMenu!);
     });
     // On a word with an issue the best correction is chosen from the start: Enter takes it.
-    (proofing?.first.length ? contextMenu.querySelector<HTMLElement>("button") ?? contextMenu : contextMenu).focus({ preventScroll: true });
+    (proofing?.chooses ? contextMenu.querySelector<HTMLElement>("button") ?? contextMenu : contextMenu).focus({ preventScroll: true });
     doc.addEventListener("pointerdown", onDocumentPointerDown, true);
   };
 

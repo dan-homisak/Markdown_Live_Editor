@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ProofingService } from "../host/proofingService";
@@ -104,4 +106,25 @@ test("the last editor leaving ends the worker", async () => {
   const unanswered = other.check(RULES, [{ text: "A recieve.", fragment: false }]);
   using.dispose();
   assert.equal(await unanswered, null);
+});
+
+test("a text that ends the engine is not held against the others", async () => {
+  // A worker that fails on one text and never answers for another.
+  const file = path.join(mkdtempSync(path.join(os.tmpdir(), "mlrt-proofing-")), "worker.js"), errors: string[] = [];
+  writeFileSync(file, `require("node:worker_threads").parentPort.on("message", ({ id, queries }) => {
+    if (queries[0].text === "fails") throw new Error("engine");
+    if (queries[0].text !== "hangs") require("node:worker_threads").parentPort.postMessage({ id, issues: queries.map(() => []) });
+  });`);
+  const failing = new ProofingService(file, "", error => errors.push(error), 1500), used = failing.use();
+  const ask = (text: string): Promise<unknown> => failing.check(RULES, [{ text, fragment: false }]);
+  for (let turn = 0; turn < 4; turn++) {
+    assert.equal(await ask("fails"), null);
+    assert.deepEqual(await ask("fine"), [[]], `an answer after ${turn + 1} failures, none of them in a row`);
+  }
+  assert.equal(await ask("hangs"), null, "an engine that does not answer is ended");
+  assert.deepEqual(await ask("fine"), [[]]);
+  for (let turn = 0; turn < 3; turn++) assert.equal(await ask("fails"), null);
+  assert.equal(await ask("fine"), null, "three failures in a row end the checking");
+  assert.equal(errors.length, 8);
+  used.dispose();
 });

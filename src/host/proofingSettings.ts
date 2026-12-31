@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as vscode from "vscode";
 import { PROOFING_DIALECTS, ProofingAction, ProofingDialect, ProofingPageOptions, ProofingRules } from "../shared/proofing";
 
@@ -35,7 +36,8 @@ export class ProofingStore {
     const config = vscode.workspace.getConfiguration(SECTION, document), rules = proofingRules(document);
     return {
       active: takesEdits && (rules.spelling || rules.grammar || rules.style),
-      rulesKey: JSON.stringify(rules),
+      // It goes to the page with every edit, and the words may be many.
+      rulesKey: createHash("sha256").update(JSON.stringify(rules)).digest("base64url"),
       underlines: config.get<boolean>("underlines", true),
       suggestOnHover: config.get<boolean>("suggestOnHover", true),
       suggestOnSelection: config.get<boolean>("suggestOnSelection", true),

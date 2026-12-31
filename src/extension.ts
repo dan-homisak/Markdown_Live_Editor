@@ -980,7 +980,11 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
         }
       }),
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration("markdownLiveRenderTables.proofing", document.uri)) proofingRead = undefined;
+        if (event.affectsConfiguration("markdownLiveRenderTables.proofing", document.uri)) {
+          proofingRead = undefined;
+          // Switched off, the engine's memory is given back. The next question starts it again.
+          if (!proofingOptions().active) { proofing?.dispose(); proofing = undefined; }
+        }
         const markdownEditorScope = {
           uri: document.uri,
           languageId: "markdown",

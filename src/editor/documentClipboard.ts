@@ -2847,7 +2847,7 @@ function showDocumentMenu(
     }
   });
   // On a word with an issue the best correction is chosen from the start: Enter takes it.
-  (proofing?.first.length ? items[0] : menu).focus({ preventScroll: true });
+  (proofing?.chooses ? items[0] : menu).focus({ preventScroll: true });
   documentMenuClosers.set(doc, close);
   doc.addEventListener("pointerdown", closeOnOutsidePointer, true);
 }

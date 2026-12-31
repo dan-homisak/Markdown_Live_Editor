@@ -239,6 +239,14 @@ async function menuOn(text, last) {
   await click(await pointOf(text, last), { button: "right" });
   return waitFor(menu, `the menu on ${text}`);
 }
+/** Alt+F7, and the text it selects. */
+async function nextIssue(before) {
+  await wb.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "F7", code: "F7", windowsVirtualKeyCode: 118, modifiers: ALT });
+  await wb.send("Input.dispatchKeyEvent", { type: "keyUp", key: "F7", code: "F7", windowsVirtualKeyCode: 118, modifiers: ALT });
+  return waitFor(async () => { const selected = await liveEval("return win.getSelection().toString();"); return selected && selected !== before && await card() ? selected : null; }, `the issue after ${before}`);
+}
+/** Writes text at the end of the note, as a paste would, with the caret before it. */
+const append = text => liveEval(`const at=view.state.doc.length;view.dispatch({changes:{from:at,insert:${JSON.stringify(text)}},selection:{anchor:at},userEvent:'input.paste'});view.focus();return true;`);
 async function undo() {
   const event = { key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : CONTROL };
   await live.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
@@ -435,15 +443,71 @@ try {
     await waitFor(async () => (await underlined()).includes("mispeled"), "marked once it is finished");
   });
 
+  await check("a word in a cell is not marked while it is typed", async () => {
+    await click(await pointOf("plain")); await sleep(450);
+    await press("End");
+    await type(" mispeled");
+    await sleep(900);
+    assert.ok((await documentText()).includes("| plain mispeled |"), "the cell is written");
+    assert.ok(!(await underlined()).includes("mispeled"), "still at the word");
+    await type(" x");
+    await waitFor(async () => (await underlined()).includes("mispeled"), "marked once it is finished");
+  });
+
+  await check("what changes while the window is hidden is checked when it is back", async () => {
+    await liveEval("Object.defineProperty(root,'hidden',{configurable:true,get:()=>true});return true;");
+    await liveEval("view.dispatch({changes:{from:view.state.selection.main.head,insert:' mispeled word'},userEvent:'input.paste'});return true;");
+    await sleep(700);
+    assert.ok(!(await underlined()).includes("mispeled"), "nobody looks at a hidden page");
+    await liveEval("delete root.hidden;root.dispatchEvent(new win.Event('visibilitychange'));return true;");
+    await waitFor(async () => (await underlined()).includes("mispeled"), "marked when the page is back");
+  });
+
+  await check("the first row is chosen only when it is a correction", async () => {
+    await append("\nSome qqxzvkkwj here.\n");
+    const word = "qqxzvkkwj", source = await documentText();
+    await pointOf(word);
+    await waitFor(async () => (await underlined()).includes(word), "the underline");
+    let shown = await menuOn(word);
+    assert.equal(shown.reason, "No suggestions");
+    assert.equal(shown.focused, -1, "Enter must not add a word to the dictionary by itself");
+    await press("Escape");
+    await click(await pointOf(word), { count: 2 });
+    shown = await waitFor(card, "the card");
+    assert.equal(shown.chosen, -1);
+    await press("ArrowDown");
+    assert.equal((await card()).chosen, 0);
+    await press("Escape");
+    assert.equal(await documentText(), source);
+  });
+
+  await check("the next issue, from a cell without prose", async () => {
+    await pointOf("tset");
+    await click(await liveEval("const cells=Array.from(root.querySelectorAll('.mlrt-table-widget [data-row-kind=body][data-column=\"1\"]')),box=cells.at(-1).getBoundingClientRect();return {x:frame.left+box.left+box.width/2,y:frame.top+box.top+box.height/2};"));
+    await sleep(450);
+    assert.equal(await nextIssue("tset"), word("text between HTML tags"));
+  });
+
+  await check("the next issue passes a table that is folded away", async () => {
+    await append("\n- Folded item\n  - Inner item\n\n  | Nmae | B |\n  | --- | --- |\n  | x | y |\n\nIt is seperated now.\n");
+    await pointOf("Folded item");
+    await waitFor(() => liveEval("const control=root.querySelector(`[data-list-from=\"${view.state.doc.toString().lastIndexOf('- Folded')}\"]`);control?.click();return !!control;"), "the control that folds");
+    await waitFor(() => liveEval("return !Array.from(root.querySelectorAll('.mlrt-table-widget')).some(table=>table.textContent.includes('Nmae'));"), "the table is folded away");
+    await liveEval("view.dispatch({selection:{anchor:view.state.doc.toString().lastIndexOf('Folded')}});view.focus();return true;");
+    assert.equal(await nextIssue(""), "seperated");
+  });
+
+  await check("a table in an HTML block is checked in its cells", async () => {
+    await append("\n<div>\n| Nmae | B |\n| --- | --- |\n| recieve | x |\n</div>\n");
+    const visited = [await nextIssue(""), await nextIssue("Nmae")];
+    assert.deepEqual(visited, ["Nmae", "recieve"]);
+    assert.deepEqual(await liveEval("const {main}=view.state.selection;return [main.empty,!!root.activeElement.closest('.mlrt-table-widget')];"), [true, true], "no hidden source is selected");
+  });
+
   await check("the next issue, from the text into a table and on", async () => {
     const visited = [];
     await liveEval(`view.dispatch({selection:{anchor:view.state.doc.toString().indexOf('It is hiden')-3}});view.focus();return true;`);
-    for (let turn = 0; turn < 4; turn++) {
-      await wb.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "F7", code: "F7", windowsVirtualKeyCode: 118, modifiers: ALT });
-      await wb.send("Input.dispatchKeyEvent", { type: "keyUp", key: "F7", code: "F7", windowsVirtualKeyCode: 118, modifiers: ALT });
-      await waitFor(async () => { const selected = await liveEval("return win.getSelection().toString();"); return selected && selected !== visited.at(-1) && await card(); }, `issue ${turn + 1}`);
-      visited.push(await liveEval("return win.getSelection().toString();"));
-    }
+    for (let turn = 0; turn < 4; turn++) visited.push(await nextIssue(visited.at(-1)));
     assert.deepEqual(visited, ["hiden", word("a table's header"), word("a table cell"), word("formatted text in a cell")]);
     return { visited };
   });
