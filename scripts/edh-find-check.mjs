@@ -225,7 +225,9 @@ try {
     assert.equal(opened.query, "tracker", "the word at the caret is the query");
     assert.equal(opened.count, `? of ${TOTAL}`, "every match is counted, and the caret is on none yet");
     assert.ok(opened.marks >= 5, "matches in prose are highlighted");
-    assert.deepEqual(opened.cellMatches, ["tracker", "tracker", "tracker"], "matches in the mounted table cells are highlighted");
+    // A tall window also shows the table at the end, which has one more.
+    const farTable = await run(`return !!bodyCell(0, 1, 1);`);
+    assert.deepEqual(opened.cellMatches, Array(farTable ? 4 : 3).fill("tracker"), "matches in the mounted table cells are highlighted");
     assert.equal(opened.replaceOpen, false, "the replace row stays closed");
     assert.equal(await run(`return text();`), source, "opening find does not edit the document");
   });

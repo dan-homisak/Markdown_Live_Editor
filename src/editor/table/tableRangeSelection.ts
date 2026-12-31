@@ -437,6 +437,7 @@ export function bindTableRangeSelection(
     // Focusing CodeMirror can restore its last DOM range. Collapse it after
     // focus so the custom prose/table projection remains the only paint.
     clearNativeSelection(wrapper.ownerDocument);
+    wrapper.ownerDocument.addEventListener("selectionchange", onSelectionChangeInDrag, true);
     const anchorPosition = movingBeforeTable ? tableTo : tableFrom;
     const nextRange = {
       anchor: anchorPosition,
@@ -455,6 +456,17 @@ export function bindTableRangeSelection(
       ),
     };
     publishDocumentDragSelection(nextRange, nextProjection);
+  };
+
+  /**
+   * Between two moves of such a drag Chromium puts a caret at the very start of the text, and CodeMirror
+   * would take it for a click there, or write its own range back. The drag alone says what is selected.
+   */
+  const onSelectionChangeInDrag = (event: Event): void => {
+    if (!lastDocumentDragRange || !view.hasFocus) return;
+    event.stopImmediatePropagation();
+    const native = wrapper.ownerDocument.defaultView?.getSelection();
+    if (native && native.rangeCount > 0) native.removeAllRanges();
   };
 
   const publishDocumentDragSelection = (
@@ -484,6 +496,8 @@ export function bindTableRangeSelection(
       scrollIntoView: true,
       annotations: documentSelectionProjectionTransaction.of(true),
     });
+    // The update wrote the range to the browser as well.
+    if (view.hasFocus) clearNativeSelection(wrapper.ownerDocument);
   };
 
   const onPointerMove = (event: PointerEvent): void => {
@@ -746,6 +760,7 @@ export function bindTableRangeSelection(
     wrapper.ownerDocument.removeEventListener("mousemove", onMouseMove, true);
     wrapper.ownerDocument.removeEventListener("mouseup", onMouseUp, true);
     wrapper.ownerDocument.removeEventListener("click", onClickAfterDrag, true);
+    wrapper.ownerDocument.removeEventListener("selectionchange", onSelectionChangeInDrag, true);
     suppressNativeMouseDrag = false;
     lastDocumentDragRange = null;
     lastDocumentDragProjection = null;

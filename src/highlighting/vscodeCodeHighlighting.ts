@@ -35,6 +35,10 @@ async function readTheme(file: string, visited = new Set<string>()): Promise<{ c
   return { colors: { ...base.colors, ...theme.colors }, rules: [...base.rules, ...tokens] };
 }
 
+/** Themes VS Code has renamed. A setting keeps the old name until the window has started and converted it. */
+const RENAMED_THEMES = new Map([["Default Dark Modern", "Dark Modern"], ["Default Light Modern", "Light Modern"],
+  ["Default Dark+", "Dark+"], ["Default Light+", "Light+"]]);
+
 const tokenScopes: Record<string, string[]> = {
   comments: ["comment", "punctuation.definition.comment"],
   strings: ["string", "meta.embedded.assembly"],
@@ -62,6 +66,7 @@ export function themeCustomizations<T extends Record<string, unknown>>(input: T,
 export class VscodeCodeHighlighting implements vscode.Disposable {
   private engine: Promise<TextmateCodeHighlighter> | undefined;
   private generation = 0;
+  private disposed = false;
   private themeName: string | undefined;
   constructor(private readonly context: vscode.ExtensionContext, private readonly uri: vscode.Uri) {}
 
@@ -71,7 +76,19 @@ export class VscodeCodeHighlighting implements vscode.Disposable {
     this.engine = undefined;
     void old?.then(engine => engine.dispose(), () => {});
   }
-  dispose(): void { this.invalidate(); }
+  dispose(): void { this.disposed = true; this.invalidate(); }
+
+  /**
+   * What an editor starts with. A change of the theme or of the extensions that arrives while it loads makes it
+   * load again: an editor that started with nothing would stay without code colors.
+   */
+  async initialConfiguration(): Promise<CodeHighlightingConfiguration | null> {
+    while (!this.disposed) {
+      const configuration = await this.configuration();
+      if (configuration) return configuration;
+    }
+    return null;
+  }
 
   async configuration(themeName?: string): Promise<CodeHighlightingConfiguration | null> {
     if (themeName !== this.themeName) { this.invalidate(); this.themeName = themeName; }
@@ -91,7 +108,8 @@ export class VscodeCodeHighlighting implements vscode.Disposable {
 
   private async createEngine(): Promise<TextmateCodeHighlighter> {
     const files: GrammarFile[] = [];
-    const themeName = this.themeName ?? vscode.workspace.getConfiguration("workbench", this.uri).get<string>("colorTheme", "Dark Modern");
+    const named = this.themeName ?? vscode.workspace.getConfiguration("workbench", this.uri).get<string>("colorTheme", "Dark Modern");
+    const themeName = RENAMED_THEMES.get(named) ?? named;
     let selected: { contribution: ThemeContribution; extension: vscode.Extension<unknown> } | undefined;
     for (const extension of vscode.extensions.all) {
       for (const grammar of extension.packageJSON.contributes?.grammars ?? []) {

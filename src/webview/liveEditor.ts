@@ -80,7 +80,7 @@ import {
   TABLE_CELL_SELECTOR,
 } from "../editor/table/cellSelection";
 import { TABLE_CELL_COMMIT_EVENT, TABLE_INTEGRITY_EVENT } from "../editor/table/tableSourceWrite";
-import { allowTableSourceChange } from "../shared/tableSourceProtection";
+import { allowTableSourceChange, hostDocumentApplied, tableSafeSelection } from "../shared/tableSourceProtection";
 import { normalizeDocumentText } from "../shared/documentChangeMapping";
 import { textFingerprint } from "../shared/historyAvailability";
 import { hostDocumentUpdate } from "../editor/readOnlyDocument";
@@ -891,6 +891,8 @@ function markHostDocumentApplyInProgress(): void {
       return;
     }
     delete documentElement.dataset.mlrtApplyingHostDocument;
+    // A caret put into table source meanwhile would otherwise stay there until the selection changes again.
+    if (tableSafeSelection(view.state)) view.dispatch({ effects: hostDocumentApplied.of(null) });
   };
   if (!ownerWindow) {
     setTimeout(clearIfCurrent, 50);

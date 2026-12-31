@@ -226,7 +226,7 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
   private initialHighlighting(documentKey: string, highlighting: VscodeCodeHighlighting): Promise<InitialCodeHighlighting | undefined> {
     const cached = this.initialHighlightingByDocument.get(documentKey);
     if (cached) return cached;
-    const pending = highlighting.configuration().then(configuration => {
+    const pending = highlighting.initialConfiguration().then(configuration => {
       if (!configuration) {
         this.initialHighlightingByDocument.delete(documentKey);
         return undefined;

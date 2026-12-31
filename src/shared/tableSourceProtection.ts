@@ -5,6 +5,7 @@ import {
   EditorState,
   Extension,
   SelectionRange,
+  StateEffect,
   Text,
   Transaction,
 } from "@codemirror/state";
@@ -180,6 +181,9 @@ export function createTableSourceChangeFilter(): Extension {
   });
 }
 
+/** The change of the host is in place. Until then the guard moves no caret, so it looks once more now. */
+export const hostDocumentApplied = StateEffect.define<null>();
+
 export function createTableSourceSelectionGuard(
   options: TableSourceSelectionGuardOptions,
 ): Extension {
@@ -192,7 +196,8 @@ export function createTableSourceSelectionGuard(
       }
 
       public update(update: ViewUpdate): void {
-        if (update.selectionSet || update.docChanged || update.focusChanged) {
+        if (update.selectionSet || update.docChanged || update.focusChanged ||
+          update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(hostDocumentApplied)))) {
           this.scheduleIfNeeded(
             update.view,
             update.startState.selection.main.head,

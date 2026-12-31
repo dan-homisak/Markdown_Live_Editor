@@ -5226,11 +5226,14 @@ function wrappedDownwardSelectionSetupExpression() {
     const root = roots.find((candidate) => candidate.defaultView?.__MLRT_EDITOR_VIEW__);
     const view = root?.defaultView.__MLRT_EDITOR_VIEW__;
     if (!root || !view) return JSON.stringify({ ok: false, reason: 'missing wrapped selection editor' });
+    // Both lines take two rows, on a wide window as well.
+    const columns = view.contentDOM.clientWidth / view.defaultCharacterWidth;
+    const wrapping = (line) => { while (line.length < 1.4 * columns) line += ' And more words follow it.'; return line; };
     const text = [
       '# Downward Selection Fixture',
       '',
-      'This is a deliberately long prose line with compatibility tests near its middle, followed by enough words to wrap across several visual rows in the live editor.',
-      'Another fully selected prose line is also intentionally long so a downward drag must paint every wrapped fragment before it enters the rendered table below.',
+      wrapping('This is a deliberately long prose line with compatibility tests near its middle, followed by enough words to wrap across several visual rows in the live editor.'),
+      wrapping('Another fully selected prose line is also intentionally long so a downward drag must paint every wrapped fragment before it enters the rendered table below.'),
       '',
       '| # | Feature | Markdown In Table Cell | Expected Renderer Behavior |',
       '| --- | --- | --- | --- |',
@@ -12623,7 +12626,15 @@ function lineBoundaryKey(name, extend = false) {
 /** Home and End in ordinary text, in the middle of a document that can scroll both ways. */
 async function runLineBoundaryKeyCheck(client) {
   const filler = Array.from({ length: 80 }, (_, index) => `Line ${index}`).join("\n");
-  const heading = "## A heading in the middle", wrapped = `Wrapped ${"words that go on ".repeat(40)}end`;
+  // Three rows and more on any width of the window, with the caret in the middle of the second.
+  const { columns } = await evaluateJson(client, `(() => {
+    const roots = [document, ...Array.from(document.querySelectorAll('iframe')).map(frame => {
+      try { return frame.contentDocument; } catch { return null; }
+    }).filter(Boolean)];
+    const view = roots.find(doc => doc.defaultView?.__MLRT_EDITOR_VIEW__).defaultView.__MLRT_EDITOR_VIEW__;
+    return JSON.stringify({ columns: Math.floor(view.contentDOM.clientWidth / view.defaultCharacterWidth) });
+  })()`);
+  const heading = "## A heading in the middle", wrapped = `Wrapped ${"words that go on ".repeat(Math.ceil(3 * columns / 17))}end`;
   const item = "- An item of a list", indented = "  Indented text", last = "| Cell | Other |";
   const text = [filler, heading, "", wrapped, "", item, "", indented, "", last, "| --- | --- |", "| a | b |", "", filler].join("\n");
   const at = (line) => text.indexOf(line);
@@ -12662,7 +12673,7 @@ async function runLineBoundaryKeyCheck(client) {
     await press(`End with a selection in ${name}`, lineBoundaryKey("End"), from + 4, middle, to(end, end));
     await press(`Home with a selection in ${name}`, lineBoundaryKey("Home"), from + 4, middle, to(from + start, from + start));
   }
-  const from = at(wrapped), second = from + 300;
+  const from = at(wrapped), second = from + Math.round(1.5 * columns);
   const rowEnd = await press("End in a wrapped line", lineBoundaryKey("End"), second, second, (result) =>
     result.head > second && result.head < from + wrapped.length && result.anchor === result.head);
   await press("Home in a wrapped line", lineBoundaryKey("Home"), second, second, (result) =>
