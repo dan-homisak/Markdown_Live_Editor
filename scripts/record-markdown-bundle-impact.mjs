@@ -74,6 +74,10 @@ for (const entry of [...packages.values()].sort((a, b) => a.name.localeCompare(b
   }
 }
 missingLicenses.push(...[...embedded].filter(each => !notices.includes(`### Inside another package: ${each}\n`)));
+// The engine's compiled file names the libraries inside it. Their texts are not in its package, so they are added by hand.
+const compiled = new Set([...(await readFile(path.join(root, "node_modules/harper.js/dist/harper_wasm_slim_bg.wasm"), "latin1")).matchAll(/registry\/src\/[^/]+\/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+[A-Za-z0-9.+-]*)\//g)].map(([, name, version]) => `${name} ${version}`));
+if (!compiled.size) throw new Error("The engine's file names no libraries. Has the way it is built changed?");
+missingLicenses.push(...[...compiled].filter(each => !notices.split("\n").some(line => line.startsWith("#### ") && line.split(/: |, /).includes(each))));
 if (missingLicenses.length) throw new Error(`Missing installed license files: ${missingLicenses.join(", ")}`);
 await writeFile(noticesPath, `${notices.trimEnd()}\n`);
 
