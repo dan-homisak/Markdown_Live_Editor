@@ -76,6 +76,12 @@ in its own worktree, so agents never share files. A branch has one agent at a ti
    `origin/main` is contained in it. If `main` moved, go back to step 4: pull requests that are
    ready together go in one after another. GitHub enforces the last two and accepts no direct push
    to `main` (A37); the others are the agent's to check.
+   The run on GitHub takes one to two minutes. Wait for it with `gh pr checks <number> --watch`, in
+   the background where the agent's tool reports the end of a background command, and go on to the
+   merge and to step 6 by itself. Nobody has to report that the run is green. "No checks reported"
+   just after a push means that it has not started: ask again. When a check fails, read its log,
+   fix the cause and wait again. Stop with an open pull request only when something in it needs
+   approval or cannot be fixed, and say which.
 6. **Install and clean up.** Fetch, `git switch --detach origin/main` in the same worktree,
    `./Build_and_Install`. Bring the main checkout along with `git pull --ff-only` if it is on `main`
    and clean. GitHub deletes the merged branch on the remote (A50); one that is given up without a

@@ -25,6 +25,8 @@ copy of the architecture, the command list, the decisions or the invariants here
   so they are never committed and their paths are never copied into a document.
 - The host checks open a VS Code window on the desktop and take the foreground for up to two
   minutes. Run them when the change needs them, one at a time.
+- After opening a pull request that may be merged, start the wait for its checks as a background
+  command in the same turn. Its end wakes the session, which then merges, installs and cleans up.
 - Keep durable project facts in the versioned documents. Personal auto-memory is not a substitute
   for accepted decisions, PROGRESS or verification evidence.
 - Keep permission protections enabled. Never enable a bypass mode to work around a failed action.
