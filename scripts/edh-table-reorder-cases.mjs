@@ -234,7 +234,18 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
   }
   {
     await clickCell(1, 0);
+    // What the row passes over must not show through it, in the cell with the caret least of all.
+    await run(`win.__lifted = null;
+      new win.MutationObserver((_, observer) => {
+        const cells = [...wrapper.querySelectorAll('.mlrt-table-lifted')];
+        if (!cells.some(cell => cell === root.activeElement)) return;
+        win.__lifted = cells.map(cell => win.getComputedStyle(cell).backgroundColor);
+        observer.disconnect();
+      }).observe(wrapper, { subtree: true, attributes: true, attributeFilter: ['class'] });
+      return JSON.stringify(true);`);
     await key("ArrowDown", ALT);
+    const fills = await until(() => run("return JSON.stringify(Array.isArray(win.__lifted));"), true, "the cells of the row are lifted").then(() => run("return JSON.stringify(win.__lifted);"));
+    assert.ok(fills.length === 3 && fills.every(fill => /^rgb\(/.test(fill)), `every cell of a moving row is opaque: ${JSON.stringify(fills)}`);
     await key("ArrowDown", ALT);
     await until(() => first(6), [head, line, review, ship, write, restRow], "the key moves the row, and again while it still glides");
     assert.equal((await motion()).active, "Write");

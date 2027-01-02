@@ -1,6 +1,6 @@
 # Progress and handoff
 
-Updated: 2026-12-31.
+Updated: 2027-01-02.
 
 ## Actual repository state
 
@@ -14,7 +14,7 @@ Updated: 2026-12-31.
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
   rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
   the kept preview of milestone 21, the corrections of milestone 22, and titles, dates, links in
-  cells and new notes of milestone 24, corrected in milestone 26, and spelling and grammar in milestone 28.
+  cells and new notes of milestone 24, corrected in milestone 26, spelling and grammar in milestone 28, and the structure of tables in milestone 29.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1715,6 +1715,25 @@ On macOS with VS Code 1.151.1, on the finished tree:
   failed. The check now waits for the extension's button and for the editor, not a fixed time.
 
 Not exercised: Windows, Linux, a remote window, a screen reader, and a real input method.
+
+## Milestone 29: the structure of tables (2027-01-02)
+
+Decision A58. Rows and columns are moved by dragging their handle, with keys and from the menu. A column is aligned left, center or
+right, and the rows are sorted by it once. Rows are duplicated, and copied rows inserted. `Tab` in the last cell adds a row, and
+`Enter` after a typed header row makes a table. The README describes it, ARCHITECTURE how it is built.
+
+- What is written is decided by functions without an editor (`src/shared/tableReorder.ts`, `src/shared/tableSort.ts`,
+  `src/shared/tableCreation.ts`, `src/shared/tableStructureEdits.ts`). Every row keeps its own characters, and a move rewrites only the lines
+  that change places.
+- A drag shows its result: the held rows follow the pointer, the others make the room they will land in, and the document scrolls at its
+  edges. Nothing is written before the button is let go. Where the system asks for less motion, nothing glides.
+- Two defects that were there before came to light. The handle of a column was outside the window, out of reach, for a table that begins on
+  the first line of a document; and a row added to a table in a list item was written without the indentation, which puts
+  it outside the item.
+
+### Verification
+
+The full run on the finished tree is still to be recorded here.
 
 ## Known gaps and findings
 

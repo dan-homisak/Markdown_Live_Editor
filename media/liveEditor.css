@@ -826,6 +826,17 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   background: var(--vscode-editor-background, #1e1e1e);
 }
 
+/* The fill of the cell with the caret can be translucent. It lies on the
+   editor's background, not on the row that is passed. */
+.mlrt-table .mlrt-table-cell.mlrt-table-lifted[contenteditable="true"]:focus {
+  background:
+    linear-gradient(
+      var(--vscode-list-activeSelectionBackground, transparent),
+      var(--vscode-list-activeSelectionBackground, transparent)
+    ),
+    var(--vscode-editor-background, #1e1e1e);
+}
+
 /* The container cuts off what stands out of it; below the last row that is the
    row that is being dragged. */
 .mlrt-table-reordering > .mlrt-table-scroll {

@@ -351,7 +351,8 @@ Wide tables scroll sideways on their own, with a trackpad, `Shift`+wheel or the 
 While you drag, the row or column follows the pointer and the others make room, so you see the
 result before you let go. Near the edge of the window the document scrolls along. `Escape` puts
 everything back. The header row stays where it is: rows are moved and sorted below it. A column
-takes its alignment along.
+takes its alignment along. In a comparison that shows extra or hidden rows nothing is dragged; the
+menu and the keys still move rows and columns of the file there.
 
 Sorting writes the new order into the file once; it is not a view that stays sorted. A column of
 numbers is sorted by value and a column of dates by date, anything else as text, and empty cells
@@ -648,7 +649,7 @@ sections below. In `settings.json` every name starts with `markdownLiveRenderTab
 | `tableShortcuts.insertRowAbove` | `Ctrl+Shift+Enter` | |
 | `tableShortcuts.insertColumnRight` | `Alt+Enter` | |
 | `tableShortcuts.insertColumnLeft` | `Alt+Shift+Enter` | |
-| `tableShortcuts.moveRowUp` | `Alt+ArrowUp` | Moves the row with the caret, or the selected rows |
+| `tableShortcuts.moveRowUp` | `Alt+ArrowUp` | Moves the row with the caret, or the selected rows. A key that is also set for inserting or for `tableNavigation.modifierKey` keeps that meaning |
 | `tableShortcuts.moveRowDown` | `Alt+ArrowDown` | |
 | `tableShortcuts.moveColumnLeft` | empty | Moves the column with the caret, or the selected columns |
 | `tableShortcuts.moveColumnRight` | empty | |
