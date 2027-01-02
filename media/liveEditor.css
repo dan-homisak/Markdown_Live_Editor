@@ -889,6 +889,11 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   animation: mlrt-table-lift 120ms ease-out;
 }
 
+/* These themes have no shadows, and this one would dim the text beside it. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mlrt-table-drag-lift {
+  box-shadow: none;
+}
+
 @keyframes mlrt-table-lift {
   from { opacity: 0; }
 }
