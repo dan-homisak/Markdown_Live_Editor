@@ -229,6 +229,8 @@ try {
       report.limitations.push("Electron does not expose CDP Browser window bounds; narrow geometry constrains the editor view inside the existing workbench, not the OS window.");
     }
   }
+  // A busy machine takes longer to open the editor than the pause after it.
+  await waitFor(async () => await evaluate(wb, "!!document.querySelector('.view-lines')"), "the stock editor", 30000);
   await sleep(1800);
   assert(await evaluate(wb, "!!document.querySelector('.view-lines')"), "stock Monaco must be active");
   Object.assign(report.environment,await evaluate(wb, "({dpr:devicePixelRatio,width:innerWidth,height:innerHeight,userAgent:navigator.userAgent})"));
