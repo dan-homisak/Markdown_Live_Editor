@@ -255,7 +255,14 @@ checks: try {
   await wb.ready;
   await wb.send("Runtime.enable");
   await wb.send("Page.enable");
-  await sleep(4000);
+  // The shortcut does nothing before the extension and the document are there.
+  const ready = async () => (await wb.send("Runtime.evaluate", { returnByValue: true, expression:
+    `Boolean(document.querySelector('.editor-actions [aria-label^="Toggle Markdown Live Editor"]') &&
+      document.querySelector('.monaco-editor .view-line'))` })).result?.result?.value === true;
+  for (const deadline = Date.now() + 20000; !(await ready()); await sleep(100)) {
+    if (Date.now() > deadline) throw new Error("The extension's button is not in the title bar.");
+  }
+  await sleep(500);
 
   // Use the registered platform shortcut so first-run palette contributions
   // cannot steal focus from this isolated test window.

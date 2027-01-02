@@ -84,7 +84,9 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
       const off = each => Math.abs(each.width - size[0]) + Math.abs(each.height - size[1]);
       const [r] = [...document.querySelectorAll('iframe')].map(each => each.getBoundingClientRect()).filter(each => each.width > 0).sort((a, b) => off(a) - off(b));
       return JSON.stringify({ x: r.left, y: r.top }); })()`);
-    const clip = { x: Math.max(0, frame.x + area.x - 60), y: frame.y + area.y - 40, width: 420, height: area.height + (axis === "menu" ? 250 : 80), scale: 2 };
+    const clip = { x: Math.max(0, frame.x + area.x - 60), y: frame.y + area.y - 40, width: 420, scale: 2 };
+    if (axis === "window") Object.assign(clip, { x: frame.x, y: frame.y, width: area.frame[0], height: area.frame[1], scale: 1 });
+    else clip.height = Math.min(area.height + (axis === "menu" ? 250 : 80), area.frame[1]);
     const { result } = await wb.send("Page.captureScreenshot", { format: "png", clip });
     if (result?.data) {
       await writeFile(path.join(qaDir, `edh-reorder-${name}.png`), Buffer.from(result.data, "base64"));
@@ -341,7 +343,7 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
   {
     // A table that is wider and longer than the window, without the host: it is only looked at.
     await run("win.__MLRT_TEST_SET_HOST_ISOLATION__(true); return JSON.stringify(true);");
-    const columns = Array.from({ length: 14 }, (_, column) => column), cell = (row, column) => column === 0 ? `row ${row}` : column === 2 && row % 3 === 0 ? "a longer text that takes more than one line in its cell" : `${row}.${column}`;
+    const columns = Array.from({ length: 40 }, (_, column) => column), cell = (row, column) => column === 0 ? `row ${row}` : column === 2 && row % 3 === 0 ? "a longer text that takes more than one line in its cell" : `${row}.${column}`;
     const big = [`| ${columns.map(column => `Column ${column}`).join(" | ")} |`, `| ${columns.map(() => "---").join(" | ")} |`,
       ...Array.from({ length: 120 }, (_, row) => `| ${columns.map(column => cell(row, column)).join(" | ")} |`)].join("\n");
     await run(`win.dispatchEvent(new win.MessageEvent('message', { data: { type: 'setDocument', text: ${JSON.stringify(`${big}\n\nend\n`)}, revision: 997001, debug: false } }));
@@ -349,8 +351,9 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     await until(() => run("return JSON.stringify(wrapper?.querySelectorAll('tr').length ?? 0);"), 121, "the long table is shown");
     await sleep(200);
     const place = () => run(`const scroll = wrapper.querySelector('.mlrt-table-scroll');
-      return JSON.stringify({ top: view.scrollDOM.scrollTop, left: scroll.scrollLeft, height: view.scrollDOM.clientHeight, bottom: rect(view.scrollDOM).bottom, right: rect(scroll).right });`);
+      return JSON.stringify({ top: view.scrollDOM.scrollTop, left: scroll.scrollLeft, over: scroll.scrollWidth - scroll.clientWidth, bottom: rect(view.scrollDOM).bottom, right: rect(scroll).right });`);
     const start = await place();
+    assert.ok(start.over > 300, `the table is wider than the window: ${JSON.stringify(start)}`);
     const from = await handleAt("rows", 2);
     await mouse("mousePressed", from);
     for (const y of [from.y + 20, from.y + 80, start.bottom - 30, start.bottom - 6]) { await mouse("mouseMoved", { x: from.x, y }); await sleep(30); }
@@ -360,7 +363,7 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     const seen = await run(`const lift = rect(wrapper.querySelector('.mlrt-table-drag-lift')), cell = rect(wrapper.querySelector('.mlrt-table-lifted'));
       return JSON.stringify({ lift: lift.top, cell: cell.top, bottom: lift.bottom });`);
     assert.ok(Math.abs(seen.lift - seen.cell) <= 1.5 && Math.abs(seen.lift - (start.bottom - 6)) < 60, `the row stays under the pointer: ${JSON.stringify(seen)}`);
-    await shot("long-held", "menu");
+    await shot("long-held", "window");
     const frames = await run(`return (async () => { const times = []; let last = win.performance.now();
       for (let n = 0; n < 40; n++) { await new Promise(next => win.requestAnimationFrame(next)); const now = win.performance.now(); times.push(now - last); last = now; }
       return JSON.stringify(times.sort((a, b) => a - b)); })();`);
@@ -376,11 +379,11 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     for (const x of [column.x + 20, column.x + 90, start.right - 30, start.right - 8]) { await mouse("mouseMoved", { x, y: column.y }); await sleep(30); }
     await sleep(500);
     const aside = await place();
-    assert.ok(aside.left > start.left + 60, "held at the side of a wide table a column scrolls it");
+    assert.ok(aside.left > start.left + 60, `held at the side of a wide table a column scrolls it: ${JSON.stringify([start, aside])}`);
     const handle = await run(`const handle = rect(wrapper.querySelector('[data-dragging="true"]')), lift = rect(wrapper.querySelector('.mlrt-table-drag-lift'));
       return JSON.stringify([(handle.left + handle.right) / 2, (lift.left + lift.right) / 2]);`);
     assert.ok(Math.abs(handle[0] - handle[1]) < 2, `the handle stays on its column: ${handle}`);
-    await shot("wide-held", "menu");
+    await shot("wide-held", "window");
     await key("Escape");
     await mouse("mouseReleased", { x: 5, y: 5 });
     await rest("the wide table settles");
