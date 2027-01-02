@@ -23,7 +23,9 @@ export class SavedTextProvider implements vscode.TextDocumentContentProvider, vs
       // A name can hold characters that mean something in a pattern, so every change in the folder is looked at.
       const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(file.with({ path: path.slice(0, slash) || "/" }), "*"));
       const fire = (other: vscode.Uri): void => { if (other.toString() === file.toString()) this.changed.fire(uri); };
-      this.watchers.set(key, vscode.Disposable.from(watcher, watcher.onDidChange(fire), watcher.onDidCreate(fire), vscode.workspace.onDidCloseTextDocument(closed => {
+      // The system can report a change late or never, so a save in VS Code does not wait for it.
+      const saves = vscode.workspace.onDidSaveTextDocument(saved => fire(saved.uri));
+      this.watchers.set(key, vscode.Disposable.from(watcher, watcher.onDidChange(fire), watcher.onDidCreate(fire), saves, vscode.workspace.onDidCloseTextDocument(closed => {
         if (closed.uri.toString() !== key) return;
         this.watchers.get(key)?.dispose();
         this.watchers.delete(key);

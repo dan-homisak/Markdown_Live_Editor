@@ -14,7 +14,7 @@ Updated: 2027-01-02.
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
   rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
   the kept preview of milestone 21, the corrections of milestone 22, and titles, dates, links in
-  cells and new notes of milestone 24, corrected in milestone 26, spelling and grammar in milestone 28, and the structure of tables in milestone 29.
+  cells and new notes of milestone 24, corrected in milestone 26, spelling and grammar in milestone 28, the structure of tables in milestone 29, and the last save of milestone 30.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1758,10 +1758,28 @@ On macOS, on the finished tree:
 
 Not exercised: Windows, Linux, a remote window, a screen reader, a touch screen, and a real input method.
 
+## Milestone 30: a comparison with the last save follows every save (2027-01-02)
+
+A defect of milestone 27. The left side of a **Last Save** comparison was read again only when the operating system reported the file as
+changed. On a busy computer that report comes late or never, and the old text stayed on show after a save. `SavedTextProvider` in
+`src/host/savedVersions.ts` now also listens to VS Code's own event for a save. The report is still used for what other programs write.
+
+### Verification
+
+On macOS, on the finished tree:
+
+- `src/test/savedVersions.test.ts` is new: a save without a report refreshes the text, a save of another file does not, and nothing is listened to
+  once the comparison closes. The first failed before the fix.
+- In VS Code, with the file watcher process of the test window stopped before the save: without the fix the old text stayed in three of three
+  runs, until the check gave up after 15 seconds. With it the new text showed 95 ms after the save was asked for, in two of two. This was
+  done with a temporary copy of the comparison check, which is not kept.
+- `npm test`: 357 unit tests pass, and both bundle checks. `npm run check:docs` and `npm run check:privacy`: no problems.
+- `node scripts/edh-diff-check.mjs`: all 41 sections pass in one run, `settings` and `choose` included, which failed in milestone 29.
+
+Not exercised: Windows, Linux and a remote window. The other host checks were not run, because only this provider changed.
+
 ## Known gaps and findings
 
-- **A comparison with the last save can miss a save** (milestone 29). Its left side is read again only when the operating system reports the
-  file as changed. Without that report it keeps the old text, as seen on `main` and here on a busy computer.
 - **The underline is not the stock squiggle to the pixel** (milestone 28). It has the stock one's place, height and color, but a
   period of 5.4 px instead of 6, and rounder, thinner strokes. The stock one is a picture, which the page's policy does not allow, and
   a table cell can only have a text decoration.
@@ -1775,7 +1793,9 @@ Not exercised: Windows, Linux, a remote window, a screen reader, a touch screen,
 - **Suggestions leave three things undone** (milestone 9): `editor.autoClosingBrackets` set to
   `never` does not stop the `]]` that `[[` adds; a link chosen in the properties is written
   without the quotes Obsidian expects there; an open note other than the one being edited
-  counts its tags by the text it had when first read, until it is saved.
+  counts its tags by the text it had when first read, until it is saved. That it was saved is
+  known only from the operating system's report of the change, which can come late or never
+  (found by reading the code in milestone 30).
 - **Two facts about Obsidian are unconfirmed** (Q12, Q13): which of several same-named notes it
   opens when none is at the root or beside the linking note, and how it shows a heading link
   at rest. The editor's order in the first case is its own (milestone 8).
