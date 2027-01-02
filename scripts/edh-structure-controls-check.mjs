@@ -38,10 +38,11 @@ const userDataDir = mkdtempSync(path.join(os.tmpdir(), "mlrt-edh-controls-"));
 const qaDir = path.join(repoRoot, "qa");
 await mkdir(qaDir, { recursive: true });
 await mkdir(path.join(userDataDir, "User"), { recursive: true });
-await writeFile(path.join(userDataDir, "User", "settings.json"), JSON.stringify({
-  ...edhSettings,
-  ...(theme ? { "workbench.colorTheme": theme } : {}),
-}));
+const settingsPath = path.join(userDataDir, "User", "settings.json");
+/** Settings beside those of the run, the way a person changes them. */
+const writeSettings = async (added = {}) =>
+  writeFile(settingsPath, JSON.stringify({ ...edhSettings, ...(theme ? { "workbench.colorTheme": theme } : {}), ...added }));
+await writeSettings();
 const fixturePath = path.join(userDataDir, "TestTable.md");
 await writeFile(
   fixturePath,
@@ -371,7 +372,7 @@ checks: try {
   };
 
   if (process.argv.includes("--reorder-only")) {
-    await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme });
+    await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme, writeSettings });
     live.ws.close();
     wb.ws.close();
     break checks;
@@ -965,7 +966,7 @@ checks: try {
   );
   expectOk("NO STRAY CELL COMMITS", commitLog);
 
-  await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme });
+  await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme, writeSettings });
 
   console.log("Structure controls EDH checks passed.");
   live.ws.close();

@@ -44,6 +44,11 @@ export type TableShortcuts = typeof DEFAULT_TABLE_SHORTCUTS;
 export type TableShortcut = keyof TableShortcuts;
 export const TABLE_INSERT_SHORTCUTS = ["insertRowBelow", "insertRowAbove", "insertColumnRight", "insertColumnLeft"] as const satisfies readonly TableShortcut[];
 export const TABLE_MOVE_SHORTCUTS = ["moveRowUp", "moveRowDown", "moveColumnLeft", "moveColumnRight"] as const satisfies readonly TableShortcut[];
+/** What a key moves. A key that is set for inserting goes on inserting, whatever the defaults for moving are. */
+export function tableMoveShortcut(shortcuts: TableShortcuts, event: KeyEvent): typeof TABLE_MOVE_SHORTCUTS[number] | undefined {
+  if (TABLE_INSERT_SHORTCUTS.some(name => keyboardBindingMatches(shortcuts[name], event))) return undefined;
+  return TABLE_MOVE_SHORTCUTS.find(name => keyboardBindingMatches(shortcuts[name], event));
+}
 export function normalizeTableShortcuts(value: unknown, fallback = DEFAULT_TABLE_SHORTCUTS): TableShortcuts {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
   return Object.fromEntries(Object.entries(fallback).map(([name, defaultKey]) => {

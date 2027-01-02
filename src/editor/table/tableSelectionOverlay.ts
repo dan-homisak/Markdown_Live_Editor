@@ -1,4 +1,5 @@
 import { TABLE_CELL_SELECTOR } from "./cellSelection";
+import { cellTravel } from "./tableReorderMotion";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const OVERLAY_SELECTOR = ":scope > .mlrt-table-selection-overlay";
@@ -49,7 +50,11 @@ export function syncTableSelectionOverlay(wrapper: HTMLElement): void {
   const win = wrapper.ownerDocument.defaultView;
   const borderWidth = Number.parseFloat(win?.getComputedStyle(selected[0]).borderRightWidth ?? "1");
   const strokeWidth = borderWidth > 0 ? borderWidth : 1 / (win?.devicePixelRatio || 1);
-  const rectangles = selected.map((cell) => cell.getBoundingClientRect());
+  // Cells that still glide are measured where they will be.
+  const rectangles = selected.map((cell) => {
+    const rect = cell.getBoundingClientRect(), travel = cellTravel(cell);
+    return travel.x || travel.y ? new DOMRect(rect.x - travel.x, rect.y - travel.y, rect.width, rect.height) : rect;
+  });
   const bounds: SelectionBounds = {
     left: Math.min(...rectangles.map((rect) => rect.left)),
     top: Math.min(...rectangles.map((rect) => rect.top)),

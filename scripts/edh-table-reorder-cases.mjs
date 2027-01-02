@@ -19,7 +19,7 @@ export const REORDER_FIXTURE = [
  * Rows and columns that are dragged, moved by key and menu, sorted, aligned, duplicated, inserted
  * and typed, in the real document: every step is undone by the host in one step.
  */
-export async function runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme }) {
+export async function runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme, writeSettings }) {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const mac = process.platform === "darwin";
   const ALT = 1, PRIMARY = mac ? 4 : 2, SHIFT = 8;
@@ -186,9 +186,11 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     done("CANCEL AND CLICK");
   }
   {
-    const width = await run("return JSON.stringify(rect(wrapper.querySelectorAll('th.mlrt-table-cell')[0]).width);");
     const second = await run("return JSON.stringify(rect(wrapper.querySelectorAll('th.mlrt-table-cell')[1]).width);");
+    const layout = () => run("return JSON.stringify([rect(wrapper).height, rect(wrapper.querySelector('.mlrt-table')).top, view.contentHeight]);");
+    const before = await layout();
     await drag("columns", 0, { x: second * 0.8 }, { held: async () => {
+      assert.deepEqual(await layout(), before, "the drag of a column changes no layout");
       assert.deepEqual((await motion()).lifted, ["Task", "Write", "Review", "Ship", "Rest"]);
       await shot("column-held", "columns");
     } });
@@ -196,7 +198,6 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
       "the column moves with its alignment");
     await rest("the columns settle");
     await undo("a dragged column is one host Undo");
-    assert.ok(width > 0);
     done("DRAG COLUMN");
   }
   {
@@ -216,6 +217,18 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
       ["Write", "2026-03-01", "10", "Review", "2026-01-15", "9"], "the selection goes with its rows");
     await shot("rows-landed", "rows");
     await undo("two dragged rows are one host Undo");
+    await key("Escape");
+    // Rows that are added to the selection one by one are whole rows as well.
+    const number = row => run(`return JSON.stringify(center(wrapper.querySelectorAll('tr')[${row}].querySelector('.mlrt-table-source-line')));`);
+    for (const [row, modifiers] of [[2, 0], [3, PRIMARY]]) {
+      const point = await number(row);
+      await mouse("mousePressed", point, { modifiers });
+      await mouse("mouseReleased", point, { modifiers });
+      await sleep(80);
+    }
+    await drag("rows", 3, { y: -height }, { held: async () => assert.equal((await motion()).lifted.length, 6, "rows selected one by one come along together") });
+    await until(() => first(6), [head, line, review, ship, write, restRow], "and move together");
+    await undo("as one host Undo");
     await key("Escape");
     done("DRAG SELECTED ROWS");
   }
@@ -271,6 +284,15 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     await choose("columns", 1, "sort-descending");
     await until(() => first(6), [head, line, restRow, write, ship, review], "dates sort by date");
     await undo("sorting by date is one host Undo");
+    // With the column selected, the old last row goes first, and its cell was a corner of the selection.
+    await choose("columns", 1, "select-column");
+    await choose("columns", 1, "sort-descending");
+    await until(() => first(6), [head, line, restRow, write, ship, review], "a selected column sorts too");
+    await sleep(320);
+    assert.deepEqual(await run("return JSON.stringify([...wrapper.querySelectorAll('.mlrt-table-cell-selected')].map(cell => cell.innerText.trim()));"),
+      ["Due", "2026-04-01", "2026-03-01", "2026-02-10", "2026-01-15"], "and the whole column is still selected");
+    await undo("as one host Undo");
+    await clickCell(1, 0);
     await choose("rows", 2, "duplicate-row");
     await until(() => first(7), [head, line, write, review, review, ship, restRow], "the copy is directly below");
     await rest("the rows below have made room");
@@ -298,6 +320,14 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
       return JSON.stringify(true);`);
     await until(() => first(8), inserted, "the paste that follows inserts them");
     await undo("and is one host Undo too");
+    // A paste for something else, after another selection, is no longer the one that was waited for.
+    await choose("rows", 1, "insert-copied-rows");
+    await sleep(120);
+    await clickCell(2, 0);
+    await run(`const data = new win.DataTransfer(); data.setData('text/plain', 'word');
+      root.activeElement.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); return JSON.stringify(true);`);
+    await until(async () => (await first(6)).length === 6 && (await first(6))[3].includes("word") && (await first(6))[5] === restRow, true, "it goes into the cell, and no row is inserted");
+    await undo("as one host Undo");
     await run("delete win.navigator.clipboard; delete win.__MLRT_CLIPBOARD_READ__; return JSON.stringify(true);");
     done("INSERT COPIED ROWS");
   }
@@ -319,8 +349,20 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     await live.send("Input.insertText", { text: "Ada" });
     await key("Tab");
     await until(text, typed.replace("|  |  |", "| Ada |  |"), "typing goes on in the first cell");
-    for (let step = 0; step < 6 && (await text()) !== original; step++) { await key("z", PRIMARY); await sleep(200); }
-    assert.equal(await text(), original, "Undo takes the typed table back");
+    await key("z", PRIMARY);
+    await until(text, typed, "one Undo takes back what was typed in the cell");
+    await key("z", PRIMARY);
+    await until(text, `${original}| Name | Date |`, "one Undo takes back the table, and the typed line stays");
+    await undo("and one more the line");
+    // Typed directly above a table, whose header is no row of the new one.
+    const place = original.indexOf(head);
+    await run(`view.focus(); view.dispatch({ selection: { anchor: ${original.indexOf(head) - 1} } }); return JSON.stringify(true);`);
+    await live.send("Input.insertText", { text: "| Name | Date |" });
+    await key("Enter");
+    const above = `${original.slice(0, place - 1)}| Name | Date |\n| --- | --- |\n|  |  |\n\n${original.slice(place)}`;
+    await until(text, above, "the table below stays one of its own");
+    for (const wanted of [`${original.slice(0, place - 1)}| Name | Date |\n${original.slice(place)}`, original]) { await key("z", PRIMARY); await until(text, wanted, "each is one Undo"); }
+    await sleep(320);
     done("TYPED TABLE");
   }
   {
@@ -341,6 +383,21 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     done("INSERT TABLE");
   }
   {
+    // A navigation key that was set before the move keys existed goes on going from cell to cell.
+    await writeSettings({ "markdownLiveRenderTables.tableNavigation.modifierKey": "Alt" });
+    await sleep(900);
+    await clickCell(2, 0);
+    await key("ArrowDown", ALT);
+    await until(async () => (await motion()).active, "Ship", "Alt+Down goes to the cell below");
+    assert.equal(await text(), original, "and moves nothing");
+    await writeSettings();
+    await sleep(900);
+    await key("ArrowUp", ALT);
+    await until(() => first(6), [head, line, write, ship, review, restRow], "with the default key it moves the row again");
+    await undo("as one host Undo");
+    done("KEY SETTINGS");
+  }
+  {
     // A table that is wider and longer than the window, without the host: it is only looked at.
     await run("win.__MLRT_TEST_SET_HOST_ISOLATION__(true); return JSON.stringify(true);");
     const columns = Array.from({ length: 40 }, (_, column) => column), cell = (row, column) => column === 0 ? `row ${row}` : column === 2 && row % 3 === 0 ? "a longer text that takes more than one line in its cell" : `${row}.${column}`;
@@ -348,6 +405,7 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
       ...Array.from({ length: 120 }, (_, row) => `| ${columns.map(column => cell(row, column)).join(" | ")} |`)].join("\n");
     await run(`win.dispatchEvent(new win.MessageEvent('message', { data: { type: 'setDocument', text: ${JSON.stringify(`${big}\n\nend\n`)}, revision: 997001, debug: false } }));
       return JSON.stringify(true);`);
+    const outside = (cell, revision) => run(`win.dispatchEvent(new win.MessageEvent('message', { data: { type: 'setDocument', text: view.state.doc.toString().replace(${JSON.stringify(cell)}, 'from outside'), revision: ${revision}, debug: false } })); return JSON.stringify(true);`);
     await until(() => run("return JSON.stringify(wrapper?.querySelectorAll('tr').length ?? 0);"), 121, "the long table is shown");
     await sleep(200);
     const place = () => run(`const scroll = wrapper.querySelector('.mlrt-table-scroll');
@@ -375,8 +433,8 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     await run("view.scrollDOM.scrollTop = 0; return JSON.stringify(true);");
     await sleep(200);
     // The table begins on the first line, so there is no room for the handle above it.
-    const text = await run("const r = rect(wrapper.querySelectorAll('th.mlrt-table-cell')[0]); return JSON.stringify({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 + 2 });");
-    await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...text, buttons: 0 });
+    const headerText = await run("const r = rect(wrapper.querySelectorAll('th.mlrt-table-cell')[0]); return JSON.stringify({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 + 2 });");
+    await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...headerText, buttons: 0 });
     await sleep(180);
     assert.equal(await run("return JSON.stringify(wrapper.querySelector('.mlrt-table-col-indicator').dataset.state);"), "line", "in the header's text no handle is in the way");
     const column = await handleAt("columns", 0);
@@ -394,6 +452,35 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     await key("Escape");
     await mouse("mouseReleased", { x: 5, y: 5 });
     await rest("the wide table settles");
+    // With a part of the header scrolled away the handle is at the edge of the window.
+    await run("wrapper.querySelector('.mlrt-table-scroll').scrollLeft = 0; view.scrollDOM.scrollTop = rect(wrapper.querySelector('th')).height * 0.4; return JSON.stringify(true);");
+    await sleep(200);
+    const cut = await run("const r = rect(wrapper.querySelectorAll('th.mlrt-table-cell')[0]), w = rect(view.scrollDOM); return JSON.stringify({ x: (r.left + r.right) / 2, y: w.top + 4, top: r.top - w.top });");
+    assert.ok(cut.top < -4, `a part of the header is out of the window: ${cut.top}`);
+    for (const x of [cut.x - 3, cut.x]) { await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: cut.y, buttons: 0 }); await sleep(120); }
+    assert.equal(await run("return JSON.stringify(wrapper.querySelector('.mlrt-table-col-indicator').dataset.state);"), "dots", "its handle stays out at the edge of the window");
+    await shot("header-cut-handle", "window");
+    await run("view.scrollDOM.scrollTop = 0; return JSON.stringify(true);");
+    await sleep(200);
     done("LONG AND WIDE");
+
+    await run("wrapper.querySelector('.mlrt-table-scroll').scrollLeft = 0; return JSON.stringify(true);");
+    await drag("rows", 2, { y: 60 }, { drop: false, held: () => outside("| 3.3 |", 997002).then(() => sleep(120)) });
+    await rest("a change from outside ends the drag");
+    const changed = await text();
+    await mouse("mouseReleased", { x: 5, y: 5 });
+    await sleep(100);
+    assert.ok((await text()) === changed && changed.includes("from outside"), "nothing is dropped into the changed table");
+    const opener = await handleAt("rows", 2);
+    await mouse("mousePressed", opener);
+    await mouse("mouseReleased", opener);
+    await outside("| 4.3 |", 997003);
+    await sleep(120);
+    const stale = await text();
+    const open = await run("const item = wrapper.querySelector('[data-action=\"move-row-down\"]'); item?.click(); return JSON.stringify(Boolean(item));");
+    await sleep(100);
+    assert.equal(await text(), stale, `a menu from before the change moves nothing (it was ${open ? "still open" : "closed"})`);
+    console.log("MENU AFTER A CHANGE FROM OUTSIDE", open ? "was still open and refused" : "was closed");
+    done("CHANGES FROM OUTSIDE");
   }
 }

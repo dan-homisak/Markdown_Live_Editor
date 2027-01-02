@@ -2092,7 +2092,8 @@ try {
       const at = await until(async () => { const found = (await rows()).findIndex(row => row.all.includes(label)); return found >= 0 && { found }; }, `the row ${label}`)
         .catch(async error => { throw new Error(`${error.message}: ${JSON.stringify((await rows()).map(row => row.all))}`); });
       for (let step = (await rows()).findIndex(row => row.focused); step < at.found; step++) await key("ArrowDown", 40);
-      assert.ok((await rows()).find(row => row.focused).all.includes(label), `${label} is the row in front`);
+      // The list follows the keys a moment later.
+      await until(async () => (await rows()).find(row => row.focused)?.all.includes(label), `${label} as the row in front`);
       await key("Enter", 13);
     };
     const comparison = async (label, previous) => {

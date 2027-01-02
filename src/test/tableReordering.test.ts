@@ -5,12 +5,16 @@ import { blockMoveOrder, edgeScrollSpeed, reorderLanding, reorderShifts, Reorder
 import {
   duplicateTableRowsEdit,
   insertCopiedTableRowsEdit,
+  insertTableRowEdit,
+  prependTableHeaderRowEdit,
   reorderTableColumnsEdit,
   reorderTableRowsEdit,
   setTableColumnAlignmentEdit,
 } from "../shared/tableStructureEdits";
 import { sortedTableRowOrder } from "../shared/tableSort";
 import { planTypedTable } from "../shared/tableCreation";
+import { rectangleEnds } from "../shared/tableSelectionSet";
+import { DEFAULT_TABLE_SHORTCUTS, tableMoveShortcut } from "../shared/keyboardBinding";
 
 /** Row 0 is the header, as everywhere a table's rows are counted together. */
 
@@ -161,6 +165,12 @@ test("a typed header row becomes a table with one empty row and the caret in it"
 test("rows that stand below a typed header become its rows, and other text stays out of the table", () => {
   assert.equal(planTypedTable("| Name | Date |", "| a | b |")!.insert, "\n| --- | --- |");
   assert.equal(planTypedTable("| Name | Date |", "text")!.insert, "\n| --- | --- |\n|  |  |\n");
+  // The header and the delimiter row of a table that stands there are no rows of this one.
+  const below = "| X | Y |\n| --- | --- |\n| 1 | 2 |", plan = planTypedTable("| A | B |", "| X | Y |", true)!;
+  const tables = parseMarkdownTables(`| A | B |${plan.insert}\n${below}`);
+  assert.equal(tables.length, 2);
+  assert.deepEqual(grid(`| A | B |${plan.insert}`), [["A", "B"], ["", ""]]);
+  assert.ok(`| A | B |${plan.insert}\n${below}`.endsWith(`\n\n${below}`), "the table below is as it was, after a blank line");
 });
 
 test("only a whole row of two cells or more is a typed table", () => {
@@ -170,7 +180,10 @@ test("only a whole row of two cells or more is a typed table", () => {
 
 test("random moves agree with a model of the table and leave the text around it", () => {
   let state = 7;
-  const integer = (limit: number): number => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state % limit; };
+  // From the upper bits: the lower ones of such a generator repeat after a few steps.
+  const integer = (limit: number): number => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return Math.floor(state / 2 ** 32 * limit); };
+  const seen = new Set(Array.from({ length: 64 }, () => [integer(4), integer(4), integer(4)].join("")));
+  assert.ok(seen.size > 32, "the choices do not repeat in a cycle");
   for (let round = 0; round < 200; round++) {
     const width = 1 + integer(4), height = 2 + integer(6);
     let source = PREFIX + rows(...Array.from({ length: height + 1 }, (_, row) => {
@@ -235,4 +248,34 @@ test("a block gives a little past the edges, and the view scrolls faster the clo
   assert.equal(edgeScrollSpeed(300, 0, 600), 0);
   assert.ok(edgeScrollSpeed(10, 0, 600) < edgeScrollSpeed(30, 0, 600) && edgeScrollSpeed(30, 0, 600) < 0);
   assert.equal(edgeScrollSpeed(900, 0, 600), 16);
+});
+
+test("a selection keeps its cells when its corners move apart", () => {
+  const column = [0, 1, 2, 3, 4].map(row => ({ row, column: 1 }));
+  // Sorted descending: the old last row is now the second.
+  const places = [0, 4, 3, 2, 1], moved = column.map(cell => ({ ...cell, row: places[cell.row] }));
+  assert.deepEqual(rectangleEnds(moved, moved[0], moved[4]), { anchor: { row: 0, column: 1 }, head: { row: 4, column: 1 } });
+  const block = [{ row: 2, column: 0 }, { row: 2, column: 1 }, { row: 3, column: 0 }, { row: 3, column: 1 }];
+  assert.deepEqual(rectangleEnds(block, block[3], block[0]), { anchor: block[3], head: block[0] }, "corners that are still corners keep their direction");
+  assert.deepEqual(rectangleEnds(block, block[1], block[2]), { anchor: block[1], head: block[2] });
+  assert.equal(rectangleEnds([block[0], block[3]], block[0], block[3]), null, "cells apart from each other are no rectangle");
+});
+
+test("a new row is indented like the row above it", () => {
+  const source = "- item\n\n  | a | b |\n  | --- | --- |\n  | 1 | 2 |", table = tableOf(source);
+  assert.equal(applied(source, insertTableRowEdit(table, 1)), `${source}\n  |  |  |`);
+  assert.equal(applied(source, insertTableRowEdit(table, 0)), source.replace("--- |\n", "--- |\n  |  |  |\n"));
+  assert.equal(applied(source, insertCopiedTableRowsEdit(table, 2, [[" x ", " y "]])), `${source}\n  | x | y |`);
+  assert.equal(applied(source, insertCopiedTableRowsEdit(table, 1, [[" x "]])), source.replace("--- |\n", "--- |\n  | x |  |\n"));
+  assert.ok(applied(source, prependTableHeaderRowEdit(table)).startsWith("- item\n\n  |  |  |\n  | --- | --- |\n  | a | b |"));
+});
+
+test("the keys that were there before a move key win over it", () => {
+  const key = (name: string, modifiers: Partial<Record<"altKey" | "ctrlKey" | "shiftKey" | "metaKey", boolean>>) =>
+    ({ key: name, code: name, altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, ...modifiers });
+  const up = key("ArrowUp", { altKey: true });
+  assert.equal(tableMoveShortcut(DEFAULT_TABLE_SHORTCUTS, up), "moveRowUp");
+  assert.equal(tableMoveShortcut({ ...DEFAULT_TABLE_SHORTCUTS, insertRowAbove: "Alt+ArrowUp" }, up), undefined);
+  assert.equal(tableMoveShortcut({ ...DEFAULT_TABLE_SHORTCUTS, moveRowUp: "" }, up), undefined);
+  assert.equal(tableMoveShortcut(DEFAULT_TABLE_SHORTCUTS, key("ArrowLeft", { altKey: true })), undefined, "columns have no key of their own");
 });

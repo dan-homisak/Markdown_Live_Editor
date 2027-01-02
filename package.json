@@ -544,7 +544,7 @@
             "order": 10,
             "type": "string",
             "default": "",
-            "markdownDescription": "Shortcut to move the column with the caret, or the selected columns, to the right. Use modifiers plus a keyboard key/code (for example `Ctrl+Alt+ArrowLeft` or `Alt+KeyR`). Not set by default, because `Alt` with these arrows moves the caret by a word on macOS."
+            "markdownDescription": "Shortcut to move the column with the caret, or the selected columns, to the right. Use modifiers plus a keyboard key/code (for example `Ctrl+Alt+ArrowRight` or `Alt+KeyR`). Not set by default, because `Alt` with these arrows moves the caret by a word on macOS."
           }
         }
       },

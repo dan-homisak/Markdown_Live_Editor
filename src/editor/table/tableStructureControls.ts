@@ -1,6 +1,6 @@
 import { EditorView } from "@codemirror/view";
 import { MIN_COLUMN_WIDTH_CH } from "../../shared/tableColumnSizing";
-import { keyboardBindingMatches, TABLE_MOVE_SHORTCUTS } from "../../shared/keyboardBinding";
+import { tableMoveShortcut } from "../../shared/keyboardBinding";
 import {
   CellAlignment,
   ParsedTable,
@@ -30,7 +30,7 @@ import { insertCopiedRows } from "./tableClipboard";
 import { bindTableHandleDrag } from "./tableReorderDrag";
 import { addTableRows, canDragTable, firstReorderIndex, moveTableBlock, moveTableByKey, reorderCount, reorderTable, structureBlock } from "./tableReordering";
 import { TableAxis } from "./tableReorderMotion";
-import { tableShortcutsFacet } from "../tableNavigation";
+import { isTableNavigationModifierHeld, tableNavigationModifierFacet, tableShortcutsFacet } from "../tableNavigation";
 import { announceEditorStatus } from "../editorStatus";
 import { tableEditorScope } from "../editorScope";
 import { tableStructureSelection } from "../../shared/tableDeletion";
@@ -262,6 +262,12 @@ export function bindTableStructureControls(
     }
   };
 
+  let menuSource: string | null = null;
+  const currentSource = (): string | null => {
+    const table = getTableWidgetTable(wrapper);
+    return table ? view.state.doc.sliceString(table.from, table.to) : null;
+  };
+
   const menuButton = (entry: StructureMenuEntry): HTMLButtonElement => {
     const item = doc.createElement("button");
     item.type = "button";
@@ -273,6 +279,12 @@ export function bindTableStructureControls(
     item.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
+      // The menu is about the row or column it was opened on, which may be another one by now.
+      if (entry.icon !== "select" && currentSource() !== menuSource) {
+        closeMenu();
+        refuseTableEdit(view, "the table changed while its menu was open");
+        return;
+      }
       entry.apply(event);
     });
     return item;
@@ -283,6 +295,7 @@ export function bindTableStructureControls(
     items: StructureMenuItem[],
   ): void => {
     closeMenu();
+    menuSource = currentSource();
     menu = doc.createElement("div");
     menu.className = "mlrt-table-structure-menu";
     menu.setAttribute("role", "menu");
@@ -824,7 +837,10 @@ export function bindTableStructureControls(
         // edge alone, and stays while the pointer is on it.
         const out = !columnIndicator.hidden && columnIndicator.dataset.state === "dots";
         const zone = missingRoomAbove(tableRect) === 0 ? EDGE_GROW_ZONE : out ? DOT_THICKNESS : CROWDED_GROW_ZONE;
-        mouseColumnState = y <= tableRect.top + zone ? "dots" : "line";
+        // With a part of the header scrolled away, the edge is where the window begins.
+        const windowTop = view.scrollDOM.getBoundingClientRect().top, headerBottom = headerCells[0]?.getBoundingClientRect().bottom ?? 0;
+        const edge = headerBottom > windowTop + DOT_THICKNESS ? Math.max(tableRect.top, windowTop) : tableRect.top;
+        mouseColumnState = y <= edge + zone ? "dots" : "line";
       }
 
       if (
@@ -954,9 +970,9 @@ export function bindTableStructureControls(
   /** Before the cell sees the key, for the cell with the caret as well as for a selection of whole cells. */
   const onMoveKey = (event: KeyboardEvent): void => {
     if (event.isComposing || event.key === "Process") return;
-    const shortcuts = view.state.facet(tableShortcutsFacet);
-    const move = TABLE_MOVE_SHORTCUTS.find(name => keyboardBindingMatches(shortcuts[name], event));
-    if (!move) return;
+    const move = tableMoveShortcut(view.state.facet(tableShortcutsFacet), event);
+    // A key that is set for going from cell to cell goes on doing that.
+    if (!move || isTableNavigationModifierHeld(scope, view.state.facet(tableNavigationModifierFacet), event)) return;
     event.preventDefault();
     event.stopPropagation();
     closeMenu();

@@ -111,7 +111,7 @@ import {
   clearPendingClipboardCut,
   getPendingClipboardCut,
 } from "../editor/clipboardCutState";
-import { setPendingCutToken } from "../editor/table/tableRangeSelection";
+import { getTableRangeSelection, setPendingCutToken } from "../editor/table/tableRangeSelection";
 
 declare function acquireVsCodeApi(): {
   postMessage(message: unknown): void;
@@ -700,7 +700,7 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     if (refusedInOriginal()) return;
     if (editorCompositionActive || view.compositionStarted || deferredHostDocumentDuringEditorComposition) return;
     const insert = (cell: HTMLElement | null): void => {
-      const wrapper = cell?.closest<HTMLElement>(TABLE_WIDGET_SELECTOR);
+      const wrapper = cell?.closest<HTMLElement>(TABLE_WIDGET_SELECTOR) ?? getTableRangeSelection(view.dom)?.wrapper;
       const table = wrapper && getTableWidgetTable(wrapper);
       insertDefaultTable(view, table ? table.to : view.state.selection.main.head);
     };

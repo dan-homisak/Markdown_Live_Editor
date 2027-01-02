@@ -16,7 +16,8 @@ function makeTypedTable(view: EditorView): boolean {
   if (state.readOnly || view.composing || view.compositionStarted || ranges.length !== 1 || !main.empty) return false;
   const line = state.doc.lineAt(main.head);
   if (line.text.slice(main.head - line.from).trim() !== "") return false;
-  const plan = planTypedTable(line.text, line.number < state.doc.lines ? state.doc.line(line.number + 1).text : "");
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
+  const plan = planTypedTable(line.text, next?.text ?? "", getParsedTables(state.doc).some(table => table.from === next?.from));
   if (!plan || inLiteralText(view, line.from)) return false;
 
   const transaction = state.update({

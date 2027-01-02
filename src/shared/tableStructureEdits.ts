@@ -31,7 +31,7 @@ const EMPTY_DELIMITER_CELL_RAW = " --- ";
 export function prependTableHeaderRowEdit(table: ParsedTable): TableCellSourceEdit {
   const separator = getTableLineSeparator(table);
   return { from: table.header.from, to: table.delimiter.to,
-    insert: [formatMarkdownRow(Array.from({ length: table.columnCount }, () => "")),
+    insert: [indentOf(table.header) + formatMarkdownRow(Array.from({ length: table.columnCount }, () => "")),
       table.delimiter.text, table.header.text].join(separator) };
 }
 
@@ -128,7 +128,7 @@ export function insertTableRowEdit(
   return {
     from: previousRow.to,
     to: previousRow.to,
-    insert: `${getTableLineSeparator(table)}${rowText}`,
+    insert: `${getTableLineSeparator(table)}${indentOf(previousRow)}${rowText}`,
   };
 }
 
@@ -226,8 +226,9 @@ export function insertCopiedTableRowsEdit(
     return null;
   }
   const width = copied.reduce((widest, cells) => Math.max(widest, cells.length), table.columnCount);
+  const indent = indentOf(position > 1 ? rows[position - 1] : table.header);
   const inserted = copied.map(cells =>
-    wrapCells(Array.from({ length: width }, (_, column) => cells[column] ?? EMPTY_DATA_CELL_RAW)));
+    indent + wrapCells(Array.from({ length: width }, (_, column) => cells[column] ?? EMPTY_DATA_CELL_RAW)));
   const separator = getTableLineSeparator(table);
   if (width === table.columnCount && position > 0) {
     const at = position === 1 ? table.delimiter.to : rows[position - 1].to;
@@ -317,6 +318,11 @@ function paddedRawCells(
 }
 
 /** Line separator in use between the table's own lines (`\n` or `\r\n`). */
+/** What stands before a row. In a list item a row without it would end the item, and the table with it. */
+function indentOf(row: ParsedRow): string {
+  return /^[ \t]*/.exec(row.text)![0];
+}
+
 function getTableLineSeparator(table: ParsedTable): string {
   return table.delimiter.from - table.header.to === 2 ? "\r\n" : "\n";
 }

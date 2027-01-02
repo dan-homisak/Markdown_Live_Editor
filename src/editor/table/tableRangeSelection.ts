@@ -41,7 +41,7 @@ import {
 } from "./tableWidgetState";
 import { appendTableRow } from "./tableCellEditing";
 import { TableSelectionKind } from "../../shared/tableDeletion";
-import { rectangleCells, selectedCellsBounds, tableCellKey, toggleSelectedCells } from "../../shared/tableSelectionSet";
+import { inspectTableCellSet, rectangleCells, selectedCellsBounds, tableCellKey, toggleSelectedCells } from "../../shared/tableSelectionSet";
 
 export const TABLE_SELECTION_CHANGE_EVENT = "mlrt:table-selection-change";
 export const TABLE_SELECTION_CLEAR_EVENT = "mlrt:table-selection-clear";
@@ -1382,6 +1382,15 @@ function handleCellSelectAll(
   );
 }
 
+/** Whether whole rows or whole columns are selected, also when they were added one by one. */
+function selectedStructure(selection: TableRangeSelectionState): "rows" | "columns" | null {
+  if (selection.kind === "rows" || selection.kind === "columns") return selection.kind;
+  const table = selection.cells && getTableWidgetTable(selection.wrapper);
+  if (!table) return null;
+  const { rows, columns, fullRows, fullColumns } = inspectTableCellSet(table, selectionCells(selection));
+  return rows.length === fullRows.length ? "rows" : columns.length === fullColumns.length ? "columns" : null;
+}
+
 function applySelectionClasses(selection: TableRangeSelectionState): void {
   const rectangle = selectionRectangle(selection);
   const selectedRowCount = rectangle.bottom - rectangle.top + 1;
@@ -1390,7 +1399,8 @@ function applySelectionClasses(selection: TableRangeSelectionState): void {
   selection.wrapper.classList.remove("mlrt-document-selection-mode");
   selection.wrapper.classList.add("mlrt-table-selection-mode");
   // Whole rows or columns can be taken by their handle, so it stays in reach.
-  if (selection.kind === "rows" || selection.kind === "columns") selection.wrapper.dataset.selectedStructure = selection.kind;
+  const structure = selectedStructure(selection);
+  if (structure) selection.wrapper.dataset.selectedStructure = structure;
   else delete selection.wrapper.dataset.selectedStructure;
   selection.wrapper.setAttribute(
     "aria-label",

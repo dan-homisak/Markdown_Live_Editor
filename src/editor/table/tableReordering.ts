@@ -2,7 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { blockMoveOrder, blockSize, ReorderBlock, ReorderSlot } from "../../shared/tableReorder";
 import { reorderTableColumnsEdit, reorderTableRowsEdit } from "../../shared/tableStructureEdits";
 import { ParsedTable, TableCellSourceEdit } from "../../shared/tableModel";
-import { inspectTableCellSet, selectedCellsBounds } from "../../shared/tableSelectionSet";
+import { inspectTableCellSet, rectangleEnds } from "../../shared/tableSelectionSet";
 import { tableStructureSelection } from "../../shared/tableDeletion";
 import { focusedElementIn, tableEditorScope } from "../editorScope";
 import { announceEditorStatus } from "../editorStatus";
@@ -23,7 +23,12 @@ import { findTableWidgetById, getTableWidgetId, getTableWidgetTable, TABLE_GAP_C
 
 /** A comparison puts rows between the table's own or hides some, so its rows cannot be dragged over each other. */
 export function canDragTable(view: EditorView, wrapper: HTMLElement): boolean {
-  return !view.state.readOnly && !wrapper.querySelector(`.${TABLE_GAP_CLASS}, .${TABLE_HIDDEN_ROW_CLASS}, [data-composing="true"]`);
+  return !view.state.readOnly && !isComposing(view, wrapper) && !wrapper.querySelector(`.${TABLE_GAP_CLASS}, .${TABLE_HIDDEN_ROW_CLASS}`);
+}
+
+/** Text that is being composed belongs to the cell it is in and would be written to the one that takes its place. */
+function isComposing(view: EditorView, wrapper: HTMLElement): boolean {
+  return view.composing || view.compositionStarted || wrapper.querySelector('[data-composing="true"]') !== null;
 }
 
 /** The header stays where it is, so row 1 is the first place a row can go to. */
@@ -80,7 +85,7 @@ export function reorderTable(
     return false;
   }
   const edit = axis === "rows" ? reorderTableRowsEdit(table, order) : reorderTableColumnsEdit(table, order);
-  if (!edit || view.state.readOnly) return false;
+  if (!edit || view.state.readOnly || isComposing(view, wrapper)) return false;
 
   const before = options.before ?? tableSlots(wrapper, axis);
   // What is measured from here on is where things are and not where they are seen.
@@ -100,10 +105,10 @@ export function reorderTable(
     const target = current();
     if (!target) return;
     if (selected) {
-      const bounds = selectedCellsBounds(selected.cells);
-      const rectangular = (bounds.bottom - bounds.top + 1) * (bounds.right - bounds.left + 1) === selected.cells.length;
-      setTableRangeSelection(target, Number(target.dataset.srcFrom), moved(selected.anchor), moved(selected.head), true,
-        rectangular ? selected.kind : "cells", rectangular && !selection!.cells ? undefined : selected.cells);
+      const ends = { anchor: moved(selected.anchor), head: moved(selected.head) };
+      const rectangle = rectangleEnds(selected.cells, ends.anchor, ends.head), { anchor, head } = rectangle ?? ends;
+      setTableRangeSelection(target, Number(target.dataset.srcFrom), anchor, head, true,
+        rectangle ? selected.kind : "cells", rectangle && !selection!.cells ? undefined : selected.cells);
       return;
     }
     const cell = cellFromAddress(target, focused ? moved(focused) : options.focus);
@@ -176,6 +181,7 @@ export function addTableRows(
   { first, count }: { first: number; count: number },
   restoreFocus: (wrapper: HTMLElement) => void,
 ): boolean {
+  if (isComposing(view, wrapper)) return false;
   const before = tableSlots(wrapper, "rows"), id = getTableWidgetId(wrapper);
   stopTableMotion(wrapper);
   const current = (): HTMLElement | null => wrapper.isConnected ? wrapper : id === undefined ? null : findTableWidgetById(view, id);
