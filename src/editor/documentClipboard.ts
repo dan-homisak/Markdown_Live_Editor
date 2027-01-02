@@ -2677,7 +2677,8 @@ export interface DocumentContextAction {
   run: () => void;
 }
 
-function insertDefaultTable(view: EditorView, requestedPosition: number): void {
+/** Inserts an empty 2 by 2 table below the line at a position, or below the table there, with the caret in it. */
+export function insertDefaultTable(view: EditorView, requestedPosition: number): void {
   if (view.state.readOnly) return;
   let position = Math.min(requestedPosition, view.state.doc.length);
   const containingTable = getParsedTables(view.state.doc).find(table => position >= table.from && position <= table.to);

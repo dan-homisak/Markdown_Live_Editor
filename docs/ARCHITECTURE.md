@@ -155,6 +155,17 @@ lines stay in the document but are hidden and protected:
   diagnostics and tests.
 - Live Preview code asks the table model for protected ranges and leaves them alone.
 
+Moving, sorting, aligning and duplicating are planned without an editor in
+`src/shared/tableStructureEdits.ts`, as an order of old indexes or a block of rows; the order of a
+sort comes from `src/shared/tableSort.ts`. `src/editor/table/tableReordering.ts` applies them as one
+edit and takes the caret and the selection along with their cells. A drag
+(`src/editor/table/tableReorderDrag.ts`) moves the real cells by transforms and changes no layout and
+no text until the drop; where things go while it lasts is arithmetic over the places measured at its
+start (`src/shared/tableReorder.ts`). The way from where a cell was seen to its new place is an
+animation over a layout that is final already (`src/editor/table/tableReorderMotion.ts`), so the next
+key never waits for it; whoever measures a cell takes `cellTravel` off. `src/editor/tableCreation.ts`
+makes a table of a typed header row.
+
 Column widths are computed from the text (`src/shared/tableColumnSizing.ts`) on every layout
 pass. While a typing resize delay is set, each edit typed into a cell holds the widths the table
 has; the hold ends when typing pauses for the delay, or at once when the focused cell, the

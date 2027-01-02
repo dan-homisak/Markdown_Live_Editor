@@ -4,6 +4,8 @@
 // controls: pointer-following border indicators (hairline -> three-dot
 // handle), focused-cell accent hairlines, and flyout menus with insert/delete
 // actions.
+// --reorder-only runs only the cases in edh-table-reorder-cases.mjs, and
+// --theme=<name> runs under that color theme, for the screenshots.
 // Saves screenshots to qa/ and fails when any behavior or source edit is
 // wrong.
 //
@@ -21,8 +23,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "undici";
+import { REORDER_FIXTURE, runTableReorderCases } from "./edh-table-reorder-cases.mjs";
 import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
 
+const theme = process.argv.find((argument) => argument.startsWith("--theme="))?.slice("--theme=".length);
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -34,7 +38,11 @@ const userDataDir = mkdtempSync(path.join(os.tmpdir(), "mlrt-edh-controls-"));
 const qaDir = path.join(repoRoot, "qa");
 await mkdir(qaDir, { recursive: true });
 await mkdir(path.join(userDataDir, "User"), { recursive: true });
-await writeFile(path.join(userDataDir, "User", "settings.json"), JSON.stringify(edhSettings));
+const settingsPath = path.join(userDataDir, "User", "settings.json");
+/** Settings beside those of the run, the way a person changes them. */
+const writeSettings = async (added = {}) =>
+  writeFile(settingsPath, JSON.stringify({ ...edhSettings, ...(theme ? { "workbench.colorTheme": theme } : {}), ...added }));
+await writeSettings();
 const fixturePath = path.join(userDataDir, "TestTable.md");
 await writeFile(
   fixturePath,
@@ -47,6 +55,7 @@ await writeFile(
     "",
     "Text after table.",
     "",
+    ...REORDER_FIXTURE,
   ].join("\n"),
   "utf8",
 );
@@ -223,7 +232,7 @@ function expectOk(label, result) {
   }
 }
 
-try {
+checks: try {
   let workbench = null;
   let lastTargets = [];
   for (let i = 0; i < 60; i++) {
@@ -247,7 +256,14 @@ try {
   await wb.ready;
   await wb.send("Runtime.enable");
   await wb.send("Page.enable");
-  await sleep(4000);
+  // The shortcut does nothing before the extension and the document are there.
+  const ready = async () => (await wb.send("Runtime.evaluate", { returnByValue: true, expression:
+    `Boolean(document.querySelector('.editor-actions [aria-label^="Toggle Markdown Live Editor"]') &&
+      document.querySelector('.monaco-editor .view-line'))` })).result?.result?.value === true;
+  for (const deadline = Date.now() + 20000; !(await ready()); await sleep(100)) {
+    if (Date.now() > deadline) throw new Error("The extension's button is not in the title bar.");
+  }
+  await sleep(500);
 
   // Use the registered platform shortcut so first-run palette contributions
   // cannot steal focus from this isolated test window.
@@ -267,33 +283,33 @@ try {
     code: "KeyM",
     windowsVirtualKeyCode: 77,
   });
-  await sleep(5000);
-
-  // Find the live editor webview client.
-  const afterTargets = await listTargets();
-  const webviewTargets = afterTargets.filter(
-    (t) =>
-      t.type === "iframe" ||
-      /vscode-webview|index-no-csp|fake\.html/.test(t.url || ""),
-  );
+  // Find the live editor webview client, as soon as it is there.
   let live = null;
-  for (const wv of webviewTargets) {
-    try {
-      const c = connect(wv.webSocketDebuggerUrl);
-      await c.ready;
-      await c.send("Runtime.enable");
-      const probe = await evaluateJson(
-        c,
-        liveExpression(
-          `return JSON.stringify({ ok: Boolean(win.__MLRT_EDITOR_VIEW__) });`,
-        ),
-      );
-      if (probe?.ok) {
-        live = c;
-        break;
-      }
-      c.ws.close();
-    } catch {}
+  for (const deadline = Date.now() + 15000; !live && Date.now() < deadline; ) {
+    await sleep(250);
+    const webviewTargets = (await listTargets()).filter(
+      (t) =>
+        t.type === "iframe" ||
+        /vscode-webview|index-no-csp|fake\.html/.test(t.url || ""),
+    );
+    for (const wv of webviewTargets) {
+      try {
+        const c = connect(wv.webSocketDebuggerUrl);
+        await c.ready;
+        await c.send("Runtime.enable");
+        const probe = await evaluateJson(
+          c,
+          liveExpression(
+            `return JSON.stringify({ ok: Boolean(win.__MLRT_EDITOR_VIEW__) });`,
+          ),
+        );
+        if (probe?.ok) {
+          live = c;
+          break;
+        }
+        c.ws.close();
+      } catch {}
+    }
   }
   if (!live) {
     throw new Error("Live editor webview client was not found.");
@@ -354,6 +370,13 @@ try {
     expectOk(label, result);
     return result;
   };
+
+  if (process.argv.includes("--reorder-only")) {
+    await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme, writeSettings });
+    live.ws.close();
+    wb.ws.close();
+    break checks;
+  }
 
   // Park the pointer far from the table so nothing is revealed at rest.
   await movePointerTo(`return JSON.stringify({ ok: true, x: 2, y: 2 });`);
@@ -508,12 +531,15 @@ try {
       const icons = [...menu.querySelectorAll(".mlrt-table-structure-menu-icon")];
       return JSON.stringify({
         ok:
-          items.length === 4 &&
-          icons.length === 4 &&
+          items.length === 8 &&
+          icons.length === 11 &&
           icons.every((icon) => icon.tagName.toLowerCase() === "svg") &&
-          items.every((item) => !item.disabled) &&
+          // The first column cannot go left, and one row is sorted already.
+          items.filter((item) => item.disabled).map((item) => item.dataset.action).join(",") ===
+            "move-column-left,sort-ascending,sort-descending" &&
           items.map((item) => item.dataset.action).join(",") ===
-            "select-column,insert-column-left,insert-column-right,delete-column" &&
+            "select-column,insert-column-left,insert-column-right,move-column-left,move-column-right,sort-ascending,sort-descending,delete-column" &&
+          [...menu.querySelectorAll('[role="menuitemradio"]')].map((item) => item.dataset.action).join(",") === "align-left,align-center,align-right" &&
           !items.some((item) => /[🗑⬅➡⬆⬇]/u.test(item.textContent)),
         actions: items.map((item) => item.dataset.action),
         labels: items.map((item) => item.textContent),
@@ -714,7 +740,8 @@ try {
         return JSON.stringify({ ok: false, actions });
       }
       item.click();
-      return JSON.stringify({ ok: actions.length === 4, actions });
+      return JSON.stringify({ ok: actions.join(",") ===
+        "select-row,insert-row-above,insert-row-below,move-row-up,move-row-down,duplicate-row,insert-copied-rows,delete-row", actions });
     `),
   );
   expectOk("DELETE ROW CLICK", deleteRowClick);
@@ -832,7 +859,7 @@ try {
         return JSON.stringify({ ok: false, actions });
       }
       item.click();
-      return JSON.stringify({ ok: JSON.stringify(actions) === JSON.stringify(["select-row", "insert-row-below", "delete-row"]) && hasIcon, actions });
+      return JSON.stringify({ ok: JSON.stringify(actions) === JSON.stringify(["select-row", "insert-row-below", "duplicate-row", "insert-copied-rows", "delete-row"]) && hasIcon, actions });
     `),
   );
   expectOk("HEADER ROW MENU", headerRowMenu);
@@ -938,6 +965,8 @@ try {
     `),
   );
   expectOk("NO STRAY CELL COMMITS", commitLog);
+
+  await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme, writeSettings });
 
   console.log("Structure controls EDH checks passed.");
   live.ws.close();

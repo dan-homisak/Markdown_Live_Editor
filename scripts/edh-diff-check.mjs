@@ -1432,6 +1432,28 @@ try {
     await become(["41", "14", "14 rows", "7 rows", "28"], "the lines to a match in the text");
     await screenshot(`rendered-regions-find${inline ? "-inline" : ""}`);
     await workbench.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await sleep(200);
+    // Moving a row goes by the rows of the file, also past the last one on show. The row stays on show.
+    const unmoved = await documentText(pair.modified);
+    for (const [row, content, next] of [[30, "new", "needle 31"], [33, "needle 33", "needle 34"]]) {
+      // Inline, the old row stands above the new one.
+      await page.run(`[...now.dom.querySelectorAll("tbody tr:not(.mlrt-table-gap)")].find(row => row.cells[1]?.textContent === "${row}").cells[2].focus(); return true;`);
+      assert.equal(await cellText(), content, `the caret is in row ${row}`);
+      for (const type of ["rawKeyDown", "keyUp"]) await workbench.send("Input.dispatchKeyEvent", { type, key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, modifiers: 1 });
+      const swapped = unmoved.replace(`| ${row} | ${content} |\n| ${row + 1} | ${next} |`, `| ${row + 1} | ${next} |\n| ${row} | ${content} |`);
+      assert.notEqual(swapped, unmoved);
+      await until(async () => await documentText(pair.modified) === swapped, `row ${row} below row ${row + 1}`);
+      await until(async () => (await visible("modified")).join().includes(`${row + 1},${row}`), `both rows on show after row ${row} moved`);
+      assert.equal(await cellText(), content, "the caret goes with the row");
+      await screenshot(`rendered-regions-moved-${row}${inline ? "-inline" : ""}`);
+      await api(`await vscode.commands.executeCommand("undo");`);
+      await until(async () => await documentText(pair.modified) === unmoved, "one Undo puts the row back");
+      await sleep(300);
+    }
+    // No handle of a row can be dragged while rows are hidden.
+    await page.run(`const row = [...now.dom.querySelectorAll("tbody tr:not(.mlrt-table-gap)")].find(row => row.cells[1]?.textContent === "30"), box = row.getBoundingClientRect();
+      row.cells[1].dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 4, clientY: box.top + box.height / 2 })); return true;`);
+    assert.equal(await page.run(`return now.dom.querySelectorAll("[data-draggable='true']").length;`), 0, "nothing to drag");
   });
 
   for (const inline of [false, true]) await section(`regions whole${inline ? " inline" : ""}: a table left out as a whole comes back for the caret, and headings open what is below them`, async () => {
@@ -2092,7 +2114,8 @@ try {
       const at = await until(async () => { const found = (await rows()).findIndex(row => row.all.includes(label)); return found >= 0 && { found }; }, `the row ${label}`)
         .catch(async error => { throw new Error(`${error.message}: ${JSON.stringify((await rows()).map(row => row.all))}`); });
       for (let step = (await rows()).findIndex(row => row.focused); step < at.found; step++) await key("ArrowDown", 40);
-      assert.ok((await rows()).find(row => row.focused).all.includes(label), `${label} is the row in front`);
+      // The list follows the keys a moment later.
+      await until(async () => (await rows()).find(row => row.focused)?.all.includes(label), `${label} as the row in front`);
       await key("Enter", 13);
     };
     const comparison = async (label, previous) => {

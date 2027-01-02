@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { cellTravel } from "./table/tableReorderMotion";
 import { TABLE_HIDDEN_ROW_CLASS } from "./table/tableWidgetState";
 
 /**
@@ -119,7 +120,7 @@ export function collectCellRings(
 ): void {
   const scroll = cell.closest<HTMLElement>(".mlrt-table-scroll");
   if (!scroll || cell.closest(`.${TABLE_HIDDEN_ROW_CLASS}`)) return;
-  const origin = scroll.getBoundingClientRect(), { above, below } = rowAround(cell);
+  const origin = scroll.getBoundingClientRect(), { above, below } = rowAround(cell), travel = cellTravel(cell);
   let list = rings.get(scroll);
   if (!list) {
     list = [];
@@ -128,8 +129,8 @@ export function collectCellRings(
   for (const rect of Array.from(range.getClientRects())) {
     if (rect.width <= 0 || rect.height <= 0) continue;
     list.push({
-      left: rect.left - origin.left + scroll.scrollLeft,
-      top: rect.top - above - origin.top + scroll.scrollTop,
+      left: rect.left - travel.x - origin.left + scroll.scrollLeft,
+      top: rect.top - travel.y - above - origin.top + scroll.scrollTop,
       width: rect.width,
       height: rect.height + above + below,
       className,

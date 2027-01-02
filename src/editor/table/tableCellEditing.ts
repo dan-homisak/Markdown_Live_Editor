@@ -1,4 +1,4 @@
-import { keyboardBindingMatches, TableShortcuts } from "../../shared/keyboardBinding";
+import { keyboardBindingMatches, TABLE_INSERT_SHORTCUTS } from "../../shared/keyboardBinding";
 import { insertTableRowEdit, insertTableColumnEdit, prependTableHeaderRowEdit } from "../../shared/tableStructureEdits";
 import { applyTableMutation } from "./tableMutation";
 import { StateEffect } from "@codemirror/state";
@@ -269,7 +269,7 @@ export function bindTableEditing(
     }
 
     const shortcuts = view.state.facet(tableShortcutsFacet);
-    const insertion = (Object.keys(shortcuts) as (keyof TableShortcuts)[]).find(action => keyboardBindingMatches(shortcuts[action], event));
+    const insertion = TABLE_INSERT_SHORTCUTS.find(action => keyboardBindingMatches(shortcuts[action], event));
     if (insertion) {
       event.preventDefault();
       event.stopPropagation();
@@ -520,7 +520,8 @@ export function bindTableEditing(
         return;
       }
       if (target === "after-table") {
-        exitCellToBoundary(view, wrapper, cell, "after");
+        commitCellEdit(view, wrapper, cell);
+        if (!appendTableRow(view, wrapper)) exitCellToBoundary(view, wrapper, cell, "after");
         return;
       }
       commitCellEdit(view, wrapper, cell);
@@ -691,6 +692,18 @@ function focusCellAfterRender(
   } else {
     focusCellAtEnd(cell);
   }
+}
+
+/**
+ * `Tab` in the last cell goes on in a new row. False where no row can be added: in a document that
+ * cannot be changed, and in a comparison that hides the rows at the end.
+ */
+export function appendTableRow(view: EditorView, wrapper: HTMLElement): boolean {
+  const table = getTableWidgetTable(wrapper);
+  const edit = table && insertTableRowEdit(table, table.body.length);
+  if (!edit || view.state.readOnly || tableBodyRows(wrapper).at(-1)?.classList.contains(TABLE_HIDDEN_ROW_CLASS)) return false;
+  return applyTableMutation(view, table, edit, () =>
+    focusCellAfterRender(view, wrapper, { rowKind: "body", rowIndex: String(table.body.length), column: "0" }));
 }
 
 function exitCellToBoundary(

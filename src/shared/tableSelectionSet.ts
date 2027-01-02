@@ -20,6 +20,22 @@ export function selectedCellsBounds(cells: readonly SelectedTableCell[]): CellRe
   return bounds;
 }
 
+/**
+ * The two corners that span these cells, or null when they are no rectangle. `anchor` and `head`
+ * stay what they are while they still are opposite corners, so that the selection keeps its direction.
+ */
+export function rectangleEnds(
+  cells: readonly SelectedTableCell[],
+  anchor: SelectedTableCell,
+  head: SelectedTableCell,
+): { anchor: SelectedTableCell; head: SelectedTableCell } | null {
+  const { top, bottom, left, right } = selectedCellsBounds(cells);
+  if (new Set(cells.map(tableCellKey)).size !== (bottom - top + 1) * (right - left + 1)) return null;
+  const spans = Math.min(anchor.row, head.row) === top && Math.max(anchor.row, head.row) === bottom &&
+    Math.min(anchor.column, head.column) === left && Math.max(anchor.column, head.column) === right;
+  return spans ? { anchor, head } : { anchor: { row: top, column: left }, head: { row: bottom, column: right } };
+}
+
 export function toggleSelectedCells(current: readonly SelectedTableCell[], target: readonly SelectedTableCell[]): SelectedTableCell[] {
   const selected = new Map(current.map(cell => [tableCellKey(cell), cell]));
   const remove = target.every(cell => selected.has(tableCellKey(cell)));

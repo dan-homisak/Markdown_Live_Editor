@@ -27,6 +27,7 @@ import {
   validateClipboardPayload,
 } from "../../shared/clipboardModel";
 import {
+  formatMarkdownCell,
   getParsedTables,
   markdownCellToDisplayText,
   parseMarkdownTables,
@@ -73,6 +74,8 @@ import { isSuggestEvent } from "../suggest/suggestEvents";
 import { dispatchTableSourceEdit, isCurrentTable, refuseTableEdit } from "./tableSourceWrite";
 import { escapeMarkdownText } from "../../shared/markdownEscape";
 import { deleteTableSelection } from "./tableDeletion";
+import { addTableRows } from "./tableReordering";
+import { insertCopiedTableRowsEdit } from "../../shared/tableStructureEdits";
 import { TableDeletionBehavior } from "../../shared/tableDeletion";
 import { inspectTableCellSet, rectangleCells } from "../../shared/tableSelectionSet";
 import { proofingMenuAt } from "../proofing/proofing";
@@ -133,6 +136,18 @@ interface RequestedMenuCopy {
 
 const requestedMenuCopies = new WeakMap<Document, RequestedMenuCopy>();
 const armedPasteModes = new WeakMap<Document, ClipboardPasteMode>();
+/**
+ * Rows wait here for `Ctrl+V` when the page may not read the clipboard by itself. Any other use of the
+ * clipboard, `Escape` and another selection end the wait, and the paste is an ordinary one again.
+ */
+interface ArmedRowInsert {
+  below: number;
+  left: number;
+  tableText: string;
+  selection: TableRangeSelectionState;
+  operationVersion: number;
+}
+const armedRowInserts = new WeakMap<Document, ArmedRowInsert>();
 const clipboardOperationVersions = new WeakMap<Document, number>();
 
 export function bindTableClipboard(
@@ -262,9 +277,24 @@ export function bindTableClipboard(
     }
     const mode = armedPasteModes.get(doc) ?? readDefaultPasteMode(doc);
     armedPasteModes.delete(doc);
+    const rowInsert = armedRowInserts.get(doc);
+    armedRowInserts.delete(doc);
     const data = readDataTransfer(event.clipboardData);
-    beginClipboardOperation(doc);
     const table = getTableWidgetTable(wrapper);
+    // The table may have been drawn anew since, so the selection counts and not the element.
+    const waiting = rowInsert && isCurrentClipboardOperation(doc, rowInsert.operationVersion) &&
+      sameSelection(selection, wrapper, rowInsert.selection);
+    beginClipboardOperation(doc);
+    if (waiting) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!table || view.state.doc.sliceString(table.from, table.to) !== rowInsert.tableText) {
+        announce(doc, "The rows were not inserted because the table changed.");
+        return;
+      }
+      insertClipboardRows(wrapper, view, data, rowInsert);
+      return;
+    }
     if (!table) {
       event.preventDefault();
       event.stopPropagation();
@@ -316,6 +346,7 @@ export function bindTableClipboard(
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") armedRowInserts.delete(doc);
     const selection = getTableRangeSelection(scope);
     if (
       !selection ||
@@ -396,16 +427,18 @@ export function bindTableClipboard(
     const selectedCells = selection?.wrapper === wrapper ? selectionCells(selection).map(cell => ({ ...cell })) : [];
     const selectedInfo = inspectTableCellSet(selectedTable, selectedCells);
     const extraActions: { label: string; action: string; run: () => void }[] = [];
+    // The menu describes the table as it was when opened. If the source
+    // changed since then, its rows/columns may no longer be the ones shown.
+    const unchangedTable = (): ParsedTable | null => {
+      const table = getTableWidgetTable(wrapper);
+      if (table && view.state.doc.sliceString(table.from, table.to) === selectedSource) return table;
+      refuseTableEdit(view, "the table changed while its menu was open");
+      return null;
+    };
     const applySelection = (target: CellRectangle, targetKind: typeof kind, behavior: TableDeletionBehavior,
       cells = rectangleCells(target)): void => {
-      const table = getTableWidgetTable(wrapper);
-      if (!rectangle) return;
-      // The menu describes the table as it was when opened. If the source
-      // changed since then, its rows/columns may no longer be the ones shown.
-      if (!table || view.state.doc.sliceString(table.from, table.to) !== selectedSource) {
-        refuseTableEdit(view, "the table changed while its menu was open");
-        return;
-      }
+      const table = rectangle && unchangedTable();
+      if (!table) return;
       deleteTableSelection(view, wrapper, target, targetKind, behavior, cells);
     };
     if (nativeCellSelection) {
@@ -464,6 +497,10 @@ export function bindTableClipboard(
         wrapper.focus({ preventScroll: true });
         void pasteThroughMenu(wrapper, view, mode);
       },
+      onInsertRows: rectangle ? () => {
+        wrapper.focus({ preventScroll: true });
+        if (unchangedTable()) void insertCopiedRows(wrapper, view, { below: rectangle.bottom, left: rectangle.left });
+      } : undefined,
       onSettings: () =>
         {
           wrapper.focus({ preventScroll: true });
@@ -1484,6 +1521,88 @@ async function pasteThroughMenu(
   }
 }
 
+/**
+ * Inserts the copied rows below row `below`, where row 0 is the header, instead of writing over
+ * the cells there. They start in column `left` when the table has the room.
+ */
+export async function insertCopiedRows(
+  wrapper: HTMLElement,
+  view: EditorView,
+  place: { below: number; left: number },
+): Promise<void> {
+  const doc = wrapper.ownerDocument, table = getTableWidgetTable(wrapper);
+  if (!table) {
+    refuseTableEdit(view, "the table changed before the rows could be inserted");
+    return;
+  }
+  const tableText = view.state.doc.sliceString(table.from, table.to);
+  const operationVersion = beginClipboardOperation(doc);
+  let data: ClipboardReadData;
+  try {
+    data = await readAsyncClipboard();
+  } catch {
+    if (!isCurrentClipboardOperation(doc, operationVersion)) return;
+    armedPasteModes.delete(doc);
+    const selection = getTableRangeSelection(tableEditorScope(wrapper));
+    if (selection?.wrapper !== wrapper) return;
+    armedRowInserts.set(doc, { ...place, tableText, operationVersion,
+      selection: { ...selection, anchor: { ...selection.anchor }, head: { ...selection.head } } });
+    announce(doc, "Press Cmd/Ctrl+V to insert the copied rows.");
+    return;
+  }
+  if (!isCurrentClipboardOperation(doc, operationVersion)) return;
+  const current = getTableWidgetTable(wrapper);
+  if (!wrapper.isConnected || !current || view.state.doc.sliceString(current.from, current.to) !== tableText) {
+    announce(doc, "The rows were not inserted because the table changed.");
+    return;
+  }
+  insertClipboardRows(wrapper, view, data, place);
+}
+
+function insertClipboardRows(
+  wrapper: HTMLElement,
+  view: EditorView,
+  data: ClipboardReadData,
+  { below, left }: { below: number; left: number },
+): void {
+  const doc = wrapper.ownerDocument, scope = tableEditorScope(wrapper);
+  const table = getTableWidgetTable(wrapper);
+  if (!table) {
+    refuseTableEdit(view, "the table changed before the rows could be inserted");
+    return;
+  }
+  if (view.state.readOnly) {
+    announce(doc, "This document is read-only.");
+    return;
+  }
+  const payload = parsePrivatePayload(data);
+  const cut = getPendingClipboardCut(scope);
+  if (cut && payload && "cutToken" in payload && payload.cutToken === cut.token) {
+    announce(doc, "Cut cells can only be pasted over other cells. Copy the rows to insert them.");
+    return;
+  }
+  const mode = readDefaultPasteMode(doc);
+  const rows = clipboardRows(data, mode, mode === "auto" ? payload : null);
+  if (!rows?.length || rows.every(row => row.every(cell => cell.text.trim() === ""))) {
+    announce(doc, "Clipboard does not contain pasteable table data.");
+    return;
+  }
+  const width = Math.max(...rows.map(row => row.length));
+  const offset = left + width <= table.columnCount ? left : 0;
+  const cells = rows.map(row => [
+    ...Array.from({ length: offset }, () => "  "),
+    ...row.map(cell => cell.markdown ?? ` ${formatMarkdownCell(cell.text, { trim: false })} `),
+  ]);
+  const first = below + 1, edit = insertCopiedTableRowsEdit(table, first, cells);
+  if (!edit) return;
+  clearTableRangeSelection(scope);
+  const added = addTableRows(view, wrapper, table, edit, { first, count: cells.length }, target => {
+    setTableRangeSelection(target, Number(target.dataset.srcFrom), { row: first, column: 0 },
+      { row: first + cells.length - 1, column: Math.max(table.columnCount, offset + width) - 1 }, true, "rows");
+  });
+  if (added) announce(doc, cells.length === 1 ? "1 row inserted." : `${cells.length} rows inserted.`);
+}
+
 async function writeAsyncClipboard(
   representations: ClipboardRepresentations,
 ): Promise<void> {
@@ -1575,6 +1694,7 @@ function createClipboardMenu(
     onCut: () => void;
     onCopy: (mode: ClipboardCopyMode) => void;
     onPaste: (mode: ClipboardPasteMode) => void;
+    onInsertRows?: () => void;
     onSettings: () => void;
   },
 ): HTMLElement {
@@ -1631,6 +1751,7 @@ function createClipboardMenu(
     (Object.keys(PASTE_MODE_LABELS) as ClipboardPasteMode[]).forEach((mode) =>
       add(`Paste ${PASTE_MODE_LABELS[mode]}`, `paste-${mode}`, () => actions.onPaste(mode)),
     );
+    if (actions.onInsertRows) add("Insert copied rows below", "paste-rows", actions.onInsertRows);
   }
   separator();
   add("Clipboard Settings…", "settings", actions.onSettings);

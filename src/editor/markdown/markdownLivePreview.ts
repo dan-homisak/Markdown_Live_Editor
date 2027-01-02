@@ -7,6 +7,7 @@ import { SyntaxNode, Tree } from "@lezer/common";
 import { getParsedTables } from "../../shared/tableModel";
 import { getDocumentSelectionProjection } from "../documentSelectionState";
 import { isTablePointerSelectionActive } from "../table/tableRangeSelection";
+import { isTableReorderActive } from "../table/tableReorderDrag";
 import { MarkdownRange } from "./markdownSyntax";
 import { markdownAlertForQuote } from "./markdownBlockSyntax";
 import { markdownListField, markdownListRangeHidden } from "./markdownListStructure";
@@ -530,7 +531,8 @@ export function createMarkdownLivePreviewExtensions(screenReaderOptimized: boole
       this.frame = this.view.dom.ownerDocument.defaultView!.requestAnimationFrame(() => {
         this.frame = null;
         this.queued = false;
-        if (this.destroyed || this.view.dom.ownerDocument.hidden || isTablePointerSelectionActive(this.view.dom)) return;
+        if (this.destroyed || this.view.dom.ownerDocument.hidden || isTablePointerSelectionActive(this.view.dom) ||
+          isTableReorderActive(this.view.dom)) return;
         const view = this.view, field = view.state.field(markdownPreviewField);
         if (field.estimates.width !== view.contentDOM.clientWidth || field.estimates.lineHeight !== view.defaultLineHeight) {
           field.estimates.heights.clear();

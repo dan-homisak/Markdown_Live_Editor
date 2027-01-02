@@ -178,6 +178,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("markdownLiveRenderTables.toggleProofingUnderlines", () => provider.toggleProofingUnderlines()),
     ...(["find", "replace"] as const).map(action => vscode.commands.registerCommand(
       `markdownLiveRenderTables.${action}`, () => provider.runFindCommand(action))),
+    vscode.commands.registerCommand("markdownLiveRenderTables.insertTable", () => provider.insertTable()),
     vscode.commands.registerCommand("markdownLiveRenderTables.insertNoteTitle", (template?: unknown) =>
       provider.insertNoteTitle(typeof template === "string" ? template : undefined)),
     // The Explorer gives what it was asked on; a keyboard shortcut can name a template or a day.
@@ -395,6 +396,10 @@ class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
       }
     }
     await this.runSuggestionCommand({ type: "inlineSuggestionCommand", command: "insertTitle", template });
+  }
+
+  public async insertTable(): Promise<void> {
+    await this.activeEditor()?.panel.webview.postMessage({ type: "insertTable" });
   }
 
   public async runSuggestionCommand(message: InlineSuggestionCommandMessage): Promise<void> {

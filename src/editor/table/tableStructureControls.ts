@@ -1,12 +1,17 @@
 import { EditorView } from "@codemirror/view";
 import { MIN_COLUMN_WIDTH_CH } from "../../shared/tableColumnSizing";
+import { tableMoveShortcut } from "../../shared/keyboardBinding";
 import {
+  CellAlignment,
   ParsedTable,
   TableCellSourceEdit,
 } from "../../shared/tableModel";
+import { sortedTableRowOrder, TableSortDirection } from "../../shared/tableSort";
 import {
+  duplicateTableRowsEdit,
   insertTableColumnEdit,
   insertTableRowEdit,
+  setTableColumnAlignmentEdit,
 } from "../../shared/tableStructureEdits";
 import { focusCellAtEnd, TABLE_CELL_SELECTOR } from "./cellSelection";
 import { measureChWidth } from "./tableLayout";
@@ -18,9 +23,15 @@ import {
   tableBodyRows,
 } from "./tableWidgetState";
 import { refuseTableEdit } from "./tableSourceWrite";
-import { getTableRangeSelection, selectTableColumn, selectTableRow, selectionCells, selectionRectangle, toggleTableSelection } from "./tableRangeSelection";
+import { clearTableRangeSelection, getTableRangeSelection, selectTableColumn, selectTableRow, selectionCells, selectionRectangle, setTableRangeSelection, toggleTableSelection } from "./tableRangeSelection";
 import { deleteTableSelection } from "./tableDeletion";
 import { applyTableMutation } from "./tableMutation";
+import { insertCopiedRows } from "./tableClipboard";
+import { bindTableHandleDrag } from "./tableReorderDrag";
+import { addTableRows, canDragTable, firstReorderIndex, moveTableBlock, moveTableByKey, reorderCount, reorderTable, structureBlock } from "./tableReordering";
+import { TableAxis } from "./tableReorderMotion";
+import { isTableNavigationModifierHeld, tableNavigationModifierFacet, tableShortcutsFacet } from "../tableNavigation";
+import { announceEditorStatus } from "../editorStatus";
 import { tableEditorScope } from "../editorScope";
 import { tableStructureSelection } from "../../shared/tableDeletion";
 import { inspectTableCellSet, rectangleCells, selectedCellsBounds } from "../../shared/tableSelectionSet";
@@ -34,7 +45,8 @@ import { inspectTableCellSet, rectangleCells, selectedCellsBounds } from "../../
  * - hovering a cell marks its column and row with a short hairline that sits
  *   ON the table border (no reserved space),
  * - moving the pointer toward the border grows the hairline into a small
- *   three-dot handle that opens the flyout menu,
+ *   three-dot handle that opens the flyout menu and, dragged, moves its row or
+ *   column (see `tableReorderDrag.ts`),
  * - while a cell is focused, its column and row keep accent hairlines even
  *   when the pointer is elsewhere; pointer-driven indicators appear alongside
  *   when the pointer targets a different column or row,
@@ -58,6 +70,8 @@ const HAIRLINE_THICKNESS = 3;
 const DOT_THICKNESS = 13;
 /** Depth inside the table edge where the hairline grows into the handle. */
 const EDGE_GROW_ZONE = 22;
+/** The same for the column handle when it has to stand over the header. */
+const CROWDED_GROW_ZONE = 6;
 /** Reach outside the table edge that still counts as approaching it. */
 const EDGE_APPROACH_ZONE = 26;
 const MIN_INDICATOR_LENGTH = 12;
@@ -87,12 +101,31 @@ interface StructureMenuEntry {
   apply: (event?: MouseEvent) => void;
 }
 
+/** Entries that exclude each other, as buttons in one row behind what they set. */
+interface StructureMenuChoice {
+  label: string;
+  choices: (StructureMenuEntry & { chosen: boolean })[];
+}
+
+type StructureMenuItem = StructureMenuEntry | StructureMenuChoice | "separator";
+
 type StructureMenuIcon =
   | "select"
   | "insert-column-left"
   | "insert-column-right"
   | "insert-row-above"
   | "insert-row-below"
+  | "move-up"
+  | "move-down"
+  | "move-left"
+  | "move-right"
+  | "duplicate"
+  | "paste-rows"
+  | "align-left"
+  | "align-center"
+  | "align-right"
+  | "sort-ascending"
+  | "sort-descending"
   | "delete";
 
 interface StructureFocusTarget {
@@ -135,6 +168,8 @@ export function bindTableStructureControls(
   const applyStructureEdit = (
     makeEdit: (current: ParsedTable) => TableCellSourceEdit | null,
     makeFocusTarget: (current: ParsedTable) => StructureFocusTarget | null,
+    /** A cell that the edit leaves in place, and whose caret stays. */
+    keep: HTMLElement | null = null,
   ): void => {
     closeMenu();
     const current = getTableWidgetTable(wrapper);
@@ -151,7 +186,7 @@ export function bindTableStructureControls(
     const tableId = getTableWidgetId(wrapper);
     applyTableMutation(view, current, edit, () => {
       if (focusTarget) focusCellAfterStructureEdit(view, wrapper, tableId, focusTarget);
-      else view.focus();
+      else if (!keep?.isConnected) view.focus();
     });
   };
 
@@ -227,33 +262,76 @@ export function bindTableStructureControls(
     }
   };
 
+  let menuSource: string | null = null;
+  const currentSource = (): string | null => {
+    const table = getTableWidgetTable(wrapper);
+    return table ? view.state.doc.sliceString(table.from, table.to) : null;
+  };
+
+  const menuButton = (entry: StructureMenuEntry): HTMLButtonElement => {
+    const item = doc.createElement("button");
+    item.type = "button";
+    item.dataset.action = entry.action;
+    // Selecting is all there is to do in a document that cannot be changed.
+    item.disabled = entry.disabled === true || (view.state.readOnly && entry.icon !== "select");
+    item.append(createStructureMenuIcon(doc, entry.icon));
+    item.addEventListener("mousedown", preventFocusSteal);
+    item.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      // The menu is about the row or column it was opened on, which may be another one by now.
+      if (entry.icon !== "select" && currentSource() !== menuSource) {
+        closeMenu();
+        refuseTableEdit(view, "the table changed while its menu was open");
+        return;
+      }
+      entry.apply(event);
+    });
+    return item;
+  };
+
   const openMenu = (
     anchor: HTMLElement,
-    entries: StructureMenuEntry[],
+    items: StructureMenuItem[],
   ): void => {
     closeMenu();
+    menuSource = currentSource();
     menu = doc.createElement("div");
     menu.className = "mlrt-table-structure-menu";
     menu.setAttribute("role", "menu");
-    for (const entry of entries) {
-      const item = doc.createElement("button");
-      item.type = "button";
-      item.className = "mlrt-table-structure-menu-item";
-      item.setAttribute("role", "menuitem");
-      item.dataset.action = entry.action;
-      item.disabled = entry.disabled === true;
-
+    for (const entry of items) {
+      if (entry === "separator") {
+        const separator = doc.createElement("div");
+        separator.className = "mlrt-table-structure-menu-separator";
+        separator.setAttribute("role", "separator");
+        menu.append(separator);
+        continue;
+      }
       const label = doc.createElement("span");
       label.className = "mlrt-table-structure-menu-label";
       label.textContent = entry.label;
-      item.append(createStructureMenuIcon(doc, entry.icon), label);
-
-      item.addEventListener("mousedown", preventFocusSteal);
-      item.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        entry.apply(event);
-      });
+      if ("choices" in entry) {
+        const row = doc.createElement("div");
+        row.className = "mlrt-table-structure-menu-choices";
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", entry.label);
+        row.append(label);
+        for (const choice of entry.choices) {
+          const button = menuButton(choice);
+          button.className = "mlrt-table-structure-menu-choice";
+          button.title = choice.label;
+          button.setAttribute("role", "menuitemradio");
+          button.setAttribute("aria-label", choice.label);
+          button.setAttribute("aria-checked", String(choice.chosen));
+          row.append(button);
+        }
+        menu.append(row);
+        continue;
+      }
+      const item = menuButton(entry);
+      item.className = "mlrt-table-structure-menu-item";
+      item.setAttribute("role", "menuitem");
+      item.append(label);
       menu.append(item);
     }
 
@@ -289,7 +367,110 @@ export function bindTableStructureControls(
 
     const maxLeft = wrapperRect.width - menuWidth - 2;
     menu.style.left = `${Math.max(Math.min(left, maxLeft), -DOT_THICKNESS)}px`;
-    menu.style.top = `${top}px`;
+    // At the foot of the window the menu goes up as far as it has to, and never past the top.
+    const visible = view.scrollDOM.getBoundingClientRect();
+    const lowest = visible.bottom - 4 - menu.offsetHeight - wrapperRect.top;
+    menu.style.top = `${Math.max(Math.min(top, lowest), visible.top + 4 - wrapperRect.top)}px`;
+  };
+
+  const blockLabel = (verb: string, axis: TableAxis, count: number, where = ""): string =>
+    `${verb} ${count === 1 ? axis.slice(0, -1) : `${count} ${axis}`}${where && ` ${where}`}`;
+
+  const moveEntries = (axis: TableAxis, index: number): StructureMenuEntry[] => {
+    const table = currentTable(), block = structureBlock(wrapper, table, axis, index);
+    const entry = (direction: -1 | 1, where: "up" | "down" | "left" | "right"): StructureMenuEntry => ({
+      icon: `move-${where}`,
+      label: blockLabel("Move", axis, block.last - block.first + 1, where),
+      action: `move-${axis.slice(0, -1)}-${where}`,
+      disabled: direction < 0 ? block.first <= firstReorderIndex(axis)
+        : block.first < firstReorderIndex(axis) || block.last >= reorderCount(table, axis) - 1,
+      apply: () => {
+        closeMenu();
+        moveTableBlock(view, wrapper, axis, block, block.first + direction);
+      },
+    });
+    return axis === "rows" ? [entry(-1, "up"), entry(1, "down")] : [entry(-1, "left"), entry(1, "right")];
+  };
+
+  const alignmentChoice = (column: number): StructureMenuChoice => {
+    const table = currentTable(), { first, last } = structureBlock(wrapper, table, "columns", column);
+    const now = table.alignments.slice(first, last + 1);
+    return {
+      label: blockLabel("Align", "columns", last - first + 1),
+      choices: (["left", "center", "right"] as const satisfies readonly CellAlignment[]).map(alignment => ({
+        icon: `align-${alignment}` as const,
+        label: `Align ${alignment}`,
+        action: `align-${alignment}`,
+        chosen: now.every(each => each === alignment),
+        apply: () => {
+          const active = findFocusedCell(doc, wrapper);
+          applyStructureEdit(
+            current => setTableColumnAlignmentEdit(current, first, last, alignment),
+            () => active ? null : { rowKind: "header", rowIndex: 0, column },
+            active,
+          );
+        },
+      })),
+    };
+  };
+
+  const sortEntries = (column: number): StructureMenuEntry[] => (["ascending", "descending"] as const).map(direction => ({
+    icon: `sort-${direction}` as const,
+    label: `Sort ${direction}`,
+    action: `sort-${direction}`,
+    disabled: currentTable().body.length < 2,
+    apply: () => {
+      closeMenu();
+      sortByColumn(column, direction);
+    },
+  }));
+
+  const sortByColumn = (column: number, direction: TableSortDirection): void => {
+    const table = getTableWidgetTable(wrapper);
+    if (!table) {
+      refuseTableEdit(view, "the table changed before it could be sorted");
+      return;
+    }
+    const order = sortedTableRowOrder(table, column, direction);
+    if (order.every((old, place) => old === place)) {
+      announceEditorStatus(doc, `The rows are already sorted ${direction}.`);
+      return;
+    }
+    reorderTable(view, wrapper, "rows", order, { focus: { row: 0, column } });
+  };
+
+  const rowCopyEntries = (row: number): StructureMenuEntry[] => {
+    const { first, last } = structureBlock(wrapper, currentTable(), "rows", row), count = last - first + 1;
+    return [
+      {
+        icon: "duplicate",
+        label: blockLabel("Duplicate", "rows", count),
+        action: "duplicate-row",
+        apply: () => {
+          closeMenu();
+          const current = getTableWidgetTable(wrapper), edit = current && duplicateTableRowsEdit(current, first, last);
+          if (!edit) {
+            refuseTableEdit(view, "the table changed before the structure edit could be applied");
+            return;
+          }
+          clearTableRangeSelection(scope);
+          addTableRows(view, wrapper, current, edit, { first: last + 1, count }, target =>
+            focusCellAfterStructureEdit(view, target, undefined, { rowKind: "body", rowIndex: last, column: 0 }));
+        },
+      },
+      {
+        icon: "paste-rows",
+        label: "Insert copied rows below",
+        action: "insert-copied-rows",
+        apply: () => {
+          closeMenu();
+          const current = currentTable();
+          // The paste that follows when the clipboard cannot be read here needs a place to go to.
+          setTableRangeSelection(wrapper, current.from, { row: first, column: 0 }, { row: last, column: current.columnCount - 1 }, true, "rows");
+          void insertCopiedRows(wrapper, view, { below: last, left: 0 });
+        },
+      },
+    ];
   };
 
   const openColumnMenu = (anchor: HTMLElement, column: number): void => {
@@ -310,6 +491,7 @@ export function bindTableStructureControls(
           );
         },
       },
+      "separator",
       {
         icon: "insert-column-left",
         label: "Insert column left",
@@ -330,6 +512,11 @@ export function bindTableStructureControls(
             () => ({ rowKind: "header", rowIndex: 0, column: column + 1 }),
           ),
       },
+      ...moveEntries("columns", column),
+      "separator",
+      alignmentChoice(column),
+      ...sortEntries(column),
+      "separator",
       deletionEntry("columns", column),
     ]);
   };
@@ -351,6 +538,7 @@ export function bindTableStructureControls(
             selectTableRow(wrapper, current.from, 0, current.columnCount, Boolean(event?.ctrlKey || event?.metaKey));
           },
         },
+        "separator",
         {
           icon: "insert-row-below",
           label: "Insert row below",
@@ -361,6 +549,9 @@ export function bindTableStructureControls(
               () => ({ rowKind: "body", rowIndex: 0, column: 0 }),
             ),
         },
+        "separator",
+        ...rowCopyEntries(0),
+        "separator",
         deletionEntry("rows", 0),
       ]);
       return;
@@ -383,6 +574,7 @@ export function bindTableStructureControls(
           );
         },
       },
+      "separator",
       {
         icon: "insert-row-above",
         label: "Insert row above",
@@ -403,6 +595,10 @@ export function bindTableStructureControls(
             () => ({ rowKind: "body", rowIndex: rowIndex + 1, column: 0 }),
           ),
       },
+      ...moveEntries("rows", rowIndex + 1),
+      "separator",
+      ...rowCopyEntries(rowIndex + 1),
+      "separator",
       deletionEntry("rows", rowIndex + 1),
     ]);
   };
@@ -450,6 +646,21 @@ export function bindTableStructureControls(
   });
   layer.append(rowIndicator);
 
+  /** The handle is where the pointer is at once, and does not travel there from where it was pressed. */
+  const settleHandle = (handle: HTMLElement): void => {
+    handle.style.transition = "none";
+    update();
+    void handle.offsetWidth;
+    handle.style.transition = "";
+  };
+  const drags = [
+    bindTableHandleDrag({ wrapper, view, tableScroll, tableElement, handle: columnIndicator, axis: "columns",
+      index: () => indicatorColumn, onStart: closeMenu, onEnd: () => settleHandle(columnIndicator) }),
+    bindTableHandleDrag({ wrapper, view, tableScroll, tableElement, handle: rowIndicator, axis: "rows",
+      index: () => indicatorRow && (indicatorRow.rowKind === "header" ? 0 : indicatorRow.rowIndex + 1),
+      onStart: closeMenu, onEnd: () => settleHandle(rowIndicator) }),
+  ];
+
   const focusColumnIndicator = doc.createElement("div");
   focusColumnIndicator.className =
     "mlrt-table-focus-indicator mlrt-table-focus-col-indicator";
@@ -491,6 +702,13 @@ export function bindTableStructureControls(
     return minRowIndicatorLengthPx;
   };
 
+  /**
+   * How far down the column handle has to come to be in the window. It stands above the table, where
+   * there is no room when the table begins on the first line of the document.
+   */
+  const missingRoomAbove = (tableRect: DOMRect): number =>
+    Math.max(0, view.scrollDOM.getBoundingClientRect().top - (tableRect.top - (DOT_THICKNESS - 1)));
+
   const positionColumnIndicator = (
     element: HTMLElement,
     state: IndicatorState | null,
@@ -518,7 +736,7 @@ export function bindTableStructureControls(
     element.style.width = `${width}px`;
     if (state === "dots") {
       element.dataset.state = "dots";
-      element.style.top = `${tableTop - (DOT_THICKNESS - 1)}px`;
+      element.style.top = `${tableTop - (DOT_THICKNESS - 1) + missingRoomAbove(tableRect)}px`;
       element.style.height = `${DOT_THICKNESS}px`;
     } else {
       if (state) {
@@ -560,14 +778,23 @@ export function bindTableStructureControls(
     return true;
   };
 
+  /** Says on the handle itself whether it can be dragged: the header stays, and one row alone has nowhere to go. */
+  const describeHandle = (handle: HTMLElement, label: string, axis: TableAxis, index: number): void => {
+    const first = firstReorderIndex(axis);
+    const draggable = index >= first && reorderCount(currentTable(), axis) - first > 1 && canDragTable(view, wrapper);
+    handle.setAttribute("aria-label", label);
+    handle.dataset.draggable = String(draggable);
+    handle.title = draggable ? "Drag to move, click for more" : "";
+  };
+
   /**
    * Recomputes every control from the current pointer position, focus, and
-   * table geometry. Skipped entirely while a menu is open so the anchored
-   * indicator stays frozen under the menu.
+   * table geometry. Skipped entirely while a menu is open or a handle is held,
+   * so the indicator stays frozen under the menu or the pointer.
    */
   const update = (): void => {
     pendingFrame = 0;
-    if (menu) {
+    if (menu || drags.some(drag => drag.isPressed())) {
       return;
     }
 
@@ -606,8 +833,14 @@ export function bindTableStructureControls(
         x <= dataRightX
       ) {
         mouseColumn = findColumnAt(headerCells, x);
-        mouseColumnState =
-          y <= tableRect.top + EDGE_GROW_ZONE ? "dots" : "line";
+        // Over the header it would be in the way of a click into the cell, so there it comes out at the
+        // edge alone, and stays while the pointer is on it.
+        const out = !columnIndicator.hidden && columnIndicator.dataset.state === "dots";
+        const zone = missingRoomAbove(tableRect) === 0 ? EDGE_GROW_ZONE : out ? DOT_THICKNESS : CROWDED_GROW_ZONE;
+        // With a part of the header scrolled away, the edge is where the window begins.
+        const windowTop = view.scrollDOM.getBoundingClientRect().top, headerBottom = headerCells[0]?.getBoundingClientRect().bottom ?? 0;
+        const edge = headerBottom > windowTop + DOT_THICKNESS ? Math.max(tableRect.top, windowTop) : tableRect.top;
+        mouseColumnState = y <= edge + zone ? "dots" : "line";
       }
 
       if (
@@ -652,10 +885,7 @@ export function bindTableStructureControls(
       if (!shown) {
         indicatorColumn = null;
       }
-      columnIndicator.setAttribute(
-        "aria-label",
-        `Column ${mouseColumn + 1} actions`,
-      );
+      describeHandle(columnIndicator, `Column ${mouseColumn + 1} actions`, "columns", mouseColumn);
     } else {
       columnIndicator.hidden = true;
     }
@@ -669,12 +899,8 @@ export function bindTableStructureControls(
         wrapperRect,
         mouseRow.element.querySelector<HTMLElement>(TABLE_CELL_SELECTOR),
       );
-      rowIndicator.setAttribute(
-        "aria-label",
-        mouseRow.rowKind === "header"
-          ? "Header row actions"
-          : `Row ${mouseRow.rowIndex + 1} actions`,
-      );
+      if (mouseRow.rowKind === "header") describeHandle(rowIndicator, "Header row actions", "rows", 0);
+      else describeHandle(rowIndicator, `Row ${mouseRow.rowIndex + 1} actions`, "rows", mouseRow.rowIndex + 1);
     } else {
       rowIndicator.hidden = true;
     }
@@ -741,7 +967,21 @@ export function bindTableStructureControls(
     scheduleUpdate();
   };
 
+  /** Before the cell sees the key, for the cell with the caret as well as for a selection of whole cells. */
+  const onMoveKey = (event: KeyboardEvent): void => {
+    if (event.isComposing || event.key === "Process") return;
+    const move = tableMoveShortcut(view.state.facet(tableShortcutsFacet), event);
+    // A key that is set for going from cell to cell goes on doing that.
+    if (!move || isTableNavigationModifierHeld(scope, view.state.facet(tableNavigationModifierFacet), event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+    moveTableByKey(view, wrapper, move.startsWith("moveRow") ? "rows" : "columns",
+      move === "moveRowUp" || move === "moveColumnLeft" ? -1 : 1);
+  };
+
   const scroller = view.scrollDOM;
+  wrapper.addEventListener("keydown", onMoveKey, true);
   scroller.addEventListener("mousemove", onScrollerMouseMove);
   scroller.addEventListener("mouseleave", onScrollerMouseLeave);
   doc.addEventListener("keydown", onModifierChange, true);
@@ -766,6 +1006,8 @@ export function bindTableStructureControls(
       doc.defaultView?.cancelAnimationFrame(pendingFrame);
       pendingFrame = 0;
     }
+    drags.forEach(drag => drag.dispose());
+    wrapper.removeEventListener("keydown", onMoveKey, true);
     scroller.removeEventListener("mousemove", onScrollerMouseMove);
     scroller.removeEventListener("mouseleave", onScrollerMouseLeave);
     doc.removeEventListener("keydown", onModifierChange, true);
@@ -843,6 +1085,43 @@ function createStructureMenuIcon(
     case "insert-row-below":
       appendPath("M2 4h12v8H2V4Zm1 1v6h10V5H3Z");
       appendPath("M4 13h8v1H4v-1Zm3-6h2V5h1v2h2v1h-2v2H9V8H7V7Z");
+      break;
+    case "move-up":
+      appendPath("M8 2.3 12.4 6.7l-.7.7L8.5 4.2V14h-1V4.2L4.3 7.4l-.7-.7L8 2.3Z");
+      break;
+    case "move-down":
+      appendPath("M8 13.7 3.6 9.3l.7-.7 3.2 3.2V2h1v9.8l3.2-3.2.7.7L8 13.7Z");
+      break;
+    case "move-left":
+      appendPath("M2.3 8 6.7 3.6l.7.7-3.2 3.2H14v1H4.2l3.2 3.2-.7.7L2.3 8Z");
+      break;
+    case "move-right":
+      appendPath("M13.7 8 9.3 12.4l-.7-.7 3.2-3.2H2v-1h9.8L8.6 4.3l.7-.7L13.7 8Z");
+      break;
+    case "duplicate":
+      appendPath("M2 3h12v4H2V3Zm1 1v2h10V4H3Z");
+      appendPath("M2 9h12v4H2V9Z");
+      break;
+    case "paste-rows":
+      appendPath("M6 2h4l.5 1H13v11H3V3h2.5L6 2Zm.6 1-.4 1H4v9h8V4H9.8l-.4-1H6.6Z");
+      appendPath("M5 6h6v1H5V6Zm0 2.2h6v1H5v-1Zm0 2.2h6v1H5v-1Z");
+      break;
+    case "align-left":
+      appendPath("M2 3h12v1H2V3Zm0 3h8v1H2V6Zm0 3h12v1H2V9Zm0 3h8v1H2v-1Z");
+      break;
+    case "align-center":
+      appendPath("M2 3h12v1H2V3Zm2 3h8v1H4V6ZM2 9h12v1H2V9Zm2 3h8v1H4v-1Z");
+      break;
+    case "align-right":
+      appendPath("M2 3h12v1H2V3Zm4 3h8v1H6V6ZM2 9h12v1H2V9Zm4 3h8v1H6v-1Z");
+      break;
+    case "sort-ascending":
+      appendPath("M4 2h1v9.8l1.9-1.9.7.7L4.5 13.7 1.4 10.6l.7-.7L4 11.8V2Z");
+      appendPath("M9 3h2v1H9V3Zm0 3h3v1H9V6Zm0 3h4v1H9V9Zm0 3h5v1H9v-1Z");
+      break;
+    case "sort-descending":
+      appendPath("M4 2h1v9.8l1.9-1.9.7.7L4.5 13.7 1.4 10.6l.7-.7L4 11.8V2Z");
+      appendPath("M9 3h5v1H9V3Zm0 3h4v1H9V6Zm0 3h3v1H9V9Zm0 3h2v1H9v-1Z");
       break;
     case "delete":
       appendPath("M6 2h4l1 1h3v1H2V3h3l1-1Zm-2 3h8l-.5 9h-7L4 5Zm1.1 1 .39 7h5.02l.39-7H5.1Z");

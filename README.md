@@ -311,7 +311,7 @@ text wraps inside its cell, and the table resizes once you pause or move to anot
 
 | Key | Action |
 | --- | --- |
-| `Tab` / `Shift+Tab` | Next or previous cell |
+| `Tab` / `Shift+Tab` | Next or previous cell; `Tab` in the last cell adds a row |
 | `Enter` | Down one row; leaves the table after the last row |
 | `Shift+Enter` | Line break inside the cell |
 | Arrow keys | Move through text; cross into the next cell at a cell's edge |
@@ -337,11 +337,26 @@ Wide tables scroll sideways on their own, with a trackpad, `Shift`+wheel or the 
 | Insert a column right or left | `Alt+Enter`, `Alt+Shift+Enter` |
 | Clear the selected cells | `Backspace` |
 | Clear, then remove, selected rows or columns | `Delete`, pressed again once they are empty |
-| Insert, select or delete a row or column from a menu | Click its handle |
+| Move a row or column | Drag its handle; with whole rows or columns selected, all of them move together |
+| Move the row with the caret, or the selected rows | `Alt+Up`, `Alt+Down` |
+| Insert, select, move or delete a row or column from a menu | Click its handle |
+| Align a column left, center or right | Click its handle |
+| Sort the rows by a column, once | Click the column's handle |
+| Duplicate a row, or insert copied rows below it | Click the row's handle; copied rows also from a cell's right-click menu |
 | Clear or delete from a menu | Right-click a cell |
-| Add a table | Right-click a line of text and choose **Insert table (2 × 2)** |
+| Add a table | Type a header row such as <code>&#124; Name &#124; Date &#124;</code> and press `Enter`, use the command **Insert Table**, or right-click a line of text and choose **Insert table (2 × 2)** |
 | Join two tables | Delete the blank line between two tables with the same number of columns |
 | Remove a table | Right-click and choose **Delete table**; **Clear table** keeps its shape |
+
+While you drag, the row or column follows the pointer and the others make room, so you see the
+result before you let go. Near the edge of the window the document scrolls along. `Escape` puts
+everything back. The header row stays where it is: rows are moved and sorted below it. A column
+takes its alignment along. In a comparison that shows extra or hidden rows nothing is dragged; the
+menu and the keys still move rows and columns of the file there.
+
+Sorting writes the new order into the file once; it is not a view that stays sorted. A column of
+numbers is sorted by value and a column of dates by date, anything else as text, and empty cells
+go last. Rows that are equal keep their order.
 
 `Backspace` never changes a table's shape. `Delete` on a partial range only clears it. Inserting
 a row above the header makes a new blank header and turns the old one into the first body row.
@@ -455,7 +470,8 @@ keeps fill-in blanks such as `____` and identifiers such as `snake_case` as writ
 
 A range pasted into one cell makes the table grow when it needs more rows or columns. With several
 cells selected, the copied range must fit the selection exactly or repeat evenly in it; otherwise
-nothing is pasted, and a message says so.
+nothing is pasted, and a message says so. To add the copied rows as new ones instead of writing over
+cells, choose **Insert copied rows below**.
 
 Rich content is converted to Markdown, with `#` headings and one space after a list marker.
 Automatic paste takes the plain text unchanged instead in three cases, where converting would
@@ -629,10 +645,14 @@ sections below. In `settings.json` every name starts with `markdownLiveRenderTab
 | --- | --- | --- |
 | `tableLayout.typingResizeDelay` | `0` | Milliseconds typing in a table cell must pause before the columns resize, up to `5000`. `0` resizes on every keystroke |
 | `tableNavigation.modifierKey` | `F2` | Key held with an arrow to jump between cells, for example `Control`, `Ctrl+Space` or `KeyQ` |
-| `tableShortcuts.insertRowBelow` | `Ctrl+Enter` | Each of the four insert shortcuts takes modifiers plus a key, or an empty string to disable it |
+| `tableShortcuts.insertRowBelow` | `Ctrl+Enter` | Each of these shortcuts takes modifiers plus a key, or an empty string to disable it |
 | `tableShortcuts.insertRowAbove` | `Ctrl+Shift+Enter` | |
 | `tableShortcuts.insertColumnRight` | `Alt+Enter` | |
 | `tableShortcuts.insertColumnLeft` | `Alt+Shift+Enter` | |
+| `tableShortcuts.moveRowUp` | `Alt+ArrowUp` | Moves the row with the caret, or the selected rows. A key that is also set for inserting or for `tableNavigation.modifierKey` keeps that meaning |
+| `tableShortcuts.moveRowDown` | `Alt+ArrowDown` | |
+| `tableShortcuts.moveColumnLeft` | empty | Moves the column with the caret, or the selected columns |
+| `tableShortcuts.moveColumnRight` | empty | |
 
 **Copy and Paste**
 
@@ -676,6 +696,7 @@ Available from the Command Palette under **Markdown Live Editor**.
 | Toggle Task Checkbox at Caret | |
 | Focus Task Checkbox at Caret | |
 | Open Markdown Link at Caret | |
+| Insert Table | |
 | Insert Note Title... | |
 | New Note from Title Template... | In the Explorer's context menu |
 | Open Daily Note... | |

@@ -1,6 +1,6 @@
 # Progress and handoff
 
-Updated: 2026-12-31.
+Updated: 2027-01-02.
 
 ## Actual repository state
 
@@ -14,7 +14,7 @@ Updated: 2026-12-31.
   typing in milestone 9, the corrections of milestone 10, pasting inside code in milestone 14,
   rendered comparisons in milestones 15 to 17, 19 and 20, the faster classification of milestone 18,
   the kept preview of milestone 21, the corrections of milestone 22, and titles, dates, links in
-  cells and new notes of milestone 24, corrected in milestone 26, and spelling and grammar in milestone 28.
+  cells and new notes of milestone 24, corrected in milestone 26, spelling and grammar in milestone 28, and the structure of tables in milestone 29.
   The extension version counts the commits on `main` (A36). The installed version is the one of the
   last merge.
 - Layout: source and unit tests in `src/`, shipped assets in `media/`, scripts in `scripts/`,
@@ -1716,8 +1716,52 @@ On macOS with VS Code 1.151.1, on the finished tree:
 
 Not exercised: Windows, Linux, a remote window, a screen reader, and a real input method.
 
+## Milestone 29: the structure of tables (2027-01-02)
+
+Decision A58. Rows and columns are moved by dragging their handle, with keys and from the menu. A column is aligned left, center or
+right, and the rows are sorted by it once. Rows are duplicated, and copied rows inserted. `Tab` in the last cell adds a row, and
+`Enter` after a typed header row makes a table. The README describes it, ARCHITECTURE how it is built.
+
+- What is written is decided by functions without an editor (`src/shared/tableReorder.ts`, `src/shared/tableSort.ts`,
+  `src/shared/tableCreation.ts`, `src/shared/tableStructureEdits.ts`). Every row keeps its own characters, and a move rewrites only the lines
+  that change places.
+- A drag shows its result: the held rows follow the pointer, the others make the room they will land in, and the document scrolls at its
+  edges. Nothing is written before the button is let go. Where the system asks for less motion, nothing glides.
+- Two defects that were there before came to light. The handle of a column was outside the window, out of reach, for a table that begins on
+  the first line of a document; and a row added to a table in a list item was written without the indentation, which puts
+  it outside the item.
+
+### Verification
+
+On macOS, on the finished tree:
+
+- `npm test`: 354 unit tests pass, and both bundle checks. `npm run test:agent` (75), `npm run check:docs` and `npm run check:privacy`:
+  no problems.
+- The table cases pass, 13 groups, in the default, a light and a high-contrast theme: dragging, keys, menus, sorting, copied rows, typed
+  tables, settings, a table of 120 rows and changes from outside. Each step is one Undo step in VS Code. In the long table a frame of a drag
+  takes 8.4 ms in the middle and 15.9 ms at worst.
+- A review against the invariants found no blocker and six defects, all fixed. Five have a unit test or a host case. That nothing moves while
+  text is being composed was checked by reading only.
+- The comparison check moves rows beside hidden ones, side by side and inline.
+- The visual check passes, also with `--device-scale` of 1.25, 1.5 and 2, and the stock and live pictures match at rest. Pictures of
+  held rows and columns, menus and handles were opened. One showed the cell with the caret see-through while its row moved; that is fixed,
+  and a host case fails without the fix.
+- The key, structure, toggle, save, editing surface, state, find, wikilink (18 of 18), title (74 of 74), proofing (48 of 48), rendering
+  (27 of 27) and release (17 of 17) checks pass.
+- `npm run test:all` did not pass in one go, because the comparison check failed in two sections that wait for a changed file. The
+  operating system reported changes late or not at all at the time: of three files written by a script without VS Code, two were not reported
+  within 90 seconds. The unchanged `main` failed in the same two sections, twice. Once changes were reported again, 40 of 41 sections
+  passed in one run, and the last one, `choose`, in three of three runs by itself. On `main` it failed in two of three, once
+  for the missing report and once in a step of the script that is corrected now.
+- Two checks no longer depend on a fixed time: the list in `choose` is waited for, and so is the editor at the start of the rendering check,
+  which failed there once.
+
+Not exercised: Windows, Linux, a remote window, a screen reader, a touch screen, and a real input method.
+
 ## Known gaps and findings
 
+- **A comparison with the last save can miss a save** (milestone 29). Its left side is read again only when the operating system reports the
+  file as changed. Without that report it keeps the old text, as seen on `main` and here on a busy computer.
 - **The underline is not the stock squiggle to the pixel** (milestone 28). It has the stock one's place, height and color, but a
   period of 5.4 px instead of 6, and rounder, thinner strokes. The stock one is a picture, which the page's policy does not allow, and
   a table cell can only have a text decoration.
