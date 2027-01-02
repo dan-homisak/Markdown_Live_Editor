@@ -427,16 +427,18 @@ export function bindTableClipboard(
     const selectedCells = selection?.wrapper === wrapper ? selectionCells(selection).map(cell => ({ ...cell })) : [];
     const selectedInfo = inspectTableCellSet(selectedTable, selectedCells);
     const extraActions: { label: string; action: string; run: () => void }[] = [];
+    // The menu describes the table as it was when opened. If the source
+    // changed since then, its rows/columns may no longer be the ones shown.
+    const unchangedTable = (): ParsedTable | null => {
+      const table = getTableWidgetTable(wrapper);
+      if (table && view.state.doc.sliceString(table.from, table.to) === selectedSource) return table;
+      refuseTableEdit(view, "the table changed while its menu was open");
+      return null;
+    };
     const applySelection = (target: CellRectangle, targetKind: typeof kind, behavior: TableDeletionBehavior,
       cells = rectangleCells(target)): void => {
-      const table = getTableWidgetTable(wrapper);
-      if (!rectangle) return;
-      // The menu describes the table as it was when opened. If the source
-      // changed since then, its rows/columns may no longer be the ones shown.
-      if (!table || view.state.doc.sliceString(table.from, table.to) !== selectedSource) {
-        refuseTableEdit(view, "the table changed while its menu was open");
-        return;
-      }
+      const table = rectangle && unchangedTable();
+      if (!table) return;
       deleteTableSelection(view, wrapper, target, targetKind, behavior, cells);
     };
     if (nativeCellSelection) {
@@ -497,7 +499,7 @@ export function bindTableClipboard(
       },
       onInsertRows: rectangle ? () => {
         wrapper.focus({ preventScroll: true });
-        void insertCopiedRows(wrapper, view, { below: rectangle.bottom, left: rectangle.left });
+        if (unchangedTable()) void insertCopiedRows(wrapper, view, { below: rectangle.bottom, left: rectangle.left });
       } : undefined,
       onSettings: () =>
         {

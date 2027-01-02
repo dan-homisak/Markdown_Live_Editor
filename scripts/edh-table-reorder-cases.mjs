@@ -492,6 +492,18 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     await sleep(100);
     assert.equal(await text(), stale, `a menu from before the change moves nothing (it was ${open ? "still open" : "closed"})`);
     console.log("MENU AFTER A CHANGE FROM OUTSIDE", open ? "was still open and refused" : "was closed");
+    // The same for the menu of a cell.
+    await run(`const cell = wrapper.querySelectorAll('tr')[2].querySelectorAll('.mlrt-table-cell')[0], at = center(cell);
+      cell.dispatchEvent(new win.MouseEvent('contextmenu', { clientX: at.x, clientY: at.y, button: 2, bubbles: true, cancelable: true })); return JSON.stringify(true);`);
+    const insertRows = "[...wrapper.ownerDocument.querySelectorAll('[role=\"menuitem\"]')].find(item => item.textContent.includes('Insert copied rows below'))";
+    await until(() => run(`return JSON.stringify(Boolean(${insertRows}));`), true, "the menu of the cell");
+    await outside("| 5.3 |", 997004);
+    await sleep(120);
+    const later = await text();
+    assert.ok(await run(`const item = ${insertRows}; item?.click(); return JSON.stringify(Boolean(item));`), "it is still open");
+    await sleep(200);
+    assert.equal(await text(), later, "a cell's menu from before the change inserts nothing");
+    assert.ok(await run("return JSON.stringify([...wrapper.ownerDocument.querySelectorAll('[role=\"status\"], [role=\"alert\"]')].some(each => each.textContent.includes('menu was open')));"), "and says why");
     done("CHANGES FROM OUTSIDE");
   }
 }
