@@ -4,6 +4,8 @@
 // controls: pointer-following border indicators (hairline -> three-dot
 // handle), focused-cell accent hairlines, and flyout menus with insert/delete
 // actions.
+// --reorder-only runs only the cases in edh-table-reorder-cases.mjs, and
+// --theme=<name> runs under that color theme, for the screenshots.
 // Saves screenshots to qa/ and fails when any behavior or source edit is
 // wrong.
 //
@@ -24,6 +26,7 @@ import { WebSocket } from "undici";
 import { REORDER_FIXTURE, runTableReorderCases } from "./edh-table-reorder-cases.mjs";
 import { edhLaunchFlags, edhSettings, resolveEdhExecutable } from "./edh-isolation.mjs";
 
+const theme = process.argv.find((argument) => argument.startsWith("--theme="))?.slice("--theme=".length);
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -35,7 +38,10 @@ const userDataDir = mkdtempSync(path.join(os.tmpdir(), "mlrt-edh-controls-"));
 const qaDir = path.join(repoRoot, "qa");
 await mkdir(qaDir, { recursive: true });
 await mkdir(path.join(userDataDir, "User"), { recursive: true });
-await writeFile(path.join(userDataDir, "User", "settings.json"), JSON.stringify(edhSettings));
+await writeFile(path.join(userDataDir, "User", "settings.json"), JSON.stringify({
+  ...edhSettings,
+  ...(theme ? { "workbench.colorTheme": theme } : {}),
+}));
 const fixturePath = path.join(userDataDir, "TestTable.md");
 await writeFile(
   fixturePath,
@@ -358,7 +364,7 @@ checks: try {
   };
 
   if (process.argv.includes("--reorder-only")) {
-    await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir });
+    await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme });
     live.ws.close();
     wb.ws.close();
     break checks;
@@ -952,7 +958,7 @@ checks: try {
   );
   expectOk("NO STRAY CELL COMMITS", commitLog);
 
-  await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir });
+  await runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme });
 
   console.log("Structure controls EDH checks passed.");
   live.ws.close();

@@ -19,7 +19,7 @@ export const REORDER_FIXTURE = [
  * Rows and columns that are dragged, moved by key and menu, sorted, aligned, duplicated, inserted
  * and typed, in the real document: every step is undone by the host in one step.
  */
-export async function runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir }) {
+export async function runTableReorderCases({ live, wb, evaluateJson, liveExpression, qaDir, theme }) {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const mac = process.platform === "darwin";
   const ALT = 1, PRIMARY = mac ? 4 : 2, SHIFT = 8;
@@ -76,7 +76,8 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     }
     throw new Error(`The handle of ${axis} ${index} did not come out`);
   };
-  const shot = async (name, axis) => {
+  const shot = async (title, axis) => {
+    const name = theme ? `${title}-${theme.toLowerCase().replace(/[^a-z]+/g, "-")}` : title;
     const area = await run("const r = rect(wrapper); return JSON.stringify({ x: r.left, y: r.top, width: r.width, height: r.height, frame: [window.innerWidth, window.innerHeight] });");
     // Other webviews can be open beside the editor: its frame is the one of its size.
     const frame = await evaluateJson(wb, `(() => { const size = ${JSON.stringify(area.frame)};
@@ -319,5 +320,70 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     for (let step = 0; step < 6 && (await text()) !== original; step++) { await key("z", PRIMARY); await sleep(200); }
     assert.equal(await text(), original, "Undo takes the typed table back");
     done("TYPED TABLE");
+  }
+  {
+    // What the Insert Table command sends, with the caret in the text and in a cell.
+    const command = () => run("win.dispatchEvent(new win.MessageEvent('message', { data: { type: 'insertTable' } })); return JSON.stringify(true);");
+    const inserted = () => run("return JSON.stringify(root.querySelectorAll('.mlrt-table-widget').length);");
+    const tables = await inserted();
+    await run("view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length } }); return JSON.stringify(true);");
+    await command();
+    await until(inserted, tables + 1, "the command inserts a table at the caret");
+    assert.equal(await run("return JSON.stringify(Boolean(root.activeElement?.closest('.mlrt-table-cell')));"), true, "with the caret in it");
+    await undo("the inserted table is one host Undo");
+    await clickCell(2, 1);
+    await command();
+    await until(inserted, tables + 1, "from a cell it inserts one below that table");
+    assert.deepEqual(await first(6), REORDER_FIXTURE.slice(0, 6), "and leaves that table as it is");
+    await undo("and that is one host Undo");
+    done("INSERT TABLE");
+  }
+  {
+    // A table that is wider and longer than the window, without the host: it is only looked at.
+    await run("win.__MLRT_TEST_SET_HOST_ISOLATION__(true); return JSON.stringify(true);");
+    const columns = Array.from({ length: 14 }, (_, column) => column), cell = (row, column) => column === 0 ? `row ${row}` : column === 2 && row % 3 === 0 ? "a longer text that takes more than one line in its cell" : `${row}.${column}`;
+    const big = [`| ${columns.map(column => `Column ${column}`).join(" | ")} |`, `| ${columns.map(() => "---").join(" | ")} |`,
+      ...Array.from({ length: 120 }, (_, row) => `| ${columns.map(column => cell(row, column)).join(" | ")} |`)].join("\n");
+    await run(`win.dispatchEvent(new win.MessageEvent('message', { data: { type: 'setDocument', text: ${JSON.stringify(`${big}\n\nend\n`)}, revision: 997001, debug: false } }));
+      return JSON.stringify(true);`);
+    await until(() => run("return JSON.stringify(wrapper?.querySelectorAll('tr').length ?? 0);"), 121, "the long table is shown");
+    await sleep(200);
+    const place = () => run(`const scroll = wrapper.querySelector('.mlrt-table-scroll');
+      return JSON.stringify({ top: view.scrollDOM.scrollTop, left: scroll.scrollLeft, height: view.scrollDOM.clientHeight, bottom: rect(view.scrollDOM).bottom, right: rect(scroll).right });`);
+    const start = await place();
+    const from = await handleAt("rows", 2);
+    await mouse("mousePressed", from);
+    for (const y of [from.y + 20, from.y + 80, start.bottom - 30, start.bottom - 6]) { await mouse("mouseMoved", { x: from.x, y }); await sleep(30); }
+    await sleep(700);
+    const scrolled = await place();
+    assert.ok(scrolled.top > start.top + 200, "held at the edge of the window a row scrolls it");
+    const seen = await run(`const lift = rect(wrapper.querySelector('.mlrt-table-drag-lift')), cell = rect(wrapper.querySelector('.mlrt-table-lifted'));
+      return JSON.stringify({ lift: lift.top, cell: cell.top, bottom: lift.bottom });`);
+    assert.ok(Math.abs(seen.lift - seen.cell) <= 1.5 && Math.abs(seen.lift - (start.bottom - 6)) < 60, `the row stays under the pointer: ${JSON.stringify(seen)}`);
+    await shot("long-held", "menu");
+    const frames = await run(`return (async () => { const times = []; let last = win.performance.now();
+      for (let n = 0; n < 40; n++) { await new Promise(next => win.requestAnimationFrame(next)); const now = win.performance.now(); times.push(now - last); last = now; }
+      return JSON.stringify(times.sort((a, b) => a - b)); })();`);
+    console.log("LONG TABLE FRAMES", JSON.stringify({ median: frames[20], worst: frames.at(-1) }));
+    await mouse("mouseReleased", { x: from.x, y: start.bottom - 6 });
+    await rest("the long table settles");
+    const order = await run("return JSON.stringify([...wrapper.querySelectorAll('tbody tr')].map(row => row.querySelector('.mlrt-table-cell').innerText.trim()));");
+    assert.ok(order.indexOf("row 1") > 10 && order.length === 120 && new Set(order).size === 120, "the row is where the view went, and every row is still there");
+    await run("view.scrollDOM.scrollTop = 0; return JSON.stringify(true);");
+    await sleep(200);
+    const column = await handleAt("columns", 0);
+    await mouse("mousePressed", column);
+    for (const x of [column.x + 20, column.x + 90, start.right - 30, start.right - 8]) { await mouse("mouseMoved", { x, y: column.y }); await sleep(30); }
+    await sleep(500);
+    const aside = await place();
+    assert.ok(aside.left > start.left + 60, "held at the side of a wide table a column scrolls it");
+    const handle = await run(`const handle = rect(wrapper.querySelector('[data-dragging="true"]')), lift = rect(wrapper.querySelector('.mlrt-table-drag-lift'));
+      return JSON.stringify([(handle.left + handle.right) / 2, (lift.left + lift.right) / 2]);`);
+    assert.ok(Math.abs(handle[0] - handle[1]) < 2, `the handle stays on its column: ${handle}`);
+    await shot("wide-held", "menu");
+    await key("Escape");
+    await mouse("mouseReleased", { x: 5, y: 5 });
+    await rest("the wide table settles");
+    done("LONG AND WIDE");
   }
 }
