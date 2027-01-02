@@ -12,6 +12,12 @@ export const TABLE_LIFTED_CLASS = "mlrt-table-lifted";
 const SETTLE_EASING = "cubic-bezier(0.2, 0, 0, 1)";
 const SHORTEST_MS = 130, LONGEST_MS = 260, LANDED_MS = 700;
 
+/** From the start of a drag until its cells have settled. What a cell cannot draw while it is away is drawn for it. */
+export function markReordering(wrapper: HTMLElement, axis: TableAxis | null): void {
+  wrapper.classList.toggle(TABLE_REORDERING_CLASS, axis !== null);
+  wrapper.classList.toggle("mlrt-table-reordering-columns", axis === "columns");
+}
+
 interface Motion { animations: Animation[]; finish: () => void }
 const motions = new WeakMap<HTMLElement, Motion>();
 
@@ -113,7 +119,7 @@ export function animateTableReorder(
 
   const settled = (): void => {
     lifted.forEach(cell => cell.classList.remove(TABLE_LIFTED_CLASS));
-    wrapper.classList.remove(TABLE_REORDERING_CLASS);
+    markReordering(wrapper, null);
   };
   if (!animations.length) { settled(); return; }
   const motion: Motion = {

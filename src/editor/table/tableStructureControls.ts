@@ -1072,7 +1072,7 @@ function createStructureMenuIcon(
       break;
     case "duplicate":
       appendPath("M2 3h12v4H2V3Zm1 1v2h10V4H3Z");
-      appendPath("M2 9h12v4H2V9Zm5.5 1h1v.6h.6v.9h-.6v.6h-1v-.6h-.6v-.9h.6V10Z");
+      appendPath("M2 9h12v4H2V9Z");
       break;
     case "paste-rows":
       appendPath("M6 2h4l.5 1H13v11H3V3h2.5L6 2Zm.6 1-.4 1H4v9h8V4H9.8l-.4-1H6.6Z");

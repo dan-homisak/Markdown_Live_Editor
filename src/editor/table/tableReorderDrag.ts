@@ -17,6 +17,7 @@ import { canDragTable, firstReorderIndex, moveTableBlock, structureBlock } from 
 import {
   animateTableReorder,
   cellsOf,
+  markReordering,
   rowsInView,
   shift,
   stopTableMotion,
@@ -24,7 +25,6 @@ import {
   tableRows,
   tableSlots,
   TABLE_LIFTED_CLASS,
-  TABLE_REORDERING_CLASS,
 } from "./tableReorderMotion";
 import { getTableWidgetTable } from "./tableWidgetState";
 
@@ -117,7 +117,7 @@ export function bindTableHandleDrag(options: HandleDragOptions): HandleDrag {
     stopTableMotion(wrapper);
     const slots = tableSlots(wrapper, axis);
     const corner = tableElement.getBoundingClientRect();
-    wrapper.classList.add(TABLE_REORDERING_CLASS);
+    markReordering(wrapper, axis);
     wrapper.dataset.reordering = axis;
     handle.dataset.dragging = "true";
     activeScopes.add(scope);

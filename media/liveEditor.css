@@ -843,7 +843,26 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   transition: none;
 }
 
-.mlrt-table-widget[data-reordering] :is(.mlrt-table-selection-overlay, .mlrt-table-occurrence-rings),
+/* The overlay of a selection stays where it is, so until the cells are back
+   under it they draw their own lines. */
+.mlrt-table-reordering .mlrt-table .mlrt-table-cell.mlrt-table-cell-selected {
+  border-color: var(--vscode-editorWidget-border, #6a6a6a);
+}
+
+/* The first column draws the left edge of the table, and it can be away. */
+.mlrt-table-reordering-columns .mlrt-table-scroll::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 20px;
+  left: var(--mlrt-live-gutter-width);
+  z-index: 1;
+  width: 1px;
+  background: var(--vscode-editorWidget-border, #6a6a6a);
+  pointer-events: none;
+}
+
+.mlrt-table-reordering :is(.mlrt-table-selection-overlay, .mlrt-table-occurrence-rings),
 .mlrt-table-widget[data-reordering] .mlrt-table-focus-indicator,
 .mlrt-table-widget[data-reordering] .mlrt-table-controls-layer > button:not([data-dragging="true"]) {
   visibility: hidden;
