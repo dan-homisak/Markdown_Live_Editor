@@ -70,6 +70,8 @@ const HAIRLINE_THICKNESS = 3;
 const DOT_THICKNESS = 13;
 /** Depth inside the table edge where the hairline grows into the handle. */
 const EDGE_GROW_ZONE = 22;
+/** The same for the column handle when it has to stand over the header. */
+const CROWDED_GROW_ZONE = 6;
 /** Reach outside the table edge that still counts as approaching it. */
 const EDGE_APPROACH_ZONE = 26;
 const MIN_INDICATOR_LENGTH = 12;
@@ -687,6 +689,13 @@ export function bindTableStructureControls(
     return minRowIndicatorLengthPx;
   };
 
+  /**
+   * How far down the column handle has to come to be in the window. It stands above the table, where
+   * there is no room when the table begins on the first line of the document.
+   */
+  const missingRoomAbove = (tableRect: DOMRect): number =>
+    Math.max(0, view.scrollDOM.getBoundingClientRect().top - (tableRect.top - (DOT_THICKNESS - 1)));
+
   const positionColumnIndicator = (
     element: HTMLElement,
     state: IndicatorState | null,
@@ -714,7 +723,7 @@ export function bindTableStructureControls(
     element.style.width = `${width}px`;
     if (state === "dots") {
       element.dataset.state = "dots";
-      element.style.top = `${tableTop - (DOT_THICKNESS - 1)}px`;
+      element.style.top = `${tableTop - (DOT_THICKNESS - 1) + missingRoomAbove(tableRect)}px`;
       element.style.height = `${DOT_THICKNESS}px`;
     } else {
       if (state) {
@@ -811,8 +820,11 @@ export function bindTableStructureControls(
         x <= dataRightX
       ) {
         mouseColumn = findColumnAt(headerCells, x);
-        mouseColumnState =
-          y <= tableRect.top + EDGE_GROW_ZONE ? "dots" : "line";
+        // Over the header it would be in the way of a click into the cell, so there it comes out at the
+        // edge alone, and stays while the pointer is on it.
+        const out = !columnIndicator.hidden && columnIndicator.dataset.state === "dots";
+        const zone = missingRoomAbove(tableRect) === 0 ? EDGE_GROW_ZONE : out ? DOT_THICKNESS : CROWDED_GROW_ZONE;
+        mouseColumnState = y <= tableRect.top + zone ? "dots" : "line";
       }
 
       if (

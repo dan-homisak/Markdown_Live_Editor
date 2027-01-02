@@ -374,7 +374,14 @@ export async function runTableReorderCases({ live, wb, evaluateJson, liveExpress
     assert.ok(order.indexOf("row 1") > 10 && order.length === 120 && new Set(order).size === 120, "the row is where the view went, and every row is still there");
     await run("view.scrollDOM.scrollTop = 0; return JSON.stringify(true);");
     await sleep(200);
+    // The table begins on the first line, so there is no room for the handle above it.
+    const text = await run("const r = rect(wrapper.querySelectorAll('th.mlrt-table-cell')[0]); return JSON.stringify({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 + 2 });");
+    await live.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...text, buttons: 0 });
+    await sleep(180);
+    assert.equal(await run("return JSON.stringify(wrapper.querySelector('.mlrt-table-col-indicator').dataset.state);"), "line", "in the header's text no handle is in the way");
     const column = await handleAt("columns", 0);
+    assert.ok(column.y > 4, `the handle is in the window: ${JSON.stringify(column)}`);
+    await shot("first-line-handle", "window");
     await mouse("mousePressed", column);
     for (const x of [column.x + 20, column.x + 90, start.right - 30, start.right - 8]) { await mouse("mouseMoved", { x, y: column.y }); await sleep(30); }
     await sleep(500);
