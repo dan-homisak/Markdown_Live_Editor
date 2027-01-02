@@ -36,8 +36,14 @@ export function keyboardBindingMatches(value: string, event: KeyEvent): boolean 
 export const DEFAULT_TABLE_SHORTCUTS = {
   insertRowBelow: "Ctrl+Enter", insertRowAbove: "Ctrl+Shift+Enter",
   insertColumnRight: "Alt+Enter", insertColumnLeft: "Alt+Shift+Enter",
+  moveRowUp: "Alt+ArrowUp", moveRowDown: "Alt+ArrowDown",
+  // Alt with these arrows moves the caret by a word on macOS.
+  moveColumnLeft: "", moveColumnRight: "",
 };
 export type TableShortcuts = typeof DEFAULT_TABLE_SHORTCUTS;
+export type TableShortcut = keyof TableShortcuts;
+export const TABLE_INSERT_SHORTCUTS = ["insertRowBelow", "insertRowAbove", "insertColumnRight", "insertColumnLeft"] as const satisfies readonly TableShortcut[];
+export const TABLE_MOVE_SHORTCUTS = ["moveRowUp", "moveRowDown", "moveColumnLeft", "moveColumnRight"] as const satisfies readonly TableShortcut[];
 export function normalizeTableShortcuts(value: unknown, fallback = DEFAULT_TABLE_SHORTCUTS): TableShortcuts {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
   return Object.fromEntries(Object.entries(fallback).map(([name, defaultKey]) => {

@@ -511,11 +511,17 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
 }
 
 /* Keep ordinary ranges uncluttered; holding Ctrl/Cmd exposes the handles for
-   adding rows and columns. Mixed document drags retain boundary ownership. */
+   adding rows and columns, and whole rows or columns keep the handle they can
+   be dragged by. Mixed document drags retain boundary ownership. */
 .mlrt-table-widget.mlrt-document-selection-mode > .mlrt-table-controls-layer,
 .mlrt-table-widget.mlrt-table-selection-mode:not(.mlrt-table-additive-selecting) > .mlrt-table-controls-layer {
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+.mlrt-table-selection-mode[data-selected-structure="rows"] > .mlrt-table-controls-layer > .mlrt-table-row-indicator[data-state="dots"],
+.mlrt-table-selection-mode[data-selected-structure="columns"] > .mlrt-table-controls-layer > .mlrt-table-col-indicator[data-state="dots"] {
+  visibility: visible;
 }
 
 .mlrt-table .mlrt-table-cell:is(
@@ -783,6 +789,102 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
+.mlrt-table-col-indicator[data-draggable="true"],
+.mlrt-table-row-indicator[data-draggable="true"] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.mlrt-table-controls-layer > [data-dragging="true"] {
+  z-index: 1;
+  border-color: var(--vscode-focusBorder, #007fd4);
+  background: var(--vscode-focusBorder, #007fd4);
+  cursor: grabbing;
+}
+
+.mlrt-table-controls-layer > [data-dragging="true"] .mlrt-table-indicator-dot {
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+/*
+ * Rows and columns that change places (tableReorderDrag.ts, tableReorderMotion.ts).
+ *
+ * The cells themselves follow the pointer as transforms, above the others and
+ * opaque. The others slide aside, which leaves the place open that the block
+ * lands in. No rule here changes the layout.
+ */
+.mlrt-table-widget {
+  --mlrt-landed-fill: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 26%, transparent);
+}
+
+.mlrt-table-cell.mlrt-table-lifted {
+  position: relative;
+  z-index: 2;
+}
+
+.mlrt-table td.mlrt-table-cell.mlrt-table-lifted:not(:focus) {
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+/* The container cuts off what stands out of it; below the last row that is the
+   row that is being dragged. */
+.mlrt-table-reordering > .mlrt-table-scroll {
+  padding-bottom: 20px;
+  margin-bottom: -20px;
+}
+
+.mlrt-table-widget[data-reordering] .mlrt-table-cell,
+.mlrt-table-widget[data-reordering] .mlrt-table-source-line,
+.mlrt-table-widget[data-reordering] .mlrt-table-drop-slot {
+  transition: transform 170ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mlrt-table-widget[data-reordering] .mlrt-table-cell.mlrt-table-lifted {
+  transition: none;
+}
+
+.mlrt-table-widget[data-reordering] :is(.mlrt-table-selection-overlay, .mlrt-table-occurrence-rings),
+.mlrt-table-widget[data-reordering] .mlrt-table-focus-indicator,
+.mlrt-table-widget[data-reordering] .mlrt-table-controls-layer > button:not([data-dragging="true"]) {
+  visibility: hidden;
+}
+
+.mlrt-table-drop-slot,
+.mlrt-table-drag-lift {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* Below the cells, so it shows only where they have made room. */
+.mlrt-table-drop-slot {
+  z-index: -1;
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 18%, transparent);
+}
+
+.mlrt-table-drag-lift {
+  z-index: 2;
+  border: 1px solid var(--vscode-focusBorder, #007fd4);
+  border-radius: 2px;
+  box-shadow: 0 3px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  animation: mlrt-table-lift 120ms ease-out;
+}
+
+@keyframes mlrt-table-lift {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mlrt-table-widget[data-reordering] .mlrt-table-cell,
+  .mlrt-table-widget[data-reordering] .mlrt-table-source-line,
+  .mlrt-table-widget[data-reordering] .mlrt-table-drop-slot {
+    transition: none;
+  }
+  .mlrt-table-drag-lift {
+    animation: none;
+  }
+}
+
 .mlrt-table-indicator-dots {
   display: flex;
   gap: 2px;
@@ -872,9 +974,61 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.cm-content .mlr
   color: var(--vscode-menu-selectionForeground, inherit);
 }
 
-.mlrt-table-structure-menu-item:disabled {
+.mlrt-table-structure-menu-item:disabled,
+.mlrt-table-structure-menu-choice:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.mlrt-table-structure-menu-separator {
+  height: 1px;
+  margin: 3px 7px;
+  background: var(
+    --vscode-menu-separatorBackground,
+    var(--vscode-editorWidget-border, #454545)
+  );
+}
+
+.mlrt-table-structure-menu-choices {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px 1px 30px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.mlrt-table-structure-menu-choices > .mlrt-table-structure-menu-label {
+  flex: 1;
+  margin-right: 14px;
+}
+
+.mlrt-table-structure-menu-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.mlrt-table-structure-menu-choice:hover:not(:disabled) {
+  background: var(
+    --vscode-toolbar-hoverBackground,
+    var(--vscode-list-hoverBackground, rgba(90, 93, 94, 0.31))
+  );
+}
+
+.mlrt-table-structure-menu-choice[aria-checked="true"] {
+  border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder, #007fd4));
+  background: var(--vscode-inputOption-activeBackground, rgba(0, 127, 212, 0.4));
+  color: var(--vscode-inputOption-activeForeground, inherit);
 }
 /* Non-table markers. Source text retains its exact advance. */
 :root {

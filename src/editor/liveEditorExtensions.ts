@@ -28,6 +28,7 @@ import { createDocumentSelectionInputHandler } from "./documentClipboard";
 import { createDocumentSelectionDecorations } from "./documentSelectionDecorations";
 import { TABLE_CELL_SELECTOR } from "./table/cellSelection";
 import { createTableBoundaryArrowNavigation } from "./tableBoundaryNavigation";
+import { createTypedTables } from "./tableCreation";
 import { createTableBoundaryInputHandler } from "./tableBoundaryInput";
 import { createTableCellFocusClassSync } from "./tableCellFocus";
 import { createTableDecorations } from "./tableDecorations";
@@ -96,6 +97,7 @@ export function createLiveEditorExtensions(
     occurrenceHighlightCompartment.of(createOccurrenceHighlight(options.occurrenceHighlight ?? true)),
     createTableBoundaryArrowNavigation(),
     createTableBoundaryInputHandler(),
+    createTypedTables(),
     createDocumentSelectionInputHandler(),
     drawSelection(),
     createDocumentSelectionDecorations((options.renderWhitespace ?? "selection") !== "none", options.roundedSelection ?? true),

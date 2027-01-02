@@ -155,60 +155,33 @@ export function deleteTableRowEdit(
 }
 
 /**
- * The order of `count` rows or columns after the block `first`..`last` moved so that it starts at
- * `target`: the old index at each new place. Null when the block or its new place is outside.
- */
-export function blockMoveOrder(count: number, first: number, last: number, target: number): number[] | null {
-  if (![count, first, last, target].every(Number.isInteger) || first < 0 || last < first || last >= count ||
-    target < 0 || target + last - first >= count) {
-    return null;
-  }
-  const order = Array.from({ length: count }, (_, index) => index);
-  order.splice(target, 0, ...order.splice(first, last - first + 1));
-  return order;
-}
-
-/**
- * Puts the rows in the given order: the old index at each new place, where row 0 is the header.
- * The first row is the header, so one that is moved there becomes it; the delimiter, and with it
- * the alignment, stays. Each row keeps its exact source, and each line break its place. When
- * nothing changes the edit is empty.
+ * Puts the body rows in the given order: the old index at each new place, where row 0 is the header,
+ * which stays. Each row keeps its exact source, and each line break its place. When nothing changes
+ * the edit is empty.
  */
 export function reorderTableRowsEdit(table: ParsedTable, order: readonly number[]): TableCellSourceEdit | null {
   const rows = [table.header, ...table.body];
-  if (order.length !== rows.length || new Set(order).size !== rows.length || order.some(index => !rows[index])) {
+  if (order[0] !== 0 || order.length !== rows.length || new Set(order).size !== rows.length ||
+    order.some(index => !rows[index])) {
     return null;
   }
-  const lines = [table.header, table.delimiter, ...table.body];
-  const moved = order.map(index => rows[index].text);
-  const texts = [moved[0], table.delimiter.text, ...moved.slice(1)];
-  if (order[0] !== 0) {
-    // Other Markdown readers want a cell for each column in the first two lines.
-    texts[0] = fullRowText(rows[order[0]], table.columnCount, EMPTY_DATA_CELL_RAW);
-    texts[1] = fullRowText(table.delimiter, table.columnCount, EMPTY_DELIMITER_CELL_RAW);
-  }
-  const changed = lines.flatMap((line, index) => line.text === texts[index] ? [] : [index]);
+  const changed = rows.flatMap((row, index) => row.text === rows[order[index]].text ? [] : [index]);
   if (changed.length === 0) {
     return { from: table.from, to: table.from, insert: "" };
   }
   const first = changed[0], last = changed[changed.length - 1];
   return {
-    from: lines[first].from,
-    to: lines[last].to,
-    insert: texts.slice(first, last + 1).map((text, index) => index === 0 ? text
-      : (lines[first + index].from - lines[first + index - 1].to === 2 ? "\r\n" : "\n") + text).join(""),
+    from: rows[first].from,
+    to: rows[last].to,
+    insert: order.slice(first, last + 1).map((index, offset) => offset === 0 ? rows[index].text
+      : (rows[first + offset].from - rows[first + offset - 1].to === 2 ? "\r\n" : "\n") + rows[index].text).join(""),
   };
 }
 
-/** Moves the columns `first`..`last` so that the first of them has index `target`. Their alignment goes with them. */
-export function moveTableColumnsEdit(
-  table: ParsedTable,
-  first: number,
-  last: number,
-  target: number,
-): TableCellSourceEdit | null {
-  const order = blockMoveOrder(table.columnCount, first, last, target);
-  if (!order) {
+/** Puts the columns in the given order: the old index at each new place. Their alignment goes with them. */
+export function reorderTableColumnsEdit(table: ParsedTable, order: readonly number[]): TableCellSourceEdit | null {
+  if (order.length !== table.columnCount || new Set(order).size !== order.length ||
+    order.some(column => !Number.isInteger(column) || column < 0 || column >= table.columnCount)) {
     return null;
   }
   const lines = [table.header, table.delimiter, ...table.body].map(row => {

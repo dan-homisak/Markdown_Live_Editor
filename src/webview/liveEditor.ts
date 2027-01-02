@@ -100,7 +100,9 @@ import {
   installDocumentClipboard,
   announceEditorStatus,
   syncDocumentRangeSelection,
+  insertDefaultTable,
 } from "../editor/documentClipboard";
+import { getTableWidgetTable, TABLE_WIDGET_SELECTOR } from "../editor/table/tableWidgetState";
 import {
   clearDocumentSelectionProjection,
   documentSelectionProjectionTransaction,
@@ -692,6 +694,19 @@ function handleHostMessage(event: MessageEvent<unknown>): void {
     // Inline there is one document to look in.
     if (comparison && !comparison.controller.isInline && originalHasFocus()) openFind(comparison.original.view);
     else openFind(view, { replace: message.action === "replace" });
+    return;
+  }
+  if (message && typeof message === "object" && "type" in message && message.type === "insertTable") {
+    if (refusedInOriginal()) return;
+    if (editorCompositionActive || view.compositionStarted || deferredHostDocumentDuringEditorComposition) return;
+    const insert = (cell: HTMLElement | null): void => {
+      const wrapper = cell?.closest<HTMLElement>(TABLE_WIDGET_SELECTOR);
+      const table = wrapper && getTableWidgetTable(wrapper);
+      insertDefaultTable(view, table ? table.to : view.state.selection.main.head);
+    };
+    const cell = commandCell(view);
+    if (cell) void cell.then(insert);
+    else insert(null);
     return;
   }
   if (isInlineSuggestionCommandMessage(message)) {

@@ -39,6 +39,7 @@ import {
   getTableWidgetTable,
   TABLE_GAP_CLASS,
 } from "./tableWidgetState";
+import { appendTableRow } from "./tableCellEditing";
 import { TableSelectionKind } from "../../shared/tableDeletion";
 import { rectangleCells, selectedCellsBounds, tableCellKey, toggleSelectedCells } from "../../shared/tableSelectionSet";
 
@@ -975,6 +976,7 @@ export function bindTableRangeSelection(
           );
         } else {
           clearTableRangeSelection(tableEditorScope(wrapper));
+          if (!event.shiftKey && appendTableRow(view, wrapper)) return;
           view.focus();
           selectVisibleTableBoundary(
             view,
@@ -1387,6 +1389,9 @@ function applySelectionClasses(selection: TableRangeSelectionState): void {
   const keys = new Set(selectionCells(selection).map(tableCellKey));
   selection.wrapper.classList.remove("mlrt-document-selection-mode");
   selection.wrapper.classList.add("mlrt-table-selection-mode");
+  // Whole rows or columns can be taken by their handle, so it stays in reach.
+  if (selection.kind === "rows" || selection.kind === "columns") selection.wrapper.dataset.selectedStructure = selection.kind;
+  else delete selection.wrapper.dataset.selectedStructure;
   selection.wrapper.setAttribute(
     "aria-label",
     selection.cells ? `${keys.size} selected table cells` : `${selectedRowCount} by ${selectedColumnCount} table cell selection`,
@@ -1488,6 +1493,7 @@ function clearSelectionClasses(wrapper: HTMLElement | undefined): void {
     "mlrt-table-selection-mode",
     "mlrt-table-cut-pending",
   );
+  delete wrapper.dataset.selectedStructure;
   wrapper.setAttribute("aria-label", "Markdown table cell selection");
   wrapper
     .querySelectorAll<HTMLElement>(TABLE_CELL_SELECTOR)

@@ -85,6 +85,12 @@
         "category": "Markdown Live Editor"
       },
       {
+        "command": "markdownLiveRenderTables.insertTable",
+        "title": "Insert Table",
+        "category": "Markdown Live Editor",
+        "enablement": "activeCustomEditorId =~ /^(markdownLiveRenderTables\\.liveEditor|Markdown Diff Editor)$/"
+      },
+      {
         "command": "markdownLiveRenderTables.insertDateFromPicker",
         "title": "Insert Date from Picker...",
         "category": "Markdown Live Editor",
@@ -515,6 +521,30 @@
             "type": "string",
             "default": "Alt+Shift+Enter",
             "markdownDescription": "Shortcut to insert a column left while editing a table cell. Use modifiers plus a keyboard key/code (for example `Ctrl+Enter` or `Alt+KeyR`). Set to an empty string to disable."
+          },
+          "markdownLiveRenderTables.tableShortcuts.moveRowUp": {
+            "order": 7,
+            "type": "string",
+            "default": "Alt+ArrowUp",
+            "markdownDescription": "Shortcut to move the row with the caret, or the selected rows, up. Use modifiers plus a keyboard key/code (for example `Alt+ArrowUp` or `Alt+KeyR`). Set to an empty string to disable."
+          },
+          "markdownLiveRenderTables.tableShortcuts.moveRowDown": {
+            "order": 8,
+            "type": "string",
+            "default": "Alt+ArrowDown",
+            "markdownDescription": "Shortcut to move the row with the caret, or the selected rows, down. Use modifiers plus a keyboard key/code (for example `Alt+ArrowDown` or `Alt+KeyR`). Set to an empty string to disable."
+          },
+          "markdownLiveRenderTables.tableShortcuts.moveColumnLeft": {
+            "order": 9,
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Shortcut to move the column with the caret, or the selected columns, to the left. Use modifiers plus a keyboard key/code (for example `Ctrl+Alt+ArrowLeft` or `Alt+KeyR`). Not set by default, because `Alt` with these arrows moves the caret by a word on macOS."
+          },
+          "markdownLiveRenderTables.tableShortcuts.moveColumnRight": {
+            "order": 10,
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Shortcut to move the column with the caret, or the selected columns, to the right. Use modifiers plus a keyboard key/code (for example `Ctrl+Alt+ArrowLeft` or `Alt+KeyR`). Not set by default, because `Alt` with these arrows moves the caret by a word on macOS."
           }
         }
       },

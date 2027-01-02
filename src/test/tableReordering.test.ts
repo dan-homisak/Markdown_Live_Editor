@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ParsedTable, parseMarkdownTables, rowToDisplayValues, TableCellSourceEdit } from "../shared/tableModel";
+import { blockMoveOrder, edgeScrollSpeed, reorderLanding, reorderShifts, ReorderSlot, reorderTarget, resistPastEdges } from "../shared/tableReorder";
 import {
-  blockMoveOrder,
   duplicateTableRowsEdit,
   insertCopiedTableRowsEdit,
-  moveTableColumnsEdit,
+  reorderTableColumnsEdit,
   reorderTableRowsEdit,
   setTableColumnAlignmentEdit,
 } from "../shared/tableStructureEdits";
@@ -43,47 +43,35 @@ test("moving rows rewrites only the lines that change place, each with its own b
   assert.deepEqual([edit!.from, edit!.to], [table.body[1].from, table.body[2].to]);
 });
 
-test("a row moved above the header becomes the header and the alignment stays with the columns", () => {
-  const source = rows("| A | B |", "| --- | ---: |", "| a | 1 |", "| b | 2 |");
-  const moved = applied(source, reorderTableRowsEdit(tableOf(source), [2, 0, 1]));
-  assert.equal(moved, rows("| b | 2 |", "| --- | ---: |", "| A | B |", "| a | 1 |"));
-});
-
-test("a short row that becomes the header gets the cells it lacks", () => {
-  const source = rows("| A | B |", "| --- | --- |", "| a |");
-  const moved = applied(source, reorderTableRowsEdit(tableOf(source), [1, 0]));
-  assert.equal(moved, rows("| a |  |", "| --- | --- |", "| A | B |"));
-});
-
 test("every line ending keeps its place when rows move", () => {
   const source = "| A |\r\n| --- |\r\n| one |\n| two |\r\n| three |";
   assert.equal(applied(source, reorderTableRowsEdit(tableOf(source), [0, 3, 1, 2])),
     "| A |\r\n| --- |\r\n| three |\n| one |\r\n| two |");
 });
 
-test("an order that is not one of the table's rows is refused, and equal rows need no edit", () => {
+test("an order that moves the header or is not one of the table's rows is refused, and equal rows need no edit", () => {
   const table = tableOf(rows("| A |", "| --- |", "|  |", "|  |"));
-  for (const order of [[0, 1], [0, 1, 1], [0, 1, 3], [0, 1, 2, 3]]) assert.equal(reorderTableRowsEdit(table, order), null);
+  for (const order of [[0, 1], [0, 1, 1], [0, 1, 3], [0, 1, 2, 3], [1, 0, 2]]) assert.equal(reorderTableRowsEdit(table, order), null);
   const same = reorderTableRowsEdit(table, [0, 2, 1])!;
   assert.deepEqual([same.from === same.to, same.insert], [true, ""]);
 });
 
 test("a moved column takes its alignment along and leaves the other bytes of a line", () => {
   const source = PREFIX + rows("  | A |  B| C |  ", "  |:---|:---:|---:|", "|a|b|c|", "| d | e |", "x | y | z") + SUFFIX;
-  const moved = applied(source, moveTableColumnsEdit(tableOf(source), 0, 0, 2));
+  const moved = applied(source, reorderTableColumnsEdit(tableOf(source), [1, 2, 0]));
   assert.equal(moved, PREFIX + rows("  |  B| C | A |  ", "  |:---:|---:|:---|", "|b|c|a|", "| e |  | d |", "| y | z|x |") + SUFFIX);
   assert.deepEqual(tableOf(moved).alignments, ["center", "right", "left"]);
 });
 
 test("a short row that holds none of the moved columns is left alone", () => {
   const source = rows("| A | B | C |", "| --- | --- | --- |", "| a", "| b | c | d |").replace("| a", "| a |");
-  assert.equal(applied(source, moveTableColumnsEdit(tableOf(source), 1, 1, 2)),
+  assert.equal(applied(source, reorderTableColumnsEdit(tableOf(source), [0, 2, 1])),
     rows("| A | C | B |", "| --- | --- | --- |", "| a |", "| b | d | c |"));
 });
 
 test("a cell that ends in a backslash does not swallow the separator it is moved to", () => {
   const source = rows("| A | B |", "| --- | --- |", "|x|y\\ |");
-  assert.deepEqual(grid(applied(source, moveTableColumnsEdit(tableOf(source), 1, 1, 0))), [["B", "A"], ["y\\", "x"]]);
+  assert.deepEqual(grid(applied(source, reorderTableColumnsEdit(tableOf(source), [1, 0]))), [["B", "A"], ["y\\", "x"]]);
 });
 
 test("copies of rows go below them, and a copied header is an ordinary row", () => {
@@ -184,7 +172,7 @@ test("random moves agree with a model of the table and leave the text around it"
   let state = 7;
   const integer = (limit: number): number => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state % limit; };
   for (let round = 0; round < 200; round++) {
-    const width = 1 + integer(4), height = 1 + integer(6);
+    const width = 1 + integer(4), height = 2 + integer(6);
     let source = PREFIX + rows(...Array.from({ length: height + 1 }, (_, row) => {
       const cells = Array.from({ length: row === 1 ? width : row > 1 && integer(4) === 0 ? 1 + integer(width) : width },
         (_, cell) => row === 1 ? [" --- ", ":---:", " ---: "][integer(3)] : [`r${row}c${cell}`, " ", ` **r${row}** `, " a\\| b "][integer(4)]);
@@ -192,17 +180,59 @@ test("random moves agree with a model of the table and leave the text around it"
     })) + SUFFIX;
     let model = grid(source), alignments = [...tableOf(source).alignments];
     for (let step = 0; step < 6; step++) {
-      const count = step % 2 === 0 ? model.length : model[0].length;
-      const first = integer(count), last = first + integer(count - first), target = integer(count - (last - first));
+      const byRow = step % 2 === 0, count = byRow ? model.length : model[0].length, lowest = byRow ? 1 : 0;
+      const first = lowest + integer(count - lowest), last = first + integer(count - first);
+      const target = lowest + integer(count - (last - first) - lowest);
       const order = blockMoveOrder(count, first, last, target)!;
       const table = tableOf(source);
-      const edit = step % 2 === 0 ? reorderTableRowsEdit(table, order) : moveTableColumnsEdit(table, first, last, target);
+      const edit = byRow ? reorderTableRowsEdit(table, order) : reorderTableColumnsEdit(table, order);
       source = applied(source, edit);
-      if (step % 2 === 0) model = order.map(index => model[index]);
+      if (byRow) model = order.map(index => model[index]);
       else { model = model.map(row => order.map(index => row[index])); alignments = order.map(index => alignments[index]); }
       assert.deepEqual(grid(source), model, `round ${round}, step ${step}`);
       assert.deepEqual(tableOf(source).alignments, alignments);
       assert.ok(source.startsWith(PREFIX) && source.endsWith(SUFFIX));
     }
   }
+});
+
+const slots = (...sizes: number[]): ReorderSlot[] => sizes.map((size, index) => ({ size, start: sizes.slice(0, index).reduce((sum, each) => sum + each, 0) }));
+
+test("a dragged block lands where its edge has passed the middle of a neighbor", () => {
+  const rows = slots(20, 20, 60, 20, 20), one = { first: 1, last: 1 };
+  assert.equal(reorderTarget(rows, one, 20, 1), 1, "where it started");
+  assert.equal(reorderTarget(rows, one, 50, 1), 1, "its lower edge is exactly at the middle of the tall row");
+  assert.equal(reorderTarget(rows, one, 51, 1), 2);
+  assert.equal(reorderTarget(rows, one, 500, 1), 4);
+  assert.equal(reorderTarget(rows, { first: 4, last: 4 }, -500, 1), 1, "never above the header");
+  assert.equal(reorderTarget(rows, { first: 2, last: 3 }, 29, 1), 1);
+  assert.equal(reorderTarget(slots(30, 40, 50), { first: 2, last: 2 }, -1), 0, "a column can become the first");
+});
+
+test("the others make exactly the room the block lands in", () => {
+  for (const sizes of [[20, 20, 60, 20, 20], [13, 48, 21, 90, 33, 20]]) {
+    const before = slots(...sizes);
+    for (let first = 0; first < sizes.length; first++) for (let last = first; last < sizes.length; last++) {
+      for (let target = 0; target + last - first < sizes.length; target++) {
+        const order = blockMoveOrder(sizes.length, first, last, target)!;
+        const after = slots(...order.map(index => sizes[index]));
+        const shifts = reorderShifts(before, { first, last }, target);
+        order.forEach((old, place) => {
+          if (old >= first && old <= last) return;
+          assert.equal(before[old].start + shifts[old], after[place].start);
+        });
+        assert.equal(reorderLanding(before, { first, last }, target), after[target].start);
+        assert.ok(shifts.slice(first, last + 1).every(shift => shift === 0));
+      }
+    }
+  }
+});
+
+test("a block gives a little past the edges, and the view scrolls faster the closer the pointer is to its edge", () => {
+  assert.equal(resistPastEdges(50, 0, 100), 50);
+  assert.ok(resistPastEdges(-30, 0, 100) < 0 && resistPastEdges(-3000, 0, 100) >= -14);
+  assert.ok(resistPastEdges(130, 0, 100) > 100 && resistPastEdges(3000, 0, 100) <= 114);
+  assert.equal(edgeScrollSpeed(300, 0, 600), 0);
+  assert.ok(edgeScrollSpeed(10, 0, 600) < edgeScrollSpeed(30, 0, 600) && edgeScrollSpeed(30, 0, 600) < 0);
+  assert.equal(edgeScrollSpeed(900, 0, 600), 16);
 });
