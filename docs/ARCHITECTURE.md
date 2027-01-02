@@ -377,7 +377,8 @@ open in both.
   folder it has for each file is read from the user data folder, with the listing in it for times and reasons, which
   can be minutes old. The
   texts come through VS Code's own `vscode-local-history` documents. The text on disk is a document of this
-  extension (`SavedTextProvider`), which follows the file.
+  extension (`SavedTextProvider`). It is read again after every save in VS Code, and when the system reports that
+  the file changed, which covers other programs. That report alone is not enough: it can come late or never.
 - **Opening by itself.** `onDidChangeTabs` reports stock diffs that open or come to the front, and
   `AutomaticComparisons` (`src/host/automaticComparisons.ts`) says which of them to replace. A tab is
   marked while it is replaced, so that events of its own swap start nothing, and when it is read raw;

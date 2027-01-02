@@ -4,11 +4,12 @@ Status: closed · Updated: 2027-01-02
 
 ## State now
 
-- Working on: nothing. The structure of tables is finished on `table-editing` (milestone 29, A58).
-- Next step: the pull request, the merge once its checks are green, and `./Build_and_Install` at `origin/main`.
+- Working on: nothing. The structure of tables is merged (milestone 29, A58), and the fix for comparisons with the
+  last save is finished on `last-save-refresh` (milestone 30).
+- Next step: the pull request of that branch, its merge, and `./Build_and_Install` at `origin/main`.
 - Waiting on a decision: nothing.
 - Uncommitted: clean.
-- Installed: unchanged until the merge.
+- Installed: 0.1.276, with milestone 29.
 
 ## Direction
 
@@ -36,3 +37,5 @@ Status: closed · Updated: 2027-01-02
    scripts take a port that does not answer for a free one. A pause of a few seconds avoids it.
 7. Two sections of the comparison check fail while the operating system reports file changes late or not at all, on `main` as
    well. Before looking for a cause in the code, write a file and measure when a watcher hears of it.
+8. A missing file report can be forced in a host check: stop the file watcher process of the test window (the child process that has
+   `watcher.node` loaded) with SIGSTOP. VS Code's main process has that module loaded too and has to keep running.
